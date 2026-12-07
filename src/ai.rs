@@ -70,9 +70,6 @@ pub fn process_ai_turns(
             } else {
                 // Use pathfinding to find the best move towards player
                 if let Some((dx, dy)) = find_path_step(entities, dungeon, ai_x, ai_y, target_x, target_y, ai_idx) {
-                    let new_x = (ai_x as i32 + dx) as usize;
-                    let new_y = (ai_y as i32 + dy) as usize;
-                    
                     // Only move if not attacking (we already checked for adjacent attacks above)
                     move_entity(entities, dungeon, ai_idx, dx, dy);
                 }
@@ -104,13 +101,11 @@ pub fn find_path_step(
 ) -> Option<(i32, i32)> {
     use std::collections::{VecDeque, HashSet, HashMap};
     
-    // If already adjacent, return direct move
+    // Monsters move and attack orthogonally only. A player standing diagonally is two
+    // orthogonal steps away, so the BFS below steps the monster into attack range
+    // instead of returning a diagonal move that would be blocked by the player.
     let dx = target_x as i32 - start_x as i32;
     let dy = target_y as i32 - start_y as i32;
-    
-    if dx.abs() <= 1 && dy.abs() <= 1 {
-        return Some((dx.signum(), dy.signum()));
-    }
     
     // BFS to find path
     let mut queue = VecDeque::new();
@@ -182,12 +177,31 @@ pub fn find_path_step(
         }
     }
     
-    // If no path found, try direct movement
-    if dx != 0 || dy != 0 {
-        Some((dx.signum(), dy.signum()))
+    // No path (e.g. another monster blocks the corridor): take one orthogonal step that
+    // closes the distance, preferring the longer axis, if that tile is open. Never diagonal,
+    // so monsters can't cut through wall corners.
+    let mut candidates = Vec::new();
+    let x_step = (dx.signum(), 0);
+    let y_step = (0, dy.signum());
+    if dx.abs() >= dy.abs() {
+        candidates.push(x_step);
+        candidates.push(y_step);
     } else {
-        None
+        candidates.push(y_step);
+        candidates.push(x_step);
     }
+    candidates.into_iter()
+        .filter(|&(sx, sy)| sx != 0 || sy != 0)
+        .find(|&(sx, sy)| {
+            let nx = start_x as i32 + sx;
+            let ny = start_y as i32 + sy;
+            if nx < 0 || ny < 0 {
+                return false;
+            }
+            let (nx, ny) = (nx as usize, ny as usize);
+            nx < dungeon.width && ny < dungeon.height && dungeon.is_walkable(nx, ny) &&
+                !entities.iter().any(|e| e.is_alive() && e.x == nx && e.y == ny)
+        })
 }
 
 // Helper function to move an entity (extracted from GameState for reuse)
@@ -199,6 +213,10 @@ fn move_entity(
     dy: i32,
 ) {
     if entity_idx >= entities.len() {
+        return;
+    }
+    // Only single orthogonal steps are legal
+    if dx.abs() + dy.abs() != 1 {
         return;
     }
     
@@ -241,3 +259,61 @@ fn move_entity(
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tile::Tile;
+
+    /// A map from ASCII rows: '#' is wall, anything else is floor.
+    fn dungeon(rows: &[&str]) -> Dungeon {
+        let tiles = rows.iter()
+            .map(|r| r.chars().map(|c| Tile::new(c != '#', 0, 0)).collect())
+            .collect();
+        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new() }
+    }
+
+    fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {
+        // attack 5, no spread or crits, 100 HP
+        Entity::new(id.to_string(), x, y, id.to_string(), 5, 0, 0, 0, 100, 100, controller)
+    }
+
+    fn registry() -> GameObjectRegistry {
+        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new() })
+    }
+
+    #[test]
+    fn diagonal_target_gets_an_orthogonal_step() {
+        let d = dungeon(&["#####", "#...#", "#...#", "#...#", "#####"]);
+        let entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
+        let (dx, dy) = find_path_step(&entities, &d, 1, 1, 2, 2, 0).expect("a step");
+        assert_eq!(dx.abs() + dy.abs(), 1, "step ({dx},{dy}) must be orthogonal");
+    }
+
+    #[test]
+    fn monster_diagonal_to_player_closes_in_and_attacks() {
+        let d = dungeon(&["#####", "#...#", "#...#", "#...#", "#####"]);
+        let mut entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
+        let mut consumables = Vec::new();
+        let reg = registry();
+
+        process_ai_turns(&mut entities, &d, &reg, &mut consumables);
+        let (ox, oy) = (entities[0].x, entities[0].y);
+        assert_eq!(ox.abs_diff(2) + oy.abs_diff(2), 1, "orc at ({ox},{oy}) should now be orthogonally adjacent");
+
+        process_ai_turns(&mut entities, &d, &reg, &mut consumables);
+        assert!(entities[1].current_health < 100, "orc should have attacked on its second turn");
+    }
+
+    #[test]
+    fn monster_never_cuts_a_wall_corner() {
+        // The orc's only way toward the player is diagonal between two walls
+        let d = dungeon(&["#####", "#.###", "##.##", "#####"]);
+        let mut entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
+        let mut consumables = Vec::new();
+        assert_eq!(find_path_step(&entities, &d, 1, 1, 2, 2, 0), None);
+        process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+        assert_eq!((entities[0].x, entities[0].y), (1, 1));
+        assert_eq!(entities[1].current_health, 100);
+    }
+}
