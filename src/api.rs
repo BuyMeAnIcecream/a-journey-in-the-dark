@@ -453,9 +453,6 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
             let mut game = state_for_final_cleanup.lock().unwrap();
             eprintln!("[WS] Removing player {} (recv_task ended, final cleanup)", player_id_for_final_cleanup);
             game.remove_player(&player_id_for_final_cleanup);
-            // Also cleanup here in case send_task cleanup didn't run
-            let mut game = state_for_final_cleanup.lock().unwrap();
-            game.remove_player(&player_id_for_final_cleanup);
         },
     };
 }
