@@ -76,6 +76,14 @@ pub struct PlayerData {
 pub struct TileData {
     pub walkable: bool,
     pub tile_id: String,  // GameObject ID for client-side sprite lookup
+    /// Which of the object's sprites this tile shows (e.g. one of several floor stones).
+    /// Left out when it is the first, to keep the map message small.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub variant: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -199,6 +207,9 @@ pub fn game_state_to_update(
             .map(|tile| TileData {
                 walkable: tile.walkable,
                 tile_id: tile.tile_id.clone(),
+                variant: tile.sprites.iter()
+                    .position(|s| s.x == tile.sprite_x && s.y == tile.sprite_y)
+                    .unwrap_or(0),
             })
             .collect())
         .collect());

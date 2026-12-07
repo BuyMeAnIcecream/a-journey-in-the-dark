@@ -90,6 +90,14 @@ async function loadGameConfig() {
                         sprite_y: sprites[0].y,
                         sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
                     });
+                    // Tiles with several sprites (floor stones) say which one they show
+                    sprites.forEach((s, i) => {
+                        spriteLookup.set(`${obj.id}#${i}`, {
+                            sprite_x: s.x,
+                            sprite_y: s.y,
+                            sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
+                        });
+                    });
                 }
             }
         }
@@ -98,6 +106,11 @@ async function loadGameConfig() {
     } catch (error) {
         console.error('[Client] Failed to load game config:', error);
     }
+}
+
+// Sprite for a map tile: the variant the server picked for it, or the object's first sprite
+function getTileSpriteInfo(tile) {
+    return spriteLookup.get(`${tile.tile_id}#${tile.variant || 0}`) || getSpriteInfo(tile.tile_id);
 }
 
 // Get sprite info from lookup
@@ -289,7 +302,7 @@ function render() {
             // Get sprite info from tile_id (new format) or fallback to sprite_x/sprite_y (old format)
             let spriteInfo;
             if (tile.tile_id) {
-                spriteInfo = getSpriteInfo(tile.tile_id);
+                spriteInfo = getTileSpriteInfo(tile);
             } else if (tile.sprite_x !== undefined && tile.sprite_y !== undefined) {
                 // Fallback for old format
                 spriteInfo = {
