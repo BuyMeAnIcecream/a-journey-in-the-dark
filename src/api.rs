@@ -79,7 +79,11 @@ pub struct TileData {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct GameUpdate {
-    pub map: Vec<Vec<TileData>>,  // Lightweight tiles without sprites array
+    /// The tiles. Only sent when a client needs them: on joining, after a new map is
+    /// generated, or on request. Clients keep the last map they got for `map_version`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub map: Option<Vec<Vec<TileData>>>,
+    pub map_version: u32,
     pub entities: Vec<EntityData>,  // All entities (player + AI)
     pub consumables: Vec<ConsumableData>,  // All consumables on the map
     pub chests: Vec<ChestData>,  // All chests on the map
@@ -102,6 +106,7 @@ pub struct GameUpdate {
 pub fn game_state_to_update(
     game: &GameState,
     player_id: Option<&str>,
+    include_map: bool,
 ) -> GameUpdate {
     // Convert entities to EntityData
     let entities: Vec<EntityData> = game.entities.iter()
@@ -163,10 +168,7 @@ pub fn game_state_to_update(
     let players: Vec<PlayerData> = game.entities.iter()
         .filter(|e| e.controller == EntityController::Player)
         .map(|entity| {
-            // Get display name from GameObject, or use entity ID
-            let name = game.object_registry.get_object(&entity.object_id)
-                .map(|obj| obj.name.clone())
-                .unwrap_or_else(|| entity.id.clone());
+            let name = entity.display_name(&game.object_registry);
             
             // Check if this player has acted this turn
             let has_acted = game.players_acted_this_turn.contains(&entity.id);
@@ -189,18 +191,19 @@ pub fn game_state_to_update(
         false
     };
     
-    // Convert tiles to lightweight format (without sprites array)
-    let map: Vec<Vec<TileData>> = game.dungeon.tiles.iter()
+    // Convert tiles to lightweight format (without sprites array), only if asked
+    let map: Option<Vec<Vec<TileData>>> = include_map.then(|| game.dungeon.tiles.iter()
         .map(|row| row.iter()
             .map(|tile| TileData {
                 walkable: tile.walkable,
                 tile_id: tile.tile_id.clone(),
             })
             .collect())
-        .collect();
+        .collect());
     
     GameUpdate {
         map,
+        map_version: game.map_version,
         entities,
         consumables,
         chests,
@@ -231,33 +234,29 @@ pub async fn schema_endpoint() -> Json<schema::GameObjectSchema> {
     Json(schema::GameObjectSchema::generate())
 }
 
+/// The config the server loaded at startup, as JSON. The client builds its sprite lookup
+/// from this, so it always matches the server's registries, and serving it never touches the file.
+static STARTUP_CONFIG_JSON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_startup_config(config: &crate::config::GameConfig) {
+    let json = serde_json::to_string(config).expect("game config serializes to JSON");
+    let _ = STARTUP_CONFIG_JSON.set(json);
+}
+
 /// Endpoint to get game config (for client-side sprite lookups)
-pub async fn config_endpoint() -> Json<crate::config::GameConfig> {
-    let config = match crate::config::GameConfig::load("game_config.toml") {
-        Ok(cfg) => cfg,
-        Err(_) => {
-            // If config doesn't exist, create default
-            let default_config = create_default_config();
-            let _ = default_config.save("game_config.toml");
-            default_config
-        }
-    };
-    Json(config)
+pub async fn config_endpoint() -> impl axum::response::IntoResponse {
+    let json = STARTUP_CONFIG_JSON.get().cloned().unwrap_or_else(|| "{}".to_string());
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], json)
 }
 
 pub async fn generate_map_endpoint(
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
-) -> Json<GameUpdate> {
-    // Load config and generate a fresh map
-    let config = match crate::config::GameConfig::load("game_config.toml") {
-        Ok(cfg) => cfg,
-        Err(_) => {
-            // If config doesn't exist, create default
-            let default_config = create_default_config();
-            let _ = default_config.save("game_config.toml");
-            default_config
-        }
-    };
+) -> Result<Json<GameUpdate>, (axum::http::StatusCode, String)> {
+    // Load the current config from disk (the editor previews unsaved-to-server changes).
+    // Never write the file here: a parse error must not replace the user's config with defaults.
+    let config = crate::config::GameConfig::load("game_config.toml").map_err(|e| {
+        (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Could not read game_config.toml: {}", e))
+    })?;
 
     let tile_registry = crate::tile_registry::TileRegistry::load_from_config(&config);
     let object_registry = crate::game_object::GameObjectRegistry::load_from_config(&config);
@@ -295,15 +294,89 @@ pub async fn generate_map_endpoint(
     let preview_player_id = "preview_player".to_string();
     game_state.add_player(preview_player_id.clone());
     
-    let mut update = game_state_to_update(&game_state, Some(&preview_player_id));
+    let mut update = game_state_to_update(&game_state, Some(&preview_player_id), true);
     
     // Check if preview player is on stairs
     update.on_stairs = game_state.stairs_position.map_or(false, |(sx, sy)| {
         game_state.entities.iter().any(|e| e.id == preview_player_id && e.x == sx && e.y == sy)
     });
     
-    Json(update)
+    Ok(Json(update))
 }
+
+/// Send the current state to every client. `for_player` is the player whose command caused
+/// the update (None for server-side events such as a disconnect or a restart).
+fn broadcast_state(game: &mut GameState, tx: &Tx, for_player: Option<&str>, messages: Vec<GameMessage>) {
+    broadcast_update(game, tx, for_player, messages, false, false);
+}
+
+/// Broadcast an update. The map goes along only if it changed since the last broadcast
+/// (a new level); otherwise clients keep the one they have.
+fn broadcast_update(
+    game: &mut GameState,
+    tx: &Tx,
+    for_player: Option<&str>,
+    messages: Vec<GameMessage>,
+    level_complete: bool,
+    restart_confirmed: bool,
+) {
+    let include_map = game.map_version != game.map_version_broadcast;
+    let mut update = game_state_to_update(game, for_player, include_map);
+    update.messages = messages;
+    update.level_complete = level_complete;
+    update.restart_confirmed = restart_confirmed;
+    update.all_players_dead = game.are_all_players_dead();
+    if let Ok(json) = serde_json::to_string(&update) {
+        let _ = tx.send(json);
+    }
+    game.map_version_broadcast = game.map_version;
+}
+
+/// The full state, map included, for one client (on joining, or when it asks to resync).
+fn full_state_json(game: &GameState, player_id: &str) -> Option<String> {
+    let mut update = game_state_to_update(game, Some(player_id), true);
+    update.all_players_dead = game.are_all_players_dead();
+    serde_json::to_string(&update).ok()
+}
+
+/// How long the "YOU DIED" screen stays up before a party wipe restarts the level.
+const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// If every player is dead, restart the level after a short pause and tell everyone.
+fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx) {
+    if !game.are_all_players_dead() || game.restart_pending {
+        return;
+    }
+    game.restart_pending = true;
+    let state = state.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(RESTART_DELAY).await;
+        let mut game = state.lock().unwrap();
+        if game.restart_pending {
+            game.restart_level();
+            let msg = GameMessage::level_event("Everyone fell. A new dungeon awaits...".to_string());
+            broadcast_state(&mut game, &tx, None, vec![msg]);
+        }
+    });
+}
+
+/// Remove a disconnected player, advance the turn if others were waiting on them, and tell everyone.
+fn disconnect_player(state: &SharedState, tx: &Tx, player_id: &str) {
+    let mut game = state.lock().unwrap();
+    let Some((name, mut messages)) = game.remove_player(player_id) else {
+        return;  // already removed by the other cleanup path
+    };
+    eprintln!("[WS] Removed player {} ({})", player_id, name);
+    messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
+    broadcast_state(&mut game, tx, None, messages);
+    schedule_restart_if_wiped(&mut game, state, tx);
+}
+
+/// The server pings each client this often; a client that sends nothing back
+/// (not even a pong) for CLIENT_TIMEOUT is treated as gone, e.g. after a laptop sleeps.
+const PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+const CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub async fn websocket_handler(
     ws: WebSocketUpgrade,
@@ -339,11 +412,8 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
     // Prepare initial game state
     let initial_state = {
         let game = state.lock().unwrap();
-        let mut update = game_state_to_update(&game, Some(&player_id));
-        update.all_players_dead = game.are_all_players_dead();
-        let json_str = serde_json::to_string(&update).unwrap();
-        log_debug(&format!("[WS] Prepared initial game state for {}: {} bytes, {} entities, {} players", 
-            player_id, json_str.len(), update.entities.len(), update.players.len()));
+        let json_str = full_state_json(&game, &player_id).unwrap_or_default();
+        log_debug(&format!("[WS] Prepared initial game state for {}: {} bytes", player_id, json_str.len()));
         json_str
     };
 
@@ -369,92 +439,114 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
         }
     }
 
-    // Spawn task to send updates to client (from broadcast channel)
-    let player_id_for_send_cleanup = player_id.clone();
-    let state_for_send_cleanup = state.clone();
+    // Tell everyone already playing that someone joined (they don't otherwise see a join until the next move)
+    {
+        let mut game = state.lock().unwrap();
+        if let Some(name) = game.entities.iter().find(|e| e.id == player_id).map(|e| e.display_name(&game.object_registry)) {
+            broadcast_state(&mut game, &tx, None, vec![GameMessage::level_event(format!("{} joined the game.", name))]);
+        }
+    }
+
+    // Messages for this client only (a resync it asked for)
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+
+    // Send task: forward broadcast updates to this client and ping it regularly.
+    let state_for_send = state.clone();
+    let player_id_for_send = player_id.clone();
     let mut send_task = tokio::spawn(async move {
-        // Handle updates from broadcast channel
-        while let Ok(msg) = rx.recv().await {
-            if sender.send(Message::Text(msg)).await.is_err() {
-                break;
+        let mut ping = tokio::time::interval(PING_INTERVAL);
+        ping.tick().await;  // the first tick fires immediately
+        loop {
+            tokio::select! {
+                msg = rx.recv() => match msg {
+                    Ok(msg) => {
+                        if sender.send(Message::Text(msg)).await.is_err() {
+                            break;
+                        }
+                    }
+                    // This client fell behind and missed some updates, possibly including a new
+                    // map. Send it the full current state instead of the backlog.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let full = {
+                            let game = state_for_send.lock().unwrap();
+                            full_state_json(&game, &player_id_for_send)
+                        };
+                        if let Some(full) = full {
+                            if sender.send(Message::Text(full)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+                Some(msg) = direct_rx.recv() => {
+                    if sender.send(Message::Text(msg)).await.is_err() {
+                        break;
+                    }
+                },
+                _ = ping.tick() => {
+                    if sender.send(Message::Ping(Vec::new())).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
-        // Clean up player when send task ends (connection closed)
-        let mut game = state_for_send_cleanup.lock().unwrap();
-        eprintln!("[WS] Removing player {} (send task ended)", player_id_for_send_cleanup);
-        game.remove_player(&player_id_for_send_cleanup);
-        let player_count = game.entities.iter()
-            .filter(|e| e.controller == crate::entity::EntityController::Player)
-            .count();
-        eprintln!("[WS] Players remaining: {}", player_count);
     });
 
-    // Spawn task to receive messages from client
+    // Receive task: apply this client's commands. Anything from the client (including the
+    // browser's automatic pong) counts as a sign of life; silence for CLIENT_TIMEOUT ends it.
     let player_id_clone = player_id.clone();
     let state_for_recv = state.clone();
+    let tx_for_recv = tx.clone();
     let mut recv_task = tokio::spawn(async move {
         log_debug(&format!("[WS] Starting receiver task for {}", player_id_clone));
         loop {
-            match receiver.next().await {
+            let next = match tokio::time::timeout(CLIENT_TIMEOUT, receiver.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    eprintln!("[WS] {} sent nothing for {:?}; dropping the connection", player_id_clone, CLIENT_TIMEOUT);
+                    break;
+                }
+            };
+            match next {
                 Some(Ok(Message::Text(text))) => {
-                    log_debug(&format!("[WS] Received message from {}: {} bytes", player_id_clone, text.len()));
-                    // Handle ping messages
                     if text == r#"{"action":"ping"}"# {
-                        log_debug(&format!("[WS] Received ping from {}", player_id_clone));
                         continue;
                     }
                     if let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) {
                         let mut game = state_for_recv.lock().unwrap();
+                        
+                        // The client is missing the current map: send it the full state
+                        if cmd.action == "resync" {
+                            if let Some(full) = full_state_json(&game, &player_id_clone) {
+                                let _ = direct_tx.send(full);
+                            }
+                            continue;
+                        }
+                        
                         let (combat_messages, level_complete, restart_confirmed) = game.handle_command(&cmd, &player_id_clone);
+                        broadcast_update(&mut game, &tx_for_recv, Some(&player_id_clone), combat_messages, level_complete, restart_confirmed);
                         
-                        // Create update with messages
-                        let mut update = game_state_to_update(&game, Some(&player_id_clone));
-                        update.messages = combat_messages;
-                        update.level_complete = level_complete;
-                        update.restart_confirmed = restart_confirmed;
-                        update.all_players_dead = game.are_all_players_dead();
-                        
-                        let update_str = serde_json::to_string(&update).unwrap();
-                        let _ = tx.send(update_str);
+                        // If that turn killed the last living player, restart after a short pause
+                        schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
                     }
                 }
-                Some(Ok(Message::Close(_))) => {
-                    log_debug(&format!("[WS] Received close message from {}", player_id_clone));
-                    break;
-                }
+                Some(Ok(Message::Close(_))) | None => break,
                 Some(Err(e)) => {
                     log_debug(&format!("[WS] Error receiving message from {}: {:?}", player_id_clone, e));
                     break;
                 }
-                None => {
-                    log_debug(&format!("[WS] Receiver stream ended for {}", player_id_clone));
-                    break;
-                }
-                _ => {
-                    // Ignore other message types (Ping, Pong, Binary)
-                }
+                Some(Ok(_)) => {} // Ping, Pong, Binary: just proof the client is alive
             }
         }
     });
 
-    let state_for_final_cleanup = state.clone();
-    let player_id_for_final_cleanup = player_id.clone();
+    // Whichever side ends first, stop the other and remove the player
     tokio::select! {
-        _ = (&mut send_task) => {
-            recv_task.abort();
-            // Also cleanup here in case recv_task cleanup didn't run
-            let mut game = state_for_final_cleanup.lock().unwrap();
-            eprintln!("[WS] Removing player {} (send_task ended, final cleanup)", player_id_for_final_cleanup);
-            game.remove_player(&player_id_for_final_cleanup);
-        },
-        _ = (&mut recv_task) => {
-            send_task.abort();
-            // Cleanup when recv_task ends
-            let mut game = state_for_final_cleanup.lock().unwrap();
-            eprintln!("[WS] Removing player {} (recv_task ended, final cleanup)", player_id_for_final_cleanup);
-            game.remove_player(&player_id_for_final_cleanup);
-        },
+        _ = (&mut send_task) => recv_task.abort(),
+        _ = (&mut recv_task) => send_task.abort(),
     };
+    disconnect_player(&state, &tx, &player_id);
 }
 
 pub fn create_default_config() -> crate::config::GameConfig {

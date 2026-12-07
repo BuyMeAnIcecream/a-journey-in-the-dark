@@ -170,7 +170,8 @@ class WebGLLighting {
         const lightIntensityLoc = gl.getUniformLocation(this.program, 'u_lightIntensity');
         
         gl.uniform2f(resolutionLoc, this.canvas.width, this.canvas.height);
-        gl.uniform2f(lightPosLoc, playerScreenX, playerScreenY);
+        // gl_FragCoord counts y from the bottom of the canvas; screen coordinates count from the top
+        gl.uniform2f(lightPosLoc, playerScreenX, this.canvas.height - playerScreenY);
         gl.uniform1f(lightRadiusLoc, this.lightRadius * tileSize);
         gl.uniform1f(lightIntensityLoc, lightIntensity);
         

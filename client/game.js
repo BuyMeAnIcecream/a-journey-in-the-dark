@@ -55,8 +55,9 @@ async function loadGameConfig() {
             for (const obj of gameConfig.game_objects) {
                 const sprites = obj.sprites || [];
                 if (sprites.length > 0) {
-                    // For interactable objects, store both states
-                    if (obj.interactable) {
+                    // For interactable objects (chests included), store both states:
+                    // sprites[0] is closed/before, sprites[1] is open/after
+                    if (obj.interactable || obj.object_type === 'chest') {
                         // Before state (sprites[0])
                         if (sprites[0]) {
                             spriteLookup.set(`${obj.id}_before`, {
@@ -576,7 +577,9 @@ function render() {
         }
     }
     
-    // Draw death overlay if all players are dead
+    // Death overlays: everyone dead (the server restarts the level after a few seconds),
+    // or just us dead while the rest of the party plays on
+    const me = gameState.players && myPlayerId ? gameState.players.find(p => p.id === myPlayerId) : null;
     if (gameState.all_players_dead) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -588,8 +591,19 @@ function render() {
         ctx.fillText('YOU DIED', canvas.width / 2, canvas.height / 2 - 20);
         
         ctx.fillStyle = '#ffffff';
-        ctx.font = '20px Arial';
-        ctx.fillText('Waiting for all players to confirm restart...', canvas.width / 2, canvas.height / 2 + 20);
+        ctx.font = '15px Arial';
+        ctx.fillText('Everyone fell. New dungeon in a moment...', canvas.width / 2, canvas.height / 2 + 20);
+    } else if (me && !me.is_alive) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, canvas.height - 56, canvas.width, 56);
+        ctx.fillStyle = '#ff4444';
+        ctx.font = 'bold 18px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('YOU DIED', canvas.width / 2, canvas.height - 38);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '13px Arial';
+        ctx.fillText('Watching your party. You return on the next level.', canvas.width / 2, canvas.height - 16);
     }
     
     // Apply WebGL lighting overlay (after all Canvas 2D rendering)
@@ -654,14 +668,9 @@ function updateHealthBar() {
         );
     }
     
-    // Fallback: if current player not found, find any alive player
     if (!player) {
-        player = gameState.entities.find(e => e.controller === 'Player' && e.current_health > 0);
-    }
-    
-    if (!player) {
-        // Player is dead or not found
-        document.getElementById('healthText').textContent = '0 / 0';
+        // We're dead (dead entities aren't sent) or not in the game yet
+        document.getElementById('healthText').textContent = 'Dead';
         document.getElementById('healthFill').style.width = '0%';
         document.getElementById('healthFill').className = 'health-fill critical';
         document.getElementById('attackValue').textContent = '-';
@@ -889,6 +898,9 @@ function connect() {
     
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws`;
+    // Each connection is a new player on the server, so drop the old ID. The first message
+    // on the new connection is our initial state, which carries our new ID.
+    myPlayerId = null;
     ws = new WebSocket(wsUrl);
     
     ws.onopen = () => {
@@ -937,28 +949,26 @@ function connect() {
     };
     
     ws.onmessage = async (event) => {
-        console.log('[CLIENT] Received WebSocket message, length:', event.data.length);
-        console.log('[CLIENT] Message type:', typeof event.data);
-        console.log('[CLIENT] First 100 chars:', event.data.substring(0, 100));
         try {
             const newGameState = JSON.parse(event.data);
-            console.log('[CLIENT] Parsed game state:', {
-                hasMap: !!newGameState.map,
-                mapSize: newGameState.map ? `${newGameState.width}x${newGameState.height}` : 'none',
-                entities: newGameState.entities?.length || 0,
-                players: newGameState.players?.length || 0,
-                sampleTile: newGameState.map?.[0]?.[0]
-            });
-            console.log('[CLIENT] Calling handleGameStateUpdate...');
-            await handleGameStateUpdate(newGameState);
-            console.log('[CLIENT] handleGameStateUpdate completed');
-            if (statusDiv) {
-                statusDiv.textContent = 'Connected';
+            // The server sends the map only when it changes (on joining or a new level).
+            // Every other update reuses the map we already have for that map_version.
+            if (!newGameState.map) {
+                if (gameState && gameState.map && gameState.map_version === newGameState.map_version) {
+                    newGameState.map = gameState.map;
+                } else {
+                    // We missed the new map somehow: ask for the full state and keep drawing the old one
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ action: 'resync' }));
+                    }
+                    if (!gameState || !gameState.map) return;
+                    newGameState.map = gameState.map;
+                    newGameState.map_version = gameState.map_version;
+                }
             }
+            await handleGameStateUpdate(newGameState);
         } catch (error) {
-            console.error('[CLIENT] Error in onmessage:', error);
-            console.error('[CLIENT] Error stack:', error.stack);
-            console.error('[CLIENT] Raw data (first 500 chars):', event.data.substring(0, 500));
+            console.error('[CLIENT] Error handling server message:', error);
             if (statusDiv) {
                 statusDiv.textContent = 'Error: ' + error.message;
             }
@@ -997,6 +1007,19 @@ let keysPressed = new Set();
 let movementInterval = null;
 const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
 
+// True if the move would walk into a wall, the map edge or a teammate. Those don't use up
+// the turn on the server, so there's no point sending them.
+function isBlockedMove(action) {
+    if (!gameState || !gameState.map || !myPlayerId) return false;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return false;
+    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const x = me.x + dx, y = me.y + dy;
+    if (y < 0 || y >= gameState.height || x < 0 || x >= gameState.width) return true;
+    if (!gameState.map[y][x].walkable) return true;
+    return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
+}
+
 function sendMovementCommand() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (keysPressed.size === 0) return;
@@ -1026,6 +1049,11 @@ function sendMovementCommand() {
                 break;
             }
         }
+    }
+    
+    if (action && isBlockedMove(action)) {
+        keysPressed.clear();
+        return;
     }
     
     if (action) {

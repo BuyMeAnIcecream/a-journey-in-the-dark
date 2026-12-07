@@ -1501,9 +1501,11 @@ class GameObjectEditor:
                     obj.pop("sprite_x", None)
                     obj.pop("sprite_y", None)
             
-            # Write with proper formatting
-            with open(self.config_path, 'w') as f:
+            # Write to a temporary file and swap it in, so the server never reads a half-written config
+            tmp_path = self.config_path.with_name(self.config_path.name + ".tmp")
+            with open(tmp_path, 'w') as f:
                 toml.dump(self.config, f)
+            os.replace(tmp_path, self.config_path)
             
             # Verify the saved file is valid
             try:

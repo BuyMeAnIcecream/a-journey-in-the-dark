@@ -112,12 +112,8 @@ pub fn attack_entity(
     }
     
     // Get attacker and target names for better message display
-    let attacker_name = object_registry.get_object(&entities[attacker_idx].object_id)
-        .map(|o| o.name.clone())
-        .unwrap_or_else(|| attacker_id.clone());
-    let target_name = object_registry.get_object(&entities[target_idx].object_id)
-        .map(|o| o.name.clone())
-        .unwrap_or_else(|| target_id.clone());
+    let attacker_name = entities[attacker_idx].display_name(object_registry);
+    let target_name = entities[target_idx].display_name(object_registry);
     
     // Create combat message with crit indicator
     let message = if is_crit {

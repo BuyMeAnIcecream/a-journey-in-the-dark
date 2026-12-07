@@ -28,6 +28,9 @@ pub struct GameState {
     pub turn_phase: TurnPhase,  // Current phase of the turn
     pub players_acted_this_turn: std::collections::HashSet<String>,  // Players who have taken their turn this round
     pub current_turn: u32,  // Current turn number
+    pub restart_pending: bool,  // A party wipe was detected and a restart is scheduled
+    pub map_version: u32,  // Bumped whenever a new map is generated; clients only get the map when it changes
+    pub map_version_broadcast: u32,  // The last map version broadcast to all clients
 }
 
 impl GameState {
@@ -52,6 +55,9 @@ impl GameState {
             turn_phase: TurnPhase::PlayerPhase,
             players_acted_this_turn: std::collections::HashSet::new(),
             current_turn: 1,
+            restart_pending: false,
+            map_version: 1,
+            map_version_broadcast: 1,
         }
     }
 
@@ -60,13 +66,8 @@ impl GameState {
         let mut level_complete = false;
         let mut restart_confirmed = false;
         
-        // Check if all players are dead
-        let all_players_dead = self.are_all_players_dead();
-        
-        // If all players are dead, automatically restart the level
-        if all_players_dead {
-            self.restart_level();
-            messages.push(GameMessage::level_event("All players died! Level restarted.".to_string()));
+        // While everyone is dead the server has a restart scheduled; ignore commands until then
+        if self.are_all_players_dead() {
             return (messages, level_complete, restart_confirmed);
         }
         
@@ -102,7 +103,7 @@ impl GameState {
         }
         
         // Find the specific player entity by ID
-        let player_idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player);
+        let player_idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive());
         
         if let Some(idx) = player_idx {
             let (dx, dy) = match cmd.action.as_str() {
@@ -110,12 +111,13 @@ impl GameState {
                 "move_down" => (0, 1),
                 "move_left" => (-1, 0),
                 "move_right" => (1, 0),
-                _ => {
-                    // Still process AI even if player action is invalid
-                    messages.extend(process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables));
-                    return (messages, level_complete, restart_confirmed);
-                },
+                // Unknown actions do nothing and don't use up the turn
+                _ => return (messages, level_complete, restart_confirmed),
             };
+            
+            // Whether this command did something (moved, attacked or opened a chest).
+            // Bumping into a wall, a teammate or the map edge doesn't use up the turn.
+            let mut acted = false;
             
             // Check if there's an enemy at the target position
             let entity = &self.entities[idx];
@@ -155,6 +157,7 @@ impl GameState {
                         self.consumables.push(consumable);
                         messages.push(GameMessage::level_event("Chest opened!".to_string()));
                     }
+                    acted = true;
                 }
                 // Check if there's an enemy (AI-controlled entity) at target position
                 else if let Some(target_idx) = self.entities.iter().position(|e| {
@@ -168,6 +171,7 @@ impl GameState {
                     if let Some(msg) = attack_entity(&mut self.entities, idx, target_idx, &self.object_registry, &mut self.consumables) {
                         messages.push(msg);
                     }
+                    acted = true;
                 } else {
                     // No enemy or closed chest, try to move
                     // Check if there's a chest and if it's walkable in its current state
@@ -185,7 +189,9 @@ impl GameState {
                     };
                     
                     if can_move {
+                        let before = (self.entities[idx].x, self.entities[idx].y);
                         self.move_entity(idx, dx, dy);
+                        acted = (self.entities[idx].x, self.entities[idx].y) != before;
                     }
                     
                     // Check if player stepped on a consumable
@@ -205,7 +211,7 @@ impl GameState {
                                 // Create a healing message
                                 messages.push(GameMessage::healing(
                                     consumable_obj.name.clone(),
-                                    self.entities[idx].id.clone(),
+                                    self.entities[idx].display_name(&self.object_registry),
                                     healed_amount,
                                     new_health,
                                 ));
@@ -227,34 +233,36 @@ impl GameState {
                 }
             }
             
-            // Mark this player as having acted this turn (after any action: move, attack, or chest open)
-            self.players_acted_this_turn.insert(player_id.to_string());
-            
-            // Check if all alive players have taken their turn
-            let alive_players: Vec<String> = self.entities.iter()
-                .filter(|e| e.controller == EntityController::Player && e.is_alive())
-                .map(|e| e.id.clone())
-                .collect();
-            
-            let all_players_acted = !alive_players.is_empty() && 
-                alive_players.iter().all(|pid| self.players_acted_this_turn.contains(pid));
-            
-            if all_players_acted {
-                // All players have acted, now process AI turns
-                self.turn_phase = TurnPhase::AIPhase;
-                
-                if !level_complete && !self.are_all_players_dead() {
-                    messages.extend(process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables));
-                }
-                
-                // Start next turn
-                self.turn_phase = TurnPhase::PlayerPhase;
-                self.players_acted_this_turn.clear();
-                self.current_turn += 1;
+            if acted {
+                // Mark this player as having acted this turn, then run the monsters if everyone has
+                self.players_acted_this_turn.insert(player_id.to_string());
+                messages.extend(self.advance_turn_if_ready());
             }
         }
         
         (messages, level_complete, restart_confirmed)
+    }
+    
+    /// If every living player has acted this turn, let the monsters act and start the next turn.
+    /// Called after a player acts and after a player leaves, so a departure can't strand the others.
+    pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
+        let mut messages = Vec::new();
+        let alive_players: Vec<String> = self.entities.iter()
+            .filter(|e| e.controller == EntityController::Player && e.is_alive())
+            .map(|e| e.id.clone())
+            .collect();
+        
+        let all_players_acted = !alive_players.is_empty() &&
+            alive_players.iter().all(|pid| self.players_acted_this_turn.contains(pid));
+        
+        if all_players_acted {
+            self.turn_phase = TurnPhase::AIPhase;
+            messages.extend(process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables));
+            self.turn_phase = TurnPhase::PlayerPhase;
+            self.players_acted_this_turn.clear();
+            self.current_turn += 1;
+        }
+        messages
     }
     
     pub fn are_all_players_dead(&self) -> bool {
@@ -286,11 +294,12 @@ impl GameState {
     }
     
     pub fn restart_level(&mut self) {
-        // Save player IDs before clearing entities
-        let player_ids: Vec<String> = self.entities.iter()
+        // Save player IDs and names before clearing entities
+        let players: Vec<(String, Option<String>)> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
-            .map(|e| e.id.clone())
+            .map(|e| (e.id.clone(), e.name.clone()))
             .collect();
+        self.restart_pending = false;
         
         // Clear confirmations
         self.player_confirmations.clear();
@@ -312,6 +321,7 @@ impl GameState {
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, None);
         
         self.dungeon = dungeon;
+        self.map_version += 1;
         self.consumables = new_consumables;
         self.chests = new_chests;
         self.stairs_position = stairs_pos;
@@ -333,7 +343,7 @@ impl GameState {
         }
         
         // Re-add all players at the spawn location
-        for player_id in player_ids {
+        for (player_id, player_name) in players {
             // Find spawn position next to first player if exists
             let spawn_pos = if let Some(first_player) = self.entities.iter()
                 .find(|e| e.controller == EntityController::Player) {
@@ -388,11 +398,15 @@ impl GameState {
                     player_template.health.unwrap_or(100),
                     EntityController::Player,
                 );
+                let mut player_entity = player_entity;
+                player_entity.name = player_name;
                 self.entities.push(player_entity);
             }
         }
         
-        // Add the monsters from the generated map
+        // Add the monsters from the generated map, except any on or next to a player's spawn
+        let spawns: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y)).collect();
+        new_entities.retain(|m| !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.entities.extend(new_entities);
     }
     
@@ -513,7 +527,14 @@ impl GameState {
                 })
                 .unwrap_or(150);  // Default 150% crit damage
             
-            let player = Entity::new(
+            // Name players "Player 1", "Player 2", ... reusing the lowest free number
+            let taken: std::collections::HashSet<String> = self.entities.iter()
+                .filter(|e| e.controller == EntityController::Player)
+                .filter_map(|e| e.name.clone())
+                .collect();
+            let name = (1..).map(|n| format!("Player {}", n)).find(|n| !taken.contains(n)).unwrap();
+            
+            let mut player = Entity::new(
                 player_id,
                 spawn_x,
                 spawn_y,
@@ -527,6 +548,7 @@ impl GameState {
                 EntityController::Player,
             );
             
+            player.name = Some(name);
             let idx = self.entities.len();
             self.entities.push(player);
             Some(idx)
@@ -535,9 +557,17 @@ impl GameState {
         }
     }
     
-    pub fn remove_player(&mut self, player_id: &str) {
-        // Remove player entity completely from the game
-        self.entities.retain(|e| !(e.id == player_id && e.controller == EntityController::Player));
+    /// Remove a player who disconnected. Returns their display name and any messages from the
+    /// monsters' turn, or None if they were already gone. If everyone left was waiting on them,
+    /// the turn advances and the monsters act.
+    pub fn remove_player(&mut self, player_id: &str) -> Option<(String, Vec<GameMessage>)> {
+        let idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player)?;
+        let name = self.entities[idx].display_name(&self.object_registry);
+        self.entities.remove(idx);
+        self.players_acted_this_turn.remove(player_id);
+        self.player_confirmations.remove(player_id);
+        self.restart_confirmations.remove(player_id);
+        Some((name, self.advance_turn_if_ready()))
     }
     
     fn move_entity(&mut self, entity_idx: usize, dx: i32, dy: i32) {
@@ -587,3 +617,118 @@ impl GameState {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::PlayerCommand;
+
+    fn game() -> GameState {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        GameState::new_with_registry(
+            TileRegistry::load_from_config(&config),
+            GameObjectRegistry::load_from_config(&config),
+        )
+    }
+
+    fn cmd(action: &str) -> PlayerCommand {
+        serde_json::from_str(&format!(r#"{{"action":"{}"}}"#, action)).unwrap()
+    }
+
+    /// Put a player on a floor tile with a wall directly above it and nothing else around.
+    fn park_below_wall(g: &mut GameState, id: &str) -> (usize, usize) {
+        g.entities.retain(|e| e.controller == EntityController::Player);  // no monsters
+        g.chests.clear();
+        g.consumables.clear();
+        for y in 1..g.dungeon.height - 1 {
+            for x in 1..g.dungeon.width - 1 {
+                let free = g.dungeon.is_walkable(x, y) && !g.dungeon.is_walkable(x, y - 1) && g.dungeon.is_walkable(x, y + 1)
+                    && !g.entities.iter().any(|e| (e.x, e.y) == (x, y) || (e.x, e.y) == (x, y + 1));
+                if free {
+                    let p = g.entities.iter_mut().find(|e| e.id == id).unwrap();
+                    p.x = x;
+                    p.y = y;
+                    return (x, y);
+                }
+            }
+        }
+        panic!("no floor tile below a wall");
+    }
+
+    #[test]
+    fn players_get_distinct_names() {
+        let mut g = game();
+        g.add_player("player_0".into());
+        g.add_player("player_1".into());
+        let names: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player)
+            .map(|e| e.display_name(&g.object_registry)).collect();
+        assert_eq!(names, vec!["Player 1", "Player 2"]);
+        // A freed number is reused
+        g.remove_player("player_0");
+        g.add_player("player_2".into());
+        assert_eq!(g.entities.iter().find(|e| e.id == "player_2").unwrap().name.as_deref(), Some("Player 1"));
+    }
+
+    #[test]
+    fn walking_into_a_wall_does_not_use_the_turn() {
+        let mut g = game();
+        g.add_player("a".into());
+        park_below_wall(&mut g, "a");
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(g.current_turn, turn, "bumping a wall must not end the turn");
+        assert!(!g.players_acted_this_turn.contains("a"));
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(g.current_turn, turn + 1, "a real move ends the turn");
+    }
+
+    #[test]
+    fn unknown_action_does_nothing() {
+        let mut g = game();
+        g.add_player("a".into());
+        let turn = g.current_turn;
+        g.handle_command(&cmd("dance"), "a");
+        assert_eq!(g.current_turn, turn);
+    }
+
+    #[test]
+    fn leaving_player_does_not_strand_the_others() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!((g.entities.iter().find(|e| e.id == "a").unwrap().y), y + 1, "a moved from ({x},{y})");
+        assert_eq!(g.current_turn, turn, "still waiting on b");
+        let (name, _) = g.remove_player("b").expect("b was in the game");
+        assert_eq!(name, "Player 2");
+        assert_eq!(g.current_turn, turn + 1, "b leaving should end the turn");
+        assert!(g.players_acted_this_turn.is_empty(), "a can move again");
+        assert!(g.remove_player("b").is_none(), "second removal is a no-op");
+    }
+
+    #[test]
+    fn restart_keeps_names_and_keeps_monsters_off_the_spawn() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        for e in g.entities.iter_mut().filter(|e| e.controller == EntityController::Player) {
+            e.current_health = 0;
+        }
+        assert!(g.are_all_players_dead());
+        g.restart_pending = true;
+        for _ in 0..20 {
+            g.restart_level();
+            assert!(!g.restart_pending);
+            assert!(!g.are_all_players_dead());
+            let players: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
+            assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), vec!["Player 1", "Player 2"]);
+            for m in g.entities.iter().filter(|e| e.controller == EntityController::AI) {
+                for p in &players {
+                    assert!(p.x.abs_diff(m.x) > 1 || p.y.abs_diff(m.y) > 1, "monster at ({},{}) next to spawn ({},{})", m.x, m.y, p.x, p.y);
+                }
+            }
+        }
+    }
+}

@@ -51,6 +51,7 @@ async fn main() {
         }
     };
 
+    api::set_startup_config(&config);
     let tile_registry = tile_registry::TileRegistry::load_from_config(&config);
     let object_registry = game_object::GameObjectRegistry::load_from_config(&config);
     let state = std::sync::Arc::new(Mutex::new(GameState::new_with_registry(tile_registry, object_registry)));

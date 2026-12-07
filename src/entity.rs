@@ -21,6 +21,8 @@ pub struct Entity {
     pub current_health: u32,
     pub controller: EntityController,
     pub facing_right: bool,  // true = facing right, false = facing left
+    #[serde(default)]
+    pub name: Option<String>,  // Display name for players ("Player 1"); monsters use their GameObject name
 }
 
 impl Entity {
@@ -51,9 +53,18 @@ impl Entity {
             current_health: max_health,
             controller,
             facing_right: true,  // Default: facing right
+            name: None,
         }
     }
     
+    /// The name to show in the UI and in messages: the entity's own name if it has one,
+    /// otherwise the name of its GameObject, otherwise its ID.
+    pub fn display_name(&self, registry: &crate::game_object::GameObjectRegistry) -> String {
+        self.name.clone()
+            .or_else(|| registry.get_object(&self.object_id).map(|o| o.name.clone()))
+            .unwrap_or_else(|| self.id.clone())
+    }
+
     pub fn is_alive(&self) -> bool {
         self.current_health > 0
     }

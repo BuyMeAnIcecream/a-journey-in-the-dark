@@ -109,16 +109,18 @@
             image-rendering: pixelated;
             image-rendering: crisp-edges;
             display: block;
-            width: 320px;
-            height: 320px;
+            /* 320px of canvas inside a 2px border (box-sizing is border-box), so the
+               320x320 bitmap is drawn 1:1 and the overlay below lines up with it */
+            width: 324px;
+            height: 324px;
             flex-shrink: 0;
             position: relative;
         }
         
         #lightingOverlay {
             position: absolute;
-            top: 0;
-            left: 0;
+            top: 2px;
+            left: 2px;
             width: 320px;
             height: 320px;
             pointer-events: none;
