@@ -66,18 +66,25 @@ async fn main() {
         .nest_service("/client", ServeDir::new("client"))
         .with_state((state, tx));
 
-    let listener = match tokio::net::TcpListener::bind("0.0.0.0:3000").await {
+    // Port: first CLI argument, then the PORT environment variable, then 3000.
+    let port: u16 = std::env::args()
+        .nth(1)
+        .or_else(|| std::env::var("PORT").ok())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(3000);
+
+    let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
         Ok(listener) => listener,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            eprintln!("Error: Port 3000 is already in use.");
-            eprintln!("Please stop the existing server or use a different port.");
-            eprintln!("You can kill the process with: lsof -ti :3000 | xargs kill -9");
+            eprintln!("Error: Port {} is already in use.", port);
+            eprintln!("Stop the other server, or pick another port: cargo run -- 3001");
             std::process::exit(1);
         }
         Err(e) => {
-            eprintln!("Failed to bind to port 3000: {}", e);
+            eprintln!("Failed to bind to port {}: {}", port, e);
             std::process::exit(1);
         }
     };
+    eprintln!("Server running at http://localhost:{}", port);
     axum::serve(listener, app).await.unwrap();
 }
