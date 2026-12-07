@@ -15,8 +15,13 @@ name = "Stone Floor"
 object_type = "tile"
 walkable = true
 sprite_sheet = "tiles.png"
+monster = false
 [[game_objects.sprites]]
-x = 1
+x = 3
+y = 9
+
+[[game_objects.sprites]]
+x = 0
 y = 6
 
 [[game_objects.sprites]]
@@ -24,12 +29,24 @@ x = 2
 y = 6
 
 [[game_objects.sprites]]
+x = 1
+y = 6
+
+[[game_objects.sprites]]
 x = 3
 y = 6
 
 [[game_objects.sprites]]
-x = 0
-y = 6
+x = 3
+y = 7
+
+[[game_objects.sprites]]
+x = 2
+y = 7
+
+[[game_objects.sprites]]
+x = 1
+y = 7
 
 
 [[game_objects]]
