@@ -1,143 +1,70 @@
 # A Journey in the Dark
 
-A roguelike with a Rust game server and sprite-based rendering in the browser. The server handles all game logic and state updates, while the client renders the game using sprites.
+A turn-based multiplayer roguelike. A Rust server owns the whole game: it generates the dungeon, runs the monsters and resolves combat. Browsers connect over WebSockets and draw what the server sends.
+
+![Two players and an orc in a generated dungeon](docs/screenshot.png)
 
 ## Features
 
-- **Dungeon Generation**: Procedurally generates roguelike dungeons with rooms and corridors
-- **WebSocket Communication**: Real-time bidirectional communication between server and client
-- **Sprite Rendering**: Browser-based rendering using canvas and sprites
-- **Server-Side Game Logic**: All game updates happen on the server for consistency
-- **GameObject System**: Flexible object system for tiles, characters, items, and more
-- **Config-Based**: Game objects defined in `game_config.toml` (no code changes needed)
-- **Python Editor Tool**: GUI tool to view and edit game objects visually
+- **Procedural dungeons.** Rooms and corridors are generated fresh for each level, with stairs down to the next one.
+- **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. Open the game in two tabs to see it.
+- **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
+- **Loot.** Chests and healing potions.
+- **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes.
+- **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
+- **Lighting.** A WebGL layer adds a pulsing light around the player.
 
-## Requirements
+## Running it
 
-- Rust (latest stable version)
-- A modern web browser
-- Python 3 (for the game object editor tool, optional)
+You need Rust (stable) and a modern browser.
 
-## Installation
-
-1. Clone the repository
-2. Build the project:
-```bash
-cargo build --release
-```
-
-## Running
-
-Start the server:
 ```bash
 cargo run
 ```
 
-The server will start on `http://localhost:3000`. Open this URL in your browser to play.
+Then open <http://localhost:3000>. Move with the arrow keys or WASD.
 
-## Controls
-
-- **Arrow Keys** or **WASD**: Move the player character
-- The player (green square) can move on floor tiles (dark gray)
-- Walls (darker gray) block movement
-
-## Architecture
-
-### Server (Rust)
-
-- `src/main.rs`: Web server setup, WebSocket handling, and routing
-- `src/dungeon.rs`: Dungeon generation algorithm (room-based with corridors)
-- `src/game.rs`: Game state management and player movement logic
-- `src/game_object.rs`: GameObject struct with properties (walkable, health, sprite coordinates)
-- `src/tile.rs`: Tile struct (converted from GameObject)
-- `src/tile_registry.rs`: Registry for loading tiles from config
-- `src/config.rs`: Config file loading/saving (TOML format)
-
-### Client (Browser)
-
-- `client/index.html`: HTML page with embedded JavaScript for rendering and WebSocket communication
-- Uses HTML5 Canvas for sprite-based rendering
-- Loads sprite sheet from `/assets/tiles.png`
-
-### Development Tools
-
-- `tools/game_object_editor.py`: Python GUI tool for editing game objects
-  - View and edit all game objects
-  - Set sprite coordinates visually
-  - Modify properties (walkable, health, etc.)
-  - See `tools/README.md` for details
-
-## Game Object System
-
-The game uses a flexible GameObject system where all objects (tiles, characters, items, etc.) are defined in `game_config.toml`. Each object has:
-
-- **ID**: Unique identifier
-- **Name**: Display name
-- **Type**: Object type (tile, character, item, monster, etc.)
-- **Walkable**: Whether entities can walk on/through it
-- **Health**: Optional health value (for entities)
-- **Sprite X/Y**: Coordinates in the sprite sheet
-- **Properties**: Custom key-value pairs
-
-### Editing Game Objects
-
-Use the Python editor tool:
+To use another port, pass it as an argument or set `PORT`:
 
 ```bash
-cd tools
-pip3 install -r requirements.txt
-python3 game_object_editor.py
+cargo run -- 3001
 ```
 
-Or use the shell script:
+### Sprites
+
+The game uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles. Its license does not allow redistribution, so the images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each object as a colored square.
+
+## Editing content
+
 ```bash
-./tools/run_editor.sh
+./run_editor.sh
 ```
 
-**Note**: On macOS, use `python3` and `pip3` instead of `python` and `pip`.
+The script creates a Python virtual environment in `tools/` and opens the editor. It has two tabs:
 
-The editor allows you to:
-- View all game objects in a searchable list
-- Edit properties (walkable, health, sprite coordinates)
-- Click on the sprite sheet to set coordinates visually
-- Add/delete game objects
-- Save changes to `game_config.toml`
+- **Game Objects:** edit tiles, characters, items and their properties, and click on the sprite sheet to pick each object's sprite.
+- **Level Editor:** set room counts, monsters per room, chest counts and which monsters can appear on each level, and preview a generated map.
 
-The server automatically loads `game_config.toml` on startup. If it doesn't exist, a default config is created.
+Changes are saved to `game_config.toml`, which the server reads on startup.
 
-## Config File
+## How it's built
 
-The `game_config.toml` file defines all game objects. Example:
-
-```toml
-[[game_objects]]
-id = "wall_dirt_top"
-name = "Dirt Wall (Top)"
-object_type = "tile"
-walkable = false
-health = null
-sprite_x = 0
-sprite_y = 0
-properties = {}
-
-[[game_objects]]
-id = "floor_dark"
-name = "Dark Floor"
-object_type = "tile"
-walkable = true
-health = null
-sprite_x = 0
-sprite_y = 6
-properties = {}
+```
+src/
+├── main.rs            HTTP and WebSocket server (axum), port selection
+├── api.rs             WebSocket session per player, map and config endpoints
+├── game_state.rs      turns, players, levels, restarts
+├── map_generator.rs   dungeon generation and monster and chest placement
+├── ai.rs              monster turns and pathfinding
+├── combat.rs          attacks, spread and critical hits
+├── chest.rs, consumable.rs
+└── game_object/       data-driven object registry and schema
+client/
+├── game.js            input, game state, UI
+├── webgl_renderer.js  sprite rendering
+└── webgl_lighting.js  lighting overlay
+tools/
+└── game_object_editor.py
 ```
 
-## Future Enhancements
-
-- Multiple players support
-- Monsters and combat
-- Items and inventory
-- Fog of war
-- Different dungeon generation algorithms
-- Save/load game state
-- Character sprites and animations
-
+The server is authoritative: clients only send commands such as "move left", and every result comes back from the server, so all players always see the same game.
