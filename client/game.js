@@ -422,47 +422,6 @@ function render() {
         }
     }
     
-    // Draw consumables on the floor, under chests and characters
-    if (gameState.consumables && Array.isArray(gameState.consumables)) {
-        for (const consumable of gameState.consumables) {
-            const consumableX = consumable.x;
-            const consumableY = consumable.y;
-            
-            // Check if consumable is within viewport
-            if (consumableX >= viewportMinX && consumableX <= viewportMaxX &&
-                consumableY >= viewportMinY && consumableY <= viewportMaxY) {
-                
-                // Calculate position relative to viewport, with offset to center on canvas
-                const viewportX = consumableX - viewportMinX;
-                const viewportY = consumableY - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                
-                // Get sprite sheet for this consumable
-                // Get sprite info from object_id
-                const spriteInfo = getSpriteInfo(consumable.object_id);
-                const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-                
-                if (consumableSpriteSheet && consumableSpriteSheet.complete) {
-                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                    
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.imageSmoothingEnabled = false;
-                    ctx.drawImage(
-                        consumableSpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
-                    );
-                } else {
-                    // Fallback to colored rectangle if sprite not available
-                    ctx.fillStyle = '#00ffff'; // Cyan for consumables
-                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-    }
-    
     // Draw closed chests first (behind entities, so they block movement visually)
     if (gameState.chests && Array.isArray(gameState.chests)) {
         for (const chest of gameState.chests) {
@@ -549,6 +508,48 @@ function render() {
                 } else {
                     // Fallback to colored rectangle if sprite not available
                     ctx.fillStyle = '#8b4513'; // Light brown for open chests
+                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+    }
+    
+    // Draw consumables on top of chests (a chest's potion appears on the chest's own square),
+    // but under characters
+    if (gameState.consumables && Array.isArray(gameState.consumables)) {
+        for (const consumable of gameState.consumables) {
+            const consumableX = consumable.x;
+            const consumableY = consumable.y;
+            
+            // Check if consumable is within viewport
+            if (consumableX >= viewportMinX && consumableX <= viewportMaxX &&
+                consumableY >= viewportMinY && consumableY <= viewportMaxY) {
+                
+                // Calculate position relative to viewport, with offset to center on canvas
+                const viewportX = consumableX - viewportMinX;
+                const viewportY = consumableY - viewportMinY;
+                const destX = viewportX * TILE_SIZE + offsetX;
+                const destY = viewportY * TILE_SIZE + offsetY;
+                
+                // Get sprite sheet for this consumable
+                // Get sprite info from object_id
+                const spriteInfo = getSpriteInfo(consumable.object_id);
+                const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
+                
+                if (consumableSpriteSheet && consumableSpriteSheet.complete) {
+                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
+                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
+                    
+                    ctx.globalCompositeOperation = 'source-over';
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(
+                        consumableSpriteSheet,
+                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                        destX, destY, TILE_SIZE, TILE_SIZE
+                    );
+                } else {
+                    // Fallback to colored rectangle if sprite not available
+                    ctx.fillStyle = '#00ffff'; // Cyan for consumables
                     ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
                 }
             }
