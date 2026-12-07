@@ -339,6 +339,99 @@ function render() {
         }
     }
     
+    // Draw stairs on the floor, under items and characters, but only if within viewport
+    if (gameState.stairs_position && Array.isArray(gameState.stairs_position) && gameState.stairs_position.length === 2) {
+        const stairsX = gameState.stairs_position[0];
+        const stairsY = gameState.stairs_position[1];
+        
+        // Check if stairs are within viewport
+        if (stairsX >= viewportMinX && stairsX <= viewportMaxX &&
+            stairsY >= viewportMinY && stairsY <= viewportMaxY) {
+            
+            // Calculate position relative to viewport, with offset to center on canvas
+            const viewportX = stairsX - viewportMinX;
+            const viewportY = stairsY - viewportMinY;
+            const destX = viewportX * TILE_SIZE + offsetX;
+            const destY = viewportY * TILE_SIZE + offsetY;
+            
+            // Get stairs sprite from config (we'll need to load it from the stairs object)
+            // For now, use a default sprite sheet and coordinates
+            const stairsSpriteSheet = getSpriteSheet('tiles.png');
+            if (stairsSpriteSheet && stairsSpriteSheet.complete) {
+                // Stairs sprite coordinates from config (x=7, y=16)
+                const stairsSpriteX = 7 * SPRITE_SHEET_TILE_SIZE;
+                const stairsSpriteY = 16 * SPRITE_SHEET_TILE_SIZE;
+                
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(
+                    stairsSpriteSheet,
+                    stairsSpriteX, stairsSpriteY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                    destX, destY, TILE_SIZE, TILE_SIZE
+                );
+                
+                // Also draw a bright border to make stairs more visible for debugging
+                ctx.strokeStyle = '#00ffff';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
+            } else {
+                // Fallback: draw a bright yellow rectangle for stairs (very visible)
+                ctx.fillStyle = '#ffff00';
+                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
+                ctx.strokeStyle = '#ff0000';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
+                // Draw "S" text on it
+                ctx.fillStyle = '#000000';
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('S', destX + TILE_SIZE / 2, destY + TILE_SIZE / 2);
+            }
+        }
+    }
+    
+    // Draw consumables on the floor, under chests and characters
+    if (gameState.consumables && Array.isArray(gameState.consumables)) {
+        for (const consumable of gameState.consumables) {
+            const consumableX = consumable.x;
+            const consumableY = consumable.y;
+            
+            // Check if consumable is within viewport
+            if (consumableX >= viewportMinX && consumableX <= viewportMaxX &&
+                consumableY >= viewportMinY && consumableY <= viewportMaxY) {
+                
+                // Calculate position relative to viewport, with offset to center on canvas
+                const viewportX = consumableX - viewportMinX;
+                const viewportY = consumableY - viewportMinY;
+                const destX = viewportX * TILE_SIZE + offsetX;
+                const destY = viewportY * TILE_SIZE + offsetY;
+                
+                // Get sprite sheet for this consumable
+                // Get sprite info from object_id
+                const spriteInfo = getSpriteInfo(consumable.object_id);
+                const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
+                
+                if (consumableSpriteSheet && consumableSpriteSheet.complete) {
+                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
+                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
+                    
+                    ctx.globalCompositeOperation = 'source-over';
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(
+                        consumableSpriteSheet,
+                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                        destX, destY, TILE_SIZE, TILE_SIZE
+                    );
+                } else {
+                    // Fallback to colored rectangle if sprite not available
+                    ctx.fillStyle = '#00ffff'; // Cyan for consumables
+                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+    }
+    
     // Draw closed chests first (behind entities, so they block movement visually)
     if (gameState.chests && Array.isArray(gameState.chests)) {
         for (const chest of gameState.chests) {
@@ -431,7 +524,7 @@ function render() {
         }
     }
     
-    // Draw all entities (player + AI) on top of tiles, closed chests, and open chests, but behind consumables
+    // Draw all entities (player + AI) on top of everything on the floor: stairs, items and chests
     if (gameState.entities) {
         for (const entity of gameState.entities) {
             // Check if entity is within viewport
@@ -502,99 +595,6 @@ function render() {
                     ctx.fillStyle = MONSTER_COLOR;
                 }
                 ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-            }
-        }
-    }
-    
-    // Draw consumables on top of everything (including chests)
-    if (gameState.consumables && Array.isArray(gameState.consumables)) {
-        for (const consumable of gameState.consumables) {
-            const consumableX = consumable.x;
-            const consumableY = consumable.y;
-            
-            // Check if consumable is within viewport
-            if (consumableX >= viewportMinX && consumableX <= viewportMaxX &&
-                consumableY >= viewportMinY && consumableY <= viewportMaxY) {
-                
-                // Calculate position relative to viewport, with offset to center on canvas
-                const viewportX = consumableX - viewportMinX;
-                const viewportY = consumableY - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                
-                // Get sprite sheet for this consumable
-                // Get sprite info from object_id
-                const spriteInfo = getSpriteInfo(consumable.object_id);
-                const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-                
-                if (consumableSpriteSheet && consumableSpriteSheet.complete) {
-                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                    
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.imageSmoothingEnabled = false;
-                    ctx.drawImage(
-                        consumableSpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
-                    );
-                } else {
-                    // Fallback to colored rectangle if sprite not available
-                    ctx.fillStyle = '#00ffff'; // Cyan for consumables
-                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-    }
-    
-    // Draw stairs (goal object) on top of tiles and entities, but only if within viewport
-    if (gameState.stairs_position && Array.isArray(gameState.stairs_position) && gameState.stairs_position.length === 2) {
-        const stairsX = gameState.stairs_position[0];
-        const stairsY = gameState.stairs_position[1];
-        
-        // Check if stairs are within viewport
-        if (stairsX >= viewportMinX && stairsX <= viewportMaxX &&
-            stairsY >= viewportMinY && stairsY <= viewportMaxY) {
-            
-            // Calculate position relative to viewport, with offset to center on canvas
-            const viewportX = stairsX - viewportMinX;
-            const viewportY = stairsY - viewportMinY;
-            const destX = viewportX * TILE_SIZE + offsetX;
-            const destY = viewportY * TILE_SIZE + offsetY;
-            
-            // Get stairs sprite from config (we'll need to load it from the stairs object)
-            // For now, use a default sprite sheet and coordinates
-            const stairsSpriteSheet = getSpriteSheet('tiles.png');
-            if (stairsSpriteSheet && stairsSpriteSheet.complete) {
-                // Stairs sprite coordinates from config (x=7, y=16)
-                const stairsSpriteX = 7 * SPRITE_SHEET_TILE_SIZE;
-                const stairsSpriteY = 16 * SPRITE_SHEET_TILE_SIZE;
-                
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(
-                    stairsSpriteSheet,
-                    stairsSpriteX, stairsSpriteY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                    destX, destY, TILE_SIZE, TILE_SIZE
-                );
-                
-                // Also draw a bright border to make stairs more visible for debugging
-                ctx.strokeStyle = '#00ffff';
-                ctx.lineWidth = 3;
-                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
-            } else {
-                // Fallback: draw a bright yellow rectangle for stairs (very visible)
-                ctx.fillStyle = '#ffff00';
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                ctx.strokeStyle = '#ff0000';
-                ctx.lineWidth = 3;
-                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                // Draw "S" text on it
-                ctx.fillStyle = '#000000';
-                ctx.font = 'bold 24px Arial';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('S', destX + TILE_SIZE / 2, destY + TILE_SIZE / 2);
             }
         }
     }
