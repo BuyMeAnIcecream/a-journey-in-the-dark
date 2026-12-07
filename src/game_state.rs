@@ -9,6 +9,26 @@ use crate::map_generator::MapGenerator;
 use crate::combat::attack_entity;
 use crate::ai::process_ai_turns;
 
+/// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
+/// one that nobody else in the game has.
+pub const DWARF_NAMES: &[&str] = &[
+    "Austri", "Vestri", "Nordri", "Sudri", "Nori", "Oin", "Thrain", "Thorin", "Thror",
+    "Regin", "Fili", "Kili", "Fundin", "Nali", "Vili", "Frar", "Loni", "Jari", "Draupnir",
+    "Gloin", "Dori", "Ori", "Andvari", "Alf", "Yngvi", "Fjalar", "Frosti", "Durin", "Dvalin",
+    "Bombor", "Bivor", "Bavor", "Anar", "Vindalf", "Hannar", "Ginnar", "Skirfir", "Har",
+];
+
+/// A random dwarf name not in `taken`. If every name is used, adds a number ("Thorin 2").
+fn pick_dwarf_name(taken: &std::collections::HashSet<String>) -> String {
+    use rand::seq::SliceRandom;
+    let free: Vec<&&str> = DWARF_NAMES.iter().filter(|n| !taken.contains(**n)).collect();
+    if let Some(name) = free.choose(&mut rand::thread_rng()) {
+        return name.to_string();
+    }
+    let base = DWARF_NAMES.choose(&mut rand::thread_rng()).unwrap();
+    (2..).map(|n| format!("{} {}", base, n)).find(|n| !taken.contains(n)).unwrap()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TurnPhase {
     PlayerPhase,  // Players are taking their turns
@@ -552,12 +572,12 @@ impl GameState {
                 })
                 .unwrap_or(150);  // Default 150% crit damage
             
-            // Name players "Player 1", "Player 2", ... reusing the lowest free number
+            // A random dwarf name that no other player in this game has
             let taken: std::collections::HashSet<String> = self.entities.iter()
                 .filter(|e| e.controller == EntityController::Player)
                 .filter_map(|e| e.name.clone())
                 .collect();
-            let name = (1..).map(|n| format!("Player {}", n)).find(|n| !taken.contains(n)).unwrap();
+            let name = pick_dwarf_name(&taken);
             
             let mut player = Entity::new(
                 player_id,
@@ -741,11 +761,18 @@ mod tests {
         g.add_player("player_1".into());
         let names: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player)
             .map(|e| e.display_name(&g.object_registry)).collect();
-        assert_eq!(names, vec!["Player 1", "Player 2"]);
-        // A freed number is reused
-        g.remove_player("player_0");
-        g.add_player("player_2".into());
-        assert_eq!(g.entities.iter().find(|e| e.id == "player_2").unwrap().name.as_deref(), Some("Player 1"));
+        assert_eq!(names.len(), 2);
+        assert_ne!(names[0], names[1]);
+        assert!(names.iter().all(|n| DWARF_NAMES.contains(&n.as_str())), "{names:?}");
+    }
+
+    #[test]
+    fn names_stay_distinct_when_every_dwarf_is_taken() {
+        let mut taken = std::collections::HashSet::new();
+        for _ in 0..DWARF_NAMES.len() + 5 {
+            let name = pick_dwarf_name(&taken);
+            assert!(taken.insert(name.clone()), "{name} given twice");
+        }
     }
 
     #[test]
@@ -780,8 +807,9 @@ mod tests {
         g.handle_command(&cmd("move_down"), "a");
         assert_eq!((g.entities.iter().find(|e| e.id == "a").unwrap().y), y + 1, "a moved from ({x},{y})");
         assert_eq!(g.current_turn, turn, "still waiting on b");
+        let b_name = g.entities.iter().find(|e| e.id == "b").unwrap().name.clone().unwrap();
         let (name, _) = g.remove_player("b").expect("b was in the game");
-        assert_eq!(name, "Player 2");
+        assert_eq!(name, b_name);
         assert_eq!(g.current_turn, turn + 1, "b leaving should end the turn");
         assert!(g.players_acted_this_turn.is_empty(), "a can move again");
         assert!(g.remove_player("b").is_none(), "second removal is a no-op");
@@ -791,12 +819,14 @@ mod tests {
     fn token_rejoins_the_same_character() {
         let mut g = game();
         let JoinOutcome::New { player_id, epoch } = g.join("token-aaaaaaaaaaaaaaaa").unwrap() else { panic!() };
+        let name = g.entities.iter().find(|e| e.id == player_id).unwrap().name.clone();
         g.connection_lost(&player_id, epoch).expect("was connected");
         assert!(g.away.contains(&player_id));
         let again = g.join("token-aaaaaaaaaaaaaaaa").unwrap();
         assert_eq!(again, JoinOutcome::Rejoined { player_id: player_id.clone(), epoch: 2 });
         assert!(!g.away.contains(&player_id));
         assert_eq!(g.player_count(), 1);
+        assert_eq!(g.entities.iter().find(|e| e.id == player_id).unwrap().name, name, "same dwarf after rejoining");
     }
 
     #[test]
@@ -826,8 +856,9 @@ mod tests {
         assert_eq!(g.current_turn, turn + 2);
         // b's slot and character are kept until the grace period ends
         assert_eq!(g.player_count(), 2);
+        let b_name = g.entities.iter().find(|e| e.id == b).unwrap().name.clone().unwrap();
         let (name, _) = g.expire_if_away(&b, eb).expect("still away");
-        assert_eq!(name, "Player 2");
+        assert_eq!(name, b_name);
         assert_eq!(g.player_count(), 1);
         assert!(g.sessions.values().all(|pid| pid != &b));
     }
@@ -849,6 +880,8 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         g.add_player("b".into());
+        let names: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player)
+            .map(|e| e.name.clone().unwrap()).collect();
         for e in g.entities.iter_mut().filter(|e| e.controller == EntityController::Player) {
             e.current_health = 0;
         }
@@ -859,7 +892,7 @@ mod tests {
             assert!(!g.restart_pending);
             assert!(!g.are_all_players_dead());
             let players: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
-            assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), vec!["Player 1", "Player 2"]);
+            assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), names);
             for m in g.entities.iter().filter(|e| e.controller == EntityController::AI) {
                 for p in &players {
                     assert!(p.x.abs_diff(m.x) > 1 || p.y.abs_diff(m.y) > 1, "monster at ({},{}) next to spawn ({},{})", m.x, m.y, p.x, p.y);
