@@ -21,6 +21,22 @@ const MONSTER_COLOR = '#ff0000';
 const GLOW_BLUR = 8;
 const MONSTER_GLOW = 'rgba(255, 40, 40, 0.75)';
 
+// Idle bop: every living character rises 1 pixel and settles back, each on its own
+// timing so they don't move in lockstep. The redraw timer below keeps it going between
+// server updates.
+const BOP_PERIOD_MS = 1000;
+const BOP_PIXELS = 1;
+const REDRAW_MS = 125;
+
+function bopOffset(entity) {
+    if (entity.current_health === 0) return 0;
+    // Similar ids (player_0, player_1) must still get very different timings, so mix the hash
+    let hash = 0;
+    for (const ch of entity.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 2654435761) >>> 0;
+    const phase = (Date.now() + (hash % BOP_PERIOD_MS)) % BOP_PERIOD_MS;
+    return phase < BOP_PERIOD_MS / 2 ? -BOP_PIXELS : 0;
+}
+
 function glowFor(entity) {
     if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
     return { color: MONSTER_GLOW, passes: 1 };
@@ -576,7 +592,7 @@ function render() {
                     ctx.scale(-1, 1);
                     x = 0;
                 }
-                const y = entity.facing_right === true ? 0 : destY;
+                const y = (entity.facing_right === true ? 0 : destY) + bopOffset(entity);
 
                 // The canvas shadow follows the sprite's shape, which gives the glow. Each pass
                 // with the shadow on adds to it; the sprite itself is the same every time.
@@ -1182,6 +1198,8 @@ function init() {
     loadDefaultSpriteSheet();
     setupInputHandlers();
     window.Session.setupInvite();
+    // Keep drawing between server updates, for the idle bop and the light's pulse
+    setInterval(() => { if (gameState) render(); }, REDRAW_MS);
     // Join the game in the URL, or ask whether to play solo or with a friend
     window.Session.begin().then(connect);
 }
