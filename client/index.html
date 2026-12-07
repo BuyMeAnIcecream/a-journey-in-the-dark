@@ -175,10 +175,143 @@
             color: #00ff00;
             font-weight: bold;
         }
+        /* Start screen: play solo, play with a friend, or join with a code */
+        #lobby {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 10, 10, 0.94);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        #lobby .panel {
+            width: 340px;
+            max-width: 90vw;
+            text-align: center;
+        }
+
+        #lobby h2 {
+            font-size: 22px;
+            margin-bottom: 24px;
+        }
+
+        #lobby .big {
+            display: block;
+            width: 100%;
+            margin-bottom: 12px;
+            padding: 14px;
+            font-family: inherit;
+            font-size: 16px;
+            color: #fff;
+            background: #222;
+            border: 2px solid #555;
+            cursor: pointer;
+        }
+
+        #lobby .big:hover {
+            border-color: #0f0;
+        }
+
+        #lobby .hint {
+            display: block;
+            font-size: 11px;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        #lobby .join {
+            margin-top: 24px;
+            font-size: 13px;
+            color: #aaa;
+        }
+
+        #lobby input {
+            width: 90px;
+            padding: 6px;
+            margin: 0 6px;
+            font-family: inherit;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            background: #111;
+            color: #fff;
+            border: 1px solid #555;
+        }
+
+        #lobby input.invalid {
+            border-color: #f44;
+        }
+
+        #lobby .small {
+            padding: 6px 10px;
+            font-family: inherit;
+            background: #222;
+            color: #fff;
+            border: 1px solid #555;
+            cursor: pointer;
+        }
+
+        #lobbyMessage {
+            display: none;
+            margin-bottom: 18px;
+            color: #ff6b6b;
+        }
+
+        #roomBar {
+            display: none;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+            font-size: 13px;
+            color: #aaa;
+        }
+
+        #roomBar b {
+            color: #fff;
+            letter-spacing: 2px;
+        }
+
+        #roomBar button {
+            padding: 4px 10px;
+            font-family: inherit;
+            background: #222;
+            color: #fff;
+            border: 1px solid #555;
+            cursor: pointer;
+        }
+
+        #roomHint {
+            color: #ffff66;
+        }
     </style>
 </head>
 <body>
     <h1>Roguelike Dungeon</h1>
+    <div id="roomBar">
+        <span>Room <b id="roomCode"></b></span>
+        <button id="copyInvite">Copy invite link</button>
+        <span id="roomHint"></span>
+    </div>
+    <div id="lobby">
+        <div class="panel">
+            <h2>A Journey in the Dark</h2>
+            <div id="lobbyMessage"></div>
+            <div id="lobbyChoices">
+                <button class="big" id="playSolo">Play solo</button>
+                <button class="big" id="playFriend">Play with a friend
+                    <span class="hint">You get a link to send them</span></button>
+                <div class="join">
+                    Have a code?<input id="joinCode" maxlength="16" autocomplete="off" spellcheck="false"><button class="small" id="joinButton">Join</button>
+                </div>
+            </div>
+            <div id="lobbyReplaced" style="display: none;">
+                <p id="replacedText" style="margin-bottom: 18px;"></p>
+                <button class="big" id="playHere">Play here</button>
+            </div>
+        </div>
+    </div>
     <div id="gameArea">
         <div id="healthBar">
             <h2>Status</h2>
@@ -223,6 +356,7 @@
     
     <script src="/client/gameconsole.js"></script>
     <script src="/client/webgl_lighting.js"></script>
+    <script src="/client/session.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>

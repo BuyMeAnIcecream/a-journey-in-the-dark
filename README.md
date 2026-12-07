@@ -7,7 +7,9 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 ## Features
 
 - **Procedural dungeons.** Rooms and corridors are generated fresh for each level, with stairs down to the next one.
-- **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. Open the game in two tabs to see it.
+- **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
+- **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. A player who drops out is shown as away and doesn't hold up the others.
+- **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Loot.** Chests and healing potions.
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes.
@@ -22,13 +24,15 @@ You need Rust (stable) and a modern browser.
 cargo run
 ```
 
-Then open <http://localhost:3000>. Move with the arrow keys or WASD.
+Then open <http://localhost:3000>, choose **Play solo** or **Play with a friend**, and move with the arrow keys or WASD. To try two players on one machine, copy the invite link into a second tab.
 
 To use another port, pass it as an argument or set `PORT`:
 
 ```bash
 cargo run -- 3001
 ```
+
+A player who disconnects keeps their character for two minutes. Set `REJOIN_GRACE_SECS` to change that.
 
 ### Sprites
 
@@ -52,7 +56,7 @@ Changes are saved to `game_config.toml`, which the server reads on startup.
 ```
 src/
 ├── main.rs            HTTP and WebSocket server (axum), port selection
-├── api.rs             WebSocket session per player, map and config endpoints
+├── api.rs             rooms, WebSocket session per player, rejoin tokens
 ├── game_state.rs      turns, players, levels, restarts
 ├── map_generator.rs   dungeon generation and monster and chest placement
 ├── ai.rs              monster turns and pathfinding
@@ -60,6 +64,7 @@ src/
 ├── chest.rs, consumable.rs
 └── game_object/       data-driven object registry and schema
 client/
+├── session.js         start screen, room codes, rejoin token
 ├── game.js            input, game state, UI
 ├── webgl_renderer.js  sprite rendering
 └── webgl_lighting.js  lighting overlay

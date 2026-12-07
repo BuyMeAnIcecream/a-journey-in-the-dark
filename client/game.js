@@ -636,7 +636,9 @@ function updatePlayerList() {
         
         // Show turn status
         let turnStatus = '';
-        if (player.is_alive) {
+        if (player.away) {
+            turnStatus = ' <span style="color: #888; font-size: 10px;">(away)</span>';
+        } else if (player.is_alive) {
             if (player.has_acted_this_turn) {
                 turnStatus = ' <span style="color: #888; font-size: 10px;">(acted)</span>';
             } else if (gameState.turn_phase === 'player') {
@@ -890,67 +892,55 @@ async function handleGameStateUpdate(newGameState) {
     }
 }
 
-// Initialize WebSocket connection
+// Initialize WebSocket connection to this page's game (room)
+let reconnectEnabled = true;  // false once the server said we can't (or shouldn't) be in this game
+
 function connect() {
     if (!statusDiv) {
         statusDiv = document.getElementById('status');
     }
-    
+    const s = window.Session.session;
+    reconnectEnabled = true;
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-    // Each connection is a new player on the server, so drop the old ID. The first message
-    // on the new connection is our initial state, which carries our new ID.
+    const params = new URLSearchParams({ room: s.room, token: s.token });
+    // Only the player creating the game says how many seats it has
+    if (s.players) params.set('players', String(s.players));
+    const wsUrl = `${protocol}//${window.location.host}/ws?${params}`;
+    // The server's welcome message tells us which player we are
     myPlayerId = null;
-    ws = new WebSocket(wsUrl);
-    
-    ws.onopen = () => {
-        console.log('[CLIENT] WebSocket connection opened, readyState:', ws.readyState);
+    const socket = new WebSocket(wsUrl);
+    ws = socket;
+
+    socket.onopen = () => {
         if (statusDiv) {
             statusDiv.textContent = 'Connected - Waiting for game state...';
         }
-        
-        // Send a ping message to keep connection alive and verify bidirectional communication
-        try {
-            ws.send(JSON.stringify({ action: 'ping' }));
-            console.log('[CLIENT] Sent ping message to server');
-        } catch (error) {
-            console.error('[CLIENT] Failed to send ping:', error);
-        }
-        
-        // Send a ping to keep connection alive and verify it's working
-        setTimeout(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-                console.log('[CLIENT] WebSocket still open after 1 second, readyState:', ws.readyState);
-                console.log('[CLIENT] Buffered amount:', ws.bufferedAmount);
-            } else {
-                console.warn('[CLIENT] WebSocket closed unexpectedly, readyState:', ws.readyState);
-            }
-        }, 1000);
-        
-        // Check again after 3 seconds to see if message arrived
-        setTimeout(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-                console.log('[CLIENT] WebSocket still open after 3 seconds');
-                if (!gameState) {
-                    console.warn('[CLIENT] Still no game state received after 3 seconds');
-                    if (statusDiv) {
-                        statusDiv.textContent = 'Connected but no game state received - Check server logs';
-                    }
-                }
-            }
-        }, 3000);
     };
-    
-    ws.onerror = (error) => {
-        console.error('WebSocket error:', error);
-        if (statusDiv) {
-            statusDiv.textContent = 'Connection error - Check console';
-        }
-    };
-    
-    ws.onmessage = async (event) => {
+
+    socket.onmessage = async (event) => {
         try {
             const newGameState = JSON.parse(event.data);
+
+            // Messages about the session rather than the game
+            if (newGameState.type === 'welcome') {
+                myPlayerId = newGameState.player_id;
+                s.players = null;  // the game exists now; reconnects just join it
+                window.Session.onWelcome(newGameState);
+                return;
+            }
+            if (newGameState.type === 'error') {
+                reconnectEnabled = false;
+                gameState = null;
+                window.Session.onError(newGameState, connect);
+                return;
+            }
+            if (newGameState.type === 'replaced') {
+                reconnectEnabled = false;
+                window.Session.onReplaced(newGameState, connect);
+                return;
+            }
+
             // The server sends the map only when it changes (on joining or a new level).
             // Every other update reuses the map we already have for that map_version.
             if (!newGameState.map) {
@@ -958,8 +948,8 @@ function connect() {
                     newGameState.map = gameState.map;
                 } else {
                     // We missed the new map somehow: ask for the full state and keep drawing the old one
-                    if (ws && ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ action: 'resync' }));
+                    if (socket.readyState === WebSocket.OPEN) {
+                        socket.send(JSON.stringify({ action: 'resync' }));
                     }
                     if (!gameState || !gameState.map) return;
                     newGameState.map = gameState.map;
@@ -967,6 +957,7 @@ function connect() {
                 }
             }
             await handleGameStateUpdate(newGameState);
+            window.Session.onPlayers(newGameState.players || []);
         } catch (error) {
             console.error('[CLIENT] Error handling server message:', error);
             if (statusDiv) {
@@ -974,20 +965,21 @@ function connect() {
             }
         }
     };
-    
-    ws.onclose = (event) => {
-        console.log('[CLIENT] WebSocket closed:', event.code, event.reason, event.wasClean);
+
+    socket.onclose = () => {
+        if (ws !== socket) return;  // an older connection we already replaced
+        if (!reconnectEnabled) {
+            if (statusDiv) statusDiv.textContent = 'Not connected.';
+            return;
+        }
         if (statusDiv) {
             statusDiv.textContent = 'Disconnected. Reconnecting...';
         }
-        setTimeout(connect, 1000);
+        setTimeout(() => { if (ws === socket && reconnectEnabled) connect(); }, 1000);
     };
-    
-    ws.onerror = (error) => {
+
+    socket.onerror = (error) => {
         console.error('[CLIENT] WebSocket error:', error);
-        if (statusDiv) {
-            statusDiv.textContent = 'WebSocket error - Check console';
-        }
     };
 }
 
@@ -1097,6 +1089,8 @@ function stopMovementInterval() {
 
 function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
+        // Typing in a text box (the room code) is not moving
+        if (e.target && e.target.tagName === 'INPUT') return;
         // Ignore if key is already pressed
         if (keysPressed.has(e.key)) return;
         
@@ -1159,7 +1153,9 @@ function init() {
     // Load default sprite sheet and start connection
     loadDefaultSpriteSheet();
     setupInputHandlers();
-    connect();
+    window.Session.setupInvite();
+    // Join the game in the URL, or ask whether to play solo or with a friend
+    window.Session.begin().then(connect);
 }
 
 // Auto-initialize when DOM is ready

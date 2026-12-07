@@ -20,7 +20,7 @@ fn log_debug(msg: &str) {
     }
 }
 
-use crate::game_state::GameState;
+use crate::game_state::{GameState, JoinError, JoinOutcome};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::entity::EntityController;
 use crate::game_object::schema;
@@ -68,6 +68,7 @@ pub struct PlayerData {
     pub name: String,  // Display name (from GameObject or player_id)
     pub is_alive: bool,
     pub has_acted_this_turn: bool,  // Whether this player has taken their turn this round
+    pub away: bool,  // Disconnected but can still rejoin; does not hold up the turn
 }
 
 // Lightweight tile data for transmission (without sprites array)
@@ -178,6 +179,7 @@ pub fn game_state_to_update(
                 name,
                 is_alive: entity.is_alive(),
                 has_acted_this_turn: has_acted,
+                away: game.away.contains(&entity.id),
             }
         })
         .collect();
@@ -361,16 +363,112 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
     });
 }
 
-/// Remove a disconnected player, advance the turn if others were waiting on them, and tell everyone.
-fn disconnect_player(state: &SharedState, tx: &Tx, player_id: &str) {
-    let mut game = state.lock().unwrap();
-    let Some((name, mut messages)) = game.remove_player(player_id) else {
-        return;  // already removed by the other cleanup path
-    };
-    eprintln!("[WS] Removed player {} ({})", player_id, name);
-    messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
-    broadcast_state(&mut game, tx, None, messages);
-    schedule_restart_if_wiped(&mut game, state, tx);
+/// One game: its state and the channel its updates go out on.
+pub struct Room {
+    pub state: SharedState,
+    pub tx: Tx,
+}
+
+/// Everything the HTTP handlers share: the open games, keyed by room code, and the config
+/// new games are built from.
+#[derive(Clone)]
+pub struct AppState {
+    pub rooms: Arc<Mutex<std::collections::HashMap<String, Arc<Room>>>>,
+    pub config: Arc<crate::config::GameConfig>,
+}
+
+impl AppState {
+    pub fn new(config: crate::config::GameConfig) -> Self {
+        Self { rooms: Arc::new(Mutex::new(std::collections::HashMap::new())), config: Arc::new(config) }
+    }
+
+    /// The room with this code, created (with room for `capacity` players) if it doesn't exist.
+    fn room(&self, code: &str, capacity: usize) -> Arc<Room> {
+        let mut rooms = self.rooms.lock().unwrap();
+        rooms.entry(code.to_string()).or_insert_with(|| {
+            let mut game = GameState::new_with_registry(
+                crate::tile_registry::TileRegistry::load_from_config(&self.config),
+                crate::game_object::GameObjectRegistry::load_from_config(&self.config),
+            );
+            game.capacity = capacity;
+            eprintln!("[ROOM] Created room {} for {} player(s)", code, capacity);
+            let (tx, _rx) = broadcast::channel(100);
+            Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
+        }).clone()
+    }
+
+    /// Forget a room once nobody is in it any more.
+    fn drop_room_if_empty(&self, code: &str) {
+        let mut rooms = self.rooms.lock().unwrap();
+        let empty = rooms.get(code).map_or(false, |room| room.state.lock().unwrap().player_count() == 0);
+        if empty {
+            rooms.remove(code);
+            eprintln!("[ROOM] Closed room {}", code);
+        }
+    }
+}
+
+/// Room codes are 3-16 letters, digits or dashes, case-insensitive.
+fn normalize_room_code(code: &str) -> Option<String> {
+    let code = code.trim().to_ascii_uppercase();
+    let ok = (3..=16).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    ok.then_some(code)
+}
+
+/// Rejoin tokens are random strings the browser makes up and keeps.
+fn valid_token(token: &&String) -> bool {
+    (16..=64).contains(&token.len()) && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn random_token() -> String {
+    use rand::Rng;
+    rand::thread_rng().sample_iter(&rand::distributions::Alphanumeric).take(32).map(char::from).collect()
+}
+
+fn control_json(kind: &str, fields: serde_json::Value) -> String {
+    let mut msg = serde_json::json!({ "type": kind });
+    if let (Some(obj), Some(extra)) = (msg.as_object_mut(), fields.as_object()) {
+        obj.extend(extra.clone());
+    }
+    msg.to_string()
+}
+
+/// How long a disconnected player keeps their character and slot. REJOIN_GRACE_SECS overrides it.
+fn rejoin_grace() -> std::time::Duration {
+    let secs = std::env::var("REJOIN_GRACE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);
+    std::time::Duration::from_secs(secs)
+}
+
+/// A player's connection ended. They stay in the game as "away" (not holding up turns) and can
+/// rejoin with their token; if they don't within the grace period, they are removed.
+fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &str, epoch: u64) {
+    {
+        let mut game = room.state.lock().unwrap();
+        let Some((name, mut messages)) = game.connection_lost(player_id, epoch) else {
+            return;  // a newer connection already took this player over
+        };
+        eprintln!("[WS] {} ({}) disconnected from room {}", player_id, name, code);
+        messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
+        broadcast_state(&mut game, &room.tx, None, messages);
+    }
+
+    let app = app.clone();
+    let code = code.to_string();
+    let room = room.clone();
+    let player_id = player_id.to_string();
+    tokio::spawn(async move {
+        tokio::time::sleep(rejoin_grace()).await;
+        {
+            let mut game = room.state.lock().unwrap();
+            if let Some((name, mut messages)) = game.expire_if_away(&player_id, epoch) {
+                eprintln!("[WS] {} ({}) left room {}", player_id, name, code);
+                messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
+                broadcast_state(&mut game, &room.tx, None, messages);
+                schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
+            }
+        }
+        app.drop_room_if_empty(&code);
+    });
 }
 
 /// The server pings each client this often; a client that sends nothing back
@@ -378,72 +476,71 @@ fn disconnect_player(state: &SharedState, tx: &Tx, player_id: &str) {
 const PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 const CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// `/ws?room=CODE&token=TOKEN&players=N`: join (or create, for N players) the game with this code.
 pub async fn websocket_handler(
     ws: WebSocketUpgrade,
-    axum::extract::State((state, tx)): axum::extract::State<(SharedState, Tx)>,
+    axum::extract::State(app): axum::extract::State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
-    ws.on_upgrade(|socket| handle_socket(socket, state, tx))
+    ws.on_upgrade(move |socket| handle_socket(socket, app, params))
 }
 
-async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
+async fn handle_socket(socket: WebSocket, app: AppState, params: std::collections::HashMap<String, String>) {
     let (mut sender, mut receiver) = socket.split();
-    let mut rx = tx.subscribe();
-    
-    // Generate unique player ID for this connection
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static PLAYER_COUNTER: AtomicU64 = AtomicU64::new(0);
-    let player_id = format!("player_{}", PLAYER_COUNTER.fetch_add(1, Ordering::Relaxed));
-    
-    // Add new player entity to game state
-    {
-        let mut game = state.lock().unwrap();
-        eprintln!("[WS] Adding new player: {}", player_id);
-        let player_count_before = game.entities.iter()
-            .filter(|e| e.controller == crate::entity::EntityController::Player)
-            .count();
-        eprintln!("[WS] Players before add: {}", player_count_before);
-        game.add_player(player_id.clone());
-        let player_count_after = game.entities.iter()
-            .filter(|e| e.controller == crate::entity::EntityController::Player)
-            .count();
-        eprintln!("[WS] Players after add: {}", player_count_after);
-    }
 
-    // Prepare initial game state
-    let initial_state = {
-        let game = state.lock().unwrap();
-        let json_str = full_state_json(&game, &player_id).unwrap_or_default();
-        log_debug(&format!("[WS] Prepared initial game state for {}: {} bytes", player_id, json_str.len()));
-        json_str
+    let Some(code) = params.get("room").and_then(|r| normalize_room_code(r)) else {
+        let msg = control_json("error", serde_json::json!({ "code": "bad_room", "message": "That room code isn't valid." }));
+        let _ = sender.send(Message::Text(msg)).await;
+        return;
     };
+    let capacity = params.get("players").and_then(|p| p.parse::<usize>().ok()).unwrap_or(2).clamp(1, 4);
+    let token = params.get("token").filter(valid_token).cloned().unwrap_or_else(random_token);
+    let room = app.room(&code, capacity);
+    let (state, tx) = (room.state.clone(), room.tx.clone());
+    let mut rx = tx.subscribe();
+    let (kick_tx, mut kick_rx) = tokio::sync::oneshot::channel::<()>();
 
-    // Small delay to ensure WebSocket connection is fully established
-    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-    // Send initial state synchronously BEFORE spawning tasks to ensure it's sent
-    log_debug(&format!("[WS] Sending initial state to {} synchronously", player_id));
-    match sender.send(Message::Text(initial_state.clone())).await {
-        Ok(_) => {
-            log_debug(&format!("[WS] Successfully sent initial state to {}", player_id));
-            match sender.flush().await {
-                Ok(_) => {
-                    log_debug(&format!("[WS] Successfully flushed initial state to {}", player_id));
+    // Attach this connection to a player: their own character if the token is known, else a new one
+    let joined = {
+        let mut game = state.lock().unwrap();
+        match game.join(&token) {
+            Ok(outcome) => {
+                let (player_id, epoch, rejoined) = match outcome {
+                    JoinOutcome::New { player_id, epoch } => (player_id, epoch, false),
+                    JoinOutcome::Rejoined { player_id, epoch } => (player_id, epoch, true),
+                };
+                // If this player was still connected elsewhere (another tab, or a dead
+                // connection the server hasn't noticed yet), that connection is closed.
+                if let Some(old) = game.kickers.insert(player_id.clone(), kick_tx) {
+                    let _ = old.send(());
                 }
-                Err(e) => {
-                    log_debug(&format!("[WS] Failed to flush initial state to {}: {:?}", player_id, e));
-                }
+                let welcome = control_json("welcome", serde_json::json!({
+                    "room": code, "capacity": game.capacity, "player_id": player_id, "rejoined": rejoined,
+                }));
+                let initial = full_state_json(&game, &player_id).unwrap_or_default();
+                Some((player_id, epoch, rejoined, welcome, initial))
             }
+            Err(JoinError::Full) => None,
         }
-        Err(e) => {
-            log_debug(&format!("[WS] Failed to send initial state to {}: {:?}", player_id, e));
-        }
+    };
+    let Some((player_id, epoch, rejoined, welcome, initial_state)) = joined else {
+        let msg = control_json("error", serde_json::json!({ "code": "full", "message": "This game is full." }));
+        let _ = sender.send(Message::Text(msg)).await;
+        return;
+    };
+    eprintln!("[WS] {} {} room {}", player_id, if rejoined { "rejoined" } else { "joined" }, code);
+
+    if sender.send(Message::Text(welcome)).await.is_err() || sender.send(Message::Text(initial_state)).await.is_err() {
+        connection_closed(&app, &code, &room, &player_id, epoch);
+        return;
     }
 
-    // Tell everyone already playing that someone joined (they don't otherwise see a join until the next move)
+    // Tell everyone already playing that someone joined or came back
     {
         let mut game = state.lock().unwrap();
         if let Some(name) = game.entities.iter().find(|e| e.id == player_id).map(|e| e.display_name(&game.object_registry)) {
-            broadcast_state(&mut game, &tx, None, vec![GameMessage::level_event(format!("{} joined the game.", name))]);
+            let text = if rejoined { format!("{} is back.", name) } else { format!("{} joined the game.", name) };
+            broadcast_state(&mut game, &tx, None, vec![GameMessage::level_event(text)]);
         }
     }
 
@@ -484,6 +581,14 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
                         break;
                     }
                 },
+                // A newer connection took this player over: tell this client, so it doesn't
+                // reconnect and take the player back, then close.
+                _ = &mut kick_rx => {
+                    let msg = control_json("replaced", serde_json::json!({ "message": "You're playing this game in another tab or window." }));
+                    let _ = sender.send(Message::Text(msg)).await;
+                    let _ = sender.close().await;
+                    break;
+                },
                 _ = ping.tick() => {
                     if sender.send(Message::Ping(Vec::new())).await.is_err() {
                         break;
@@ -499,7 +604,6 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
     let state_for_recv = state.clone();
     let tx_for_recv = tx.clone();
     let mut recv_task = tokio::spawn(async move {
-        log_debug(&format!("[WS] Starting receiver task for {}", player_id_clone));
         loop {
             let next = match tokio::time::timeout(CLIENT_TIMEOUT, receiver.next()).await {
                 Ok(next) => next,
@@ -541,12 +645,12 @@ async fn handle_socket(socket: WebSocket, state: SharedState, tx: Tx) {
         }
     });
 
-    // Whichever side ends first, stop the other and remove the player
+    // Whichever side ends first, stop the other; the player goes "away" unless replaced
     tokio::select! {
         _ = (&mut send_task) => recv_task.abort(),
         _ = (&mut recv_task) => send_task.abort(),
     };
-    disconnect_player(&state, &tx, &player_id);
+    connection_closed(&app, &code, &room, &player_id, epoch);
 }
 
 pub fn create_default_config() -> crate::config::GameConfig {

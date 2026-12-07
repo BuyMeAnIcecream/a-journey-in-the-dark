@@ -22,9 +22,6 @@ mod ai;
 mod map_generator;
 mod game_state;
 
-// SharedState and Tx are used via api module
-use game_state::GameState;
-use std::sync::Mutex;
 
 #[tokio::main]
 async fn main() {
@@ -52,10 +49,8 @@ async fn main() {
     };
 
     api::set_startup_config(&config);
-    let tile_registry = tile_registry::TileRegistry::load_from_config(&config);
-    let object_registry = game_object::GameObjectRegistry::load_from_config(&config);
-    let state = std::sync::Arc::new(Mutex::new(GameState::new_with_registry(tile_registry, object_registry)));
-    let (tx, _rx) = tokio::sync::broadcast::channel(100);
+    // Each game (room) builds its own state from this config when it is first joined
+    let app_state = api::AppState::new(config);
 
     let app = Router::new()
         .route("/", get(api::index))
@@ -65,7 +60,7 @@ async fn main() {
         .route("/api/config", get(api::config_endpoint))
         .nest_service("/assets", ServeDir::new("assets"))
         .nest_service("/client", ServeDir::new("client"))
-        .with_state((state, tx));
+        .with_state(app_state);
 
     // Port: first CLI argument, then the PORT environment variable, then 3000.
     let port: u16 = std::env::args()

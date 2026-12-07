@@ -31,6 +31,25 @@ pub struct GameState {
     pub restart_pending: bool,  // A party wipe was detected and a restart is scheduled
     pub map_version: u32,  // Bumped whenever a new map is generated; clients only get the map when it changes
     pub map_version_broadcast: u32,  // The last map version broadcast to all clients
+    pub capacity: usize,  // Most players this game takes (1 = solo)
+    pub sessions: std::collections::HashMap<String, String>,  // Rejoin token -> player ID
+    pub away: std::collections::HashSet<String>,  // Players whose connection dropped; kept for a while so they can rejoin
+    pub connection_epoch: std::collections::HashMap<String, u64>,  // Bumped on every (re)connection of a player
+    pub kickers: std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>,  // Closes a player's current connection
+}
+
+/// How a connection got its player.
+#[derive(Debug, PartialEq)]
+pub enum JoinOutcome {
+    /// A new character, with this player ID
+    New { player_id: String, epoch: u64 },
+    /// The token's existing character, picked up again
+    Rejoined { player_id: String, epoch: u64 },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum JoinError {
+    Full,
 }
 
 impl GameState {
@@ -58,6 +77,11 @@ impl GameState {
             restart_pending: false,
             map_version: 1,
             map_version_broadcast: 1,
+            capacity: usize::MAX,
+            sessions: std::collections::HashMap::new(),
+            away: std::collections::HashSet::new(),
+            connection_epoch: std::collections::HashMap::new(),
+            kickers: std::collections::HashMap::new(),
         }
     }
 
@@ -247,8 +271,9 @@ impl GameState {
     /// Called after a player acts and after a player leaves, so a departure can't strand the others.
     pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
         let mut messages = Vec::new();
+        // Players who are away (connection dropped) don't hold up the turn
         let alive_players: Vec<String> = self.entities.iter()
-            .filter(|e| e.controller == EntityController::Player && e.is_alive())
+            .filter(|e| e.controller == EntityController::Player && e.is_alive() && !self.away.contains(&e.id))
             .map(|e| e.id.clone())
             .collect();
         
@@ -567,7 +592,61 @@ impl GameState {
         self.players_acted_this_turn.remove(player_id);
         self.player_confirmations.remove(player_id);
         self.restart_confirmations.remove(player_id);
+        self.away.remove(player_id);
+        self.sessions.retain(|_, pid| pid != player_id);
+        self.connection_epoch.remove(player_id);
+        self.kickers.remove(player_id);
         Some((name, self.advance_turn_if_ready()))
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.entities.iter().filter(|e| e.controller == EntityController::Player).count()
+    }
+
+    /// Attach a connection to a player. A token this game already knows gets its character
+    /// back (even if another connection holds it: the newest connection wins). Otherwise a
+    /// new character is created, if the game has room.
+    pub fn join(&mut self, token: &str) -> Result<JoinOutcome, JoinError> {
+        if let Some(player_id) = self.sessions.get(token).cloned() {
+            if self.entities.iter().any(|e| e.id == player_id) {
+                self.away.remove(&player_id);
+                let epoch = self.connection_epoch.entry(player_id.clone()).or_insert(0);
+                *epoch += 1;
+                return Ok(JoinOutcome::Rejoined { player_id, epoch: *epoch });
+            }
+            self.sessions.remove(token);
+        }
+        if self.player_count() >= self.capacity {
+            return Err(JoinError::Full);
+        }
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static PLAYER_COUNTER: AtomicU64 = AtomicU64::new(0);
+        let player_id = format!("player_{}", PLAYER_COUNTER.fetch_add(1, Ordering::Relaxed));
+        self.add_player(player_id.clone());
+        self.sessions.insert(token.to_string(), player_id.clone());
+        self.connection_epoch.insert(player_id.clone(), 1);
+        Ok(JoinOutcome::New { player_id, epoch: 1 })
+    }
+
+    /// A connection ended. If it was the player's current one, mark them away (they keep their
+    /// character and slot for a while) and let the turn continue without them.
+    /// Returns None if a newer connection has already taken the player over.
+    pub fn connection_lost(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
+        if self.connection_epoch.get(player_id) != Some(&epoch) {
+            return None;
+        }
+        let name = self.entities.iter().find(|e| e.id == player_id)?.display_name(&self.object_registry);
+        self.away.insert(player_id.to_string());
+        self.kickers.remove(player_id);
+        Some((name, self.advance_turn_if_ready()))
+    }
+
+    /// The rejoin window ran out: remove the player if they are still away on that connection.
+    pub fn expire_if_away(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
+        if !self.away.contains(player_id) || self.connection_epoch.get(player_id) != Some(&epoch) {
+            return None;
+        }
+        self.remove_player(player_id)
     }
     
     fn move_entity(&mut self, entity_idx: usize, dx: i32, dy: i32) {
@@ -706,6 +785,63 @@ mod tests {
         assert_eq!(g.current_turn, turn + 1, "b leaving should end the turn");
         assert!(g.players_acted_this_turn.is_empty(), "a can move again");
         assert!(g.remove_player("b").is_none(), "second removal is a no-op");
+    }
+
+    #[test]
+    fn token_rejoins_the_same_character() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch } = g.join("token-aaaaaaaaaaaaaaaa").unwrap() else { panic!() };
+        g.connection_lost(&player_id, epoch).expect("was connected");
+        assert!(g.away.contains(&player_id));
+        let again = g.join("token-aaaaaaaaaaaaaaaa").unwrap();
+        assert_eq!(again, JoinOutcome::Rejoined { player_id: player_id.clone(), epoch: 2 });
+        assert!(!g.away.contains(&player_id));
+        assert_eq!(g.player_count(), 1);
+    }
+
+    #[test]
+    fn full_game_turns_new_players_away_but_not_returning_ones() {
+        let mut g = game();
+        g.capacity = 1;
+        let JoinOutcome::New { player_id, epoch } = g.join("solo-token-aaaaaaaaaa").unwrap() else { panic!() };
+        assert_eq!(g.join("someone-else-aaaaaaaa"), Err(JoinError::Full));
+        g.connection_lost(&player_id, epoch);
+        assert_eq!(g.join("someone-else-aaaaaaaa"), Err(JoinError::Full), "an away player keeps their slot");
+        assert!(matches!(g.join("solo-token-aaaaaaaaaa"), Ok(JoinOutcome::Rejoined { .. })));
+    }
+
+    #[test]
+    fn away_player_does_not_hold_up_the_turn_and_expires() {
+        let mut g = game();
+        let JoinOutcome::New { player_id: a, .. } = g.join("aaaaaaaaaaaaaaaaaaaa").unwrap() else { panic!() };
+        let JoinOutcome::New { player_id: b, epoch: eb } = g.join("bbbbbbbbbbbbbbbbbbbb").unwrap() else { panic!() };
+        park_below_wall(&mut g, &a);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_down"), &a);
+        assert_eq!(g.current_turn, turn, "waiting on b");
+        g.connection_lost(&b, eb);
+        assert_eq!(g.current_turn, turn + 1, "b dropping out ends the turn");
+        // While b is away, a's moves alone end each turn
+        g.handle_command(&cmd("move_up"), &a);
+        assert_eq!(g.current_turn, turn + 2);
+        // b's slot and character are kept until the grace period ends
+        assert_eq!(g.player_count(), 2);
+        let (name, _) = g.expire_if_away(&b, eb).expect("still away");
+        assert_eq!(name, "Player 2");
+        assert_eq!(g.player_count(), 1);
+        assert!(g.sessions.values().all(|pid| pid != &b));
+    }
+
+    #[test]
+    fn a_newer_connection_wins() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch: old } = g.join("cccccccccccccccccccc").unwrap() else { panic!() };
+        // Same token connects again (e.g. after a laptop wakes, before the old socket is noticed)
+        let JoinOutcome::Rejoined { epoch: new, .. } = g.join("cccccccccccccccccccc").unwrap() else { panic!() };
+        assert!(g.connection_lost(&player_id, old).is_none(), "the old connection closing changes nothing");
+        assert!(!g.away.contains(&player_id));
+        assert!(g.expire_if_away(&player_id, old).is_none());
+        assert!(g.connection_lost(&player_id, new).is_some());
     }
 
     #[test]
