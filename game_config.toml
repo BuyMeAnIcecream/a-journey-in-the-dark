@@ -37,7 +37,7 @@ id = "player"
 name = "Player Character"
 object_type = "character"
 walkable = true
-sprite_sheet = "rogues.png"
+sprite_sheet = "dwarves.png"
 health = 100
 attack = 10
 monster = false
@@ -48,6 +48,18 @@ crit_chance_percent = 15
 crit_damage_percent = 200
 [[game_objects.sprites]]
 x = 0
+y = 0
+
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+[[game_objects.sprites]]
+x = 2
+y = 0
+
+[[game_objects.sprites]]
+x = 3
 y = 0
 
 

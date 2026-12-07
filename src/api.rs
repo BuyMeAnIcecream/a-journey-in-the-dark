@@ -42,6 +42,9 @@ pub struct EntityData {
     pub crit_chance_percent: u32,
     pub crit_damage_percent: u32,
     pub facing_right: bool,  // true = facing right, false = facing left (needs mirroring)
+    /// Which of the object's sprites to draw (left out when it is the first)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub variant: usize,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -134,6 +137,7 @@ pub fn game_state_to_update(
                 crit_chance_percent: entity.crit_chance_percent,
                 crit_damage_percent: entity.crit_damage_percent,
                 facing_right: entity.facing_right,
+                variant: entity.variant,
             }
         })
         .collect();

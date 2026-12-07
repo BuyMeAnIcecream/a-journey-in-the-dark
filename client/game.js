@@ -118,9 +118,14 @@ async function loadGameConfig() {
     }
 }
 
-// Sprite for a map tile: the variant the server picked for it, or the object's first sprite
+// Sprite for a map tile or character: the variant the server picked for it
+// (a floor stone, a player's dwarf), or the object's first sprite
+function getVariantSpriteInfo(objectId, variant) {
+    return spriteLookup.get(`${objectId}#${variant || 0}`) || getSpriteInfo(objectId);
+}
+
 function getTileSpriteInfo(tile) {
-    return spriteLookup.get(`${tile.tile_id}#${tile.variant || 0}`) || getSpriteInfo(tile.tile_id);
+    return getVariantSpriteInfo(tile.tile_id, tile.variant);
 }
 
 // Get sprite info from lookup
@@ -549,9 +554,8 @@ function render() {
             const destX = viewportX * TILE_SIZE + offsetX;
             const destY = viewportY * TILE_SIZE + offsetY;
             
-            // Get sprite sheet for this entity
-            // Get sprite info from object_id
-            const spriteInfo = getSpriteInfo(entity.object_id);
+            // Get sprite sheet for this entity: its own variant of the object's sprites
+            const spriteInfo = getVariantSpriteInfo(entity.object_id, entity.variant);
             const entitySpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
             
             if (entitySpriteSheet && entitySpriteSheet.complete) {
@@ -855,7 +859,7 @@ async function handleGameStateUpdate(newGameState) {
     // Collect all sprite sheets needed
     if (gameState.entities) {
         for (const entity of gameState.entities) {
-            const spriteInfo = getSpriteInfo(entity.object_id);
+            const spriteInfo = getVariantSpriteInfo(entity.object_id, entity.variant);
             spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
         }
     }

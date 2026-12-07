@@ -29,6 +29,18 @@ fn pick_dwarf_name(taken: &std::collections::HashSet<String>) -> String {
     (2..).map(|n| format!("{} {}", base, n)).find(|n| !taken.contains(n)).unwrap()
 }
 
+/// A random sprite variant out of `count`, preferring one nobody in `taken` has,
+/// so each player in a game looks different while there are enough sprites.
+fn pick_variant(count: usize, taken: &[usize]) -> usize {
+    use rand::seq::SliceRandom;
+    if count <= 1 {
+        return 0;
+    }
+    let free: Vec<usize> = (0..count).filter(|v| !taken.contains(v)).collect();
+    let pool: Vec<usize> = if free.is_empty() { (0..count).collect() } else { free };
+    *pool.choose(&mut rand::thread_rng()).unwrap()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TurnPhase {
     PlayerPhase,  // Players are taking their turns
@@ -340,9 +352,9 @@ impl GameState {
     
     pub fn restart_level(&mut self) {
         // Save player IDs and names before clearing entities
-        let players: Vec<(String, Option<String>)> = self.entities.iter()
+        let players: Vec<(String, Option<String>, usize)> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
-            .map(|e| (e.id.clone(), e.name.clone()))
+            .map(|e| (e.id.clone(), e.name.clone(), e.variant))
             .collect();
         self.restart_pending = false;
         
@@ -388,7 +400,7 @@ impl GameState {
         }
         
         // Re-add all players at the spawn location
-        for (player_id, player_name) in players {
+        for (player_id, player_name, variant) in players {
             // Find spawn position next to first player if exists
             let spawn_pos = if let Some(first_player) = self.entities.iter()
                 .find(|e| e.controller == EntityController::Player) {
@@ -445,6 +457,7 @@ impl GameState {
                 );
                 let mut player_entity = player_entity;
                 player_entity.name = player_name;
+                player_entity.variant = variant;
                 self.entities.push(player_entity);
             }
         }
@@ -578,6 +591,12 @@ impl GameState {
                 .filter_map(|e| e.name.clone())
                 .collect();
             let name = pick_dwarf_name(&taken);
+            // A dwarf sprite no other player in this game has, while there are enough
+            let taken_variants: Vec<usize> = self.entities.iter()
+                .filter(|e| e.controller == EntityController::Player)
+                .map(|e| e.variant)
+                .collect();
+            let variant = pick_variant(player_template.get_sprites_vec().len(), &taken_variants);
             
             let mut player = Entity::new(
                 player_id,
@@ -594,6 +613,7 @@ impl GameState {
             );
             
             player.name = Some(name);
+            player.variant = variant;
             let idx = self.entities.len();
             self.entities.push(player);
             Some(idx)
@@ -767,6 +787,19 @@ mod tests {
     }
 
     #[test]
+    fn players_get_different_sprites_while_there_are_enough() {
+        let mut taken = Vec::new();
+        for _ in 0..4 {
+            let v = pick_variant(4, &taken);
+            assert!(!taken.contains(&v), "variant {v} given twice");
+            taken.push(v);
+        }
+        assert!(pick_variant(4, &taken) < 4, "a fifth player still gets a real sprite");
+        assert_eq!(pick_variant(1, &[0]), 0);
+        assert_eq!(pick_variant(0, &[]), 0);
+    }
+
+    #[test]
     fn names_stay_distinct_when_every_dwarf_is_taken() {
         let mut taken = std::collections::HashSet::new();
         for _ in 0..DWARF_NAMES.len() + 5 {
@@ -882,6 +915,8 @@ mod tests {
         g.add_player("b".into());
         let names: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player)
             .map(|e| e.name.clone().unwrap()).collect();
+        let variants: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player)
+            .map(|e| e.variant).collect();
         for e in g.entities.iter_mut().filter(|e| e.controller == EntityController::Player) {
             e.current_health = 0;
         }
@@ -893,6 +928,7 @@ mod tests {
             assert!(!g.are_all_players_dead());
             let players: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
             assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), names);
+            assert_eq!(players.iter().map(|p| p.variant).collect::<Vec<_>>(), variants, "same dwarves after a restart");
             for m in g.entities.iter().filter(|e| e.controller == EntityController::AI) {
                 for p in &players {
                     assert!(p.x.abs_diff(m.x) > 1 || p.y.abs_diff(m.y) > 1, "monster at ({},{}) next to spawn ({},{})", m.x, m.y, p.x, p.y);

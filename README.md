@@ -36,7 +36,13 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 
 ### Sprites
 
-The game uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles. Its license does not allow redistribution, so the images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each object as a colored square.
+The player dwarves are the game's own art, in `assets/dwarves.png`. Each player in a game gets a different one. The sheet is cut from the lineup in `art/dwarves-source.webp`:
+
+```bash
+python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png
+```
+
+Everything else still uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles, which the game's own art will replace over time. Its license does not allow redistribution, so those images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each missing object as a colored square.
 
 ## Editing content
 
@@ -69,7 +75,9 @@ client/
 ├── webgl_renderer.js  sprite rendering
 └── webgl_lighting.js  lighting overlay
 tools/
-└── game_object_editor.py
+├── game_object_editor.py
+└── cut_sprites.py     cuts a generated character lineup into a sprite sheet
+art/                   source images for the game's own sprites
 ```
 
 The server is authoritative: clients only send commands such as "move left", and every result comes back from the server, so all players always see the same game.

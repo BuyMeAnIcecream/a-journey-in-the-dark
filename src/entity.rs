@@ -22,7 +22,10 @@ pub struct Entity {
     pub controller: EntityController,
     pub facing_right: bool,  // true = facing right, false = facing left
     #[serde(default)]
-    pub name: Option<String>,  // Display name for players ("Player 1"); monsters use their GameObject name
+    pub name: Option<String>,  // Display name for players (a dwarf name); monsters use their GameObject name
+    /// Which of the GameObject's sprites this entity is drawn with (players each get their own dwarf)
+    #[serde(default)]
+    pub variant: usize,
 }
 
 impl Entity {
@@ -52,6 +55,7 @@ impl Entity {
             max_health,
             current_health: max_health,
             controller,
+            variant: 0,
             facing_right: true,  // Default: facing right
             name: None,
         }

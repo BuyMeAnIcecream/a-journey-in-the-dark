@@ -2,10 +2,13 @@
 Cargo.lock
 *.log
 .DS_Store
+# The 32rogues pack can't be redistributed, so its images stay out of the repo.
+# Our own art is listed here so it is committed.
 /assets/*.png
 /assets/*.jpg
 /assets/*.gif
 !assets/.gitkeep
+!/assets/dwarves.png
 
 
 
