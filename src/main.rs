@@ -7,7 +7,6 @@ use tower_http::services::ServeDir;
 mod api;
 mod config;
 mod dungeon;
-mod game;
 mod game_object;
 mod tile;
 mod tile_registry;

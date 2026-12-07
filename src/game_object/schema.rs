@@ -1,5 +1,4 @@
 use serde::{Serialize, Deserialize};
-use std::fs;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FieldSchema {
@@ -159,13 +158,6 @@ impl GameObjectSchema {
         ];
         
         Self { fields }
-    }
-    
-    pub fn save_to_file(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let schema = Self::generate();
-        let json = serde_json::to_string_pretty(&schema)?;
-        fs::write(path, json)?;
-        Ok(())
     }
 }
 

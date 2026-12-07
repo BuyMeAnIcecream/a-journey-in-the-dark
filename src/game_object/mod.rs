@@ -8,5 +8,4 @@ pub mod schema;
 pub use object::{GameObject, SpriteCoord};
 pub use interactable::InteractableData;
 pub use registry::GameObjectRegistry;
-pub use schema::{GameObjectSchema, FieldSchema};
 

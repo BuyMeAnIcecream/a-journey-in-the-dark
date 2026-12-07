@@ -47,16 +47,6 @@ impl Tile {
             sprites: vec![SpriteCoord { x: sprite_x, y: sprite_y }],
         }
     }
-    
-    pub fn new_with_id(walkable: bool, tile_id: String, sprite_x: u32, sprite_y: u32) -> Self {
-        Self {
-            walkable,
-            tile_id,
-            sprite_x,
-            sprite_y,
-            sprites: vec![SpriteCoord { x: sprite_x, y: sprite_y }],
-        }
-    }
 
     pub fn with_sprites(walkable: bool, sprites: Vec<SpriteCoord>) -> Self {
         let selected = if !sprites.is_empty() {
@@ -70,24 +60,6 @@ impl Tile {
         Self {
             walkable,
             tile_id: format!("tile_{}_{}", selected.x, selected.y),  // Fallback ID
-            sprite_x: selected.x,
-            sprite_y: selected.y,
-            sprites,
-        }
-    }
-    
-    pub fn with_sprites_and_id(walkable: bool, tile_id: String, sprites: Vec<SpriteCoord>) -> Self {
-        let selected = if !sprites.is_empty() {
-            let mut rng = rand::thread_rng();
-            let idx = rng.gen_range(0..sprites.len());
-            sprites[idx]  // Copy trait allows this
-        } else {
-            SpriteCoord { x: 0, y: 0 }
-        };
-        
-        Self {
-            walkable,
-            tile_id,
             sprite_x: selected.x,
             sprite_y: selected.y,
             sprites,

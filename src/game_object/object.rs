@@ -110,37 +110,6 @@ impl GameObject {
         self
     }
     
-    /// Get sprites for interactable state (before=false, after=true).
-    /// For interactable objects: sprites[0] = before (closed), sprites[1] = after (open)
-    /// Returns default sprites if not interactable or if sprites array is too short.
-    pub fn get_interactable_sprites(&self, is_after: bool) -> Vec<SpriteCoord> {
-        // Check if this is an interactable object (chest, door, etc.)
-        // We check both the interactable marker and object_type for safety
-        if self.interactable.is_some() || self.object_type == "chest" {
-            let sprites = self.get_sprites_vec();
-            if is_after {
-                // After state: use sprites[1] if available, fallback to sprites[0]
-                if sprites.len() > 1 {
-                    vec![sprites[1]]
-                } else if !sprites.is_empty() {
-                    vec![sprites[0]]  // Fallback to first sprite
-                } else {
-                    vec![]
-                }
-            } else {
-                // Before state: use sprites[0]
-                if !sprites.is_empty() {
-                    vec![sprites[0]]
-                } else {
-                    vec![]
-                }
-            }
-        } else {
-            // Not an interactable, return default sprites
-            self.get_sprites_vec()
-        }
-    }
-    
     /// Get walkable status for interactable state.
     /// Before state: always false (non-walkable)
     /// After state: always true (walkable)

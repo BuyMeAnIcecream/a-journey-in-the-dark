@@ -19,9 +19,6 @@ pub struct Dungeon {
 }
 
 impl Dungeon {
-    pub fn new_with_registry(width: usize, height: usize, registry: &TileRegistry) -> Self {
-        Self::new_with_room_count(width, height, registry, 8, 12)
-    }
     
     pub fn new_with_room_count(width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Self {
         // Get all wall tiles from registry, default to wall_dirt_top if none found

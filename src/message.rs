@@ -93,19 +93,6 @@ impl GameMessage {
             is_crit: None,
         }
     }
-    
-    pub fn system(text: String) -> Self {
-        Self {
-            message_type: MessageType::System,
-            text,
-            attacker: None,
-            target: None,
-            damage: None,
-            target_health_after: None,
-            target_died: None,
-            is_crit: None,
-        }
-    }
 }
 
 // Legacy alias for backward compatibility during transition

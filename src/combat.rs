@@ -19,7 +19,6 @@ pub fn attack_entity(
     let attacker_spread = entities[attacker_idx].attack_spread_percent;
     let attacker_crit_chance = entities[attacker_idx].crit_chance_percent;
     let attacker_crit_damage = entities[attacker_idx].crit_damage_percent;
-    let attacker_id = entities[attacker_idx].id.clone();
     let attacker_x = entities[attacker_idx].x;
     
     // Get target's defense
@@ -58,7 +57,6 @@ pub fn attack_entity(
     
     // Apply damage to target
     let target = &mut entities[target_idx];
-    let target_id = target.id.clone();
     let target_x = target.x;
     
     if damage >= target.current_health {
