@@ -1,6 +1,6 @@
-# Roguelike Game Server
+# A Journey in the Dark
 
-A Rust-based roguelike game server with sprite-based rendering in the browser. The server handles all game logic and state updates, while the client renders the game using sprites.
+A roguelike with a Rust game server and sprite-based rendering in the browser. The server handles all game logic and state updates, while the client renders the game using sprites.
 
 ## Features
 

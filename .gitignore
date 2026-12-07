@@ -8,3 +8,7 @@ Cargo.lock
 !assets/.gitkeep
 
 
+
+# Python
+__pycache__/
+*.pyc
