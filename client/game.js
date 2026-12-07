@@ -10,6 +10,15 @@ let spriteSheets = {};
 let spriteSheetLoaded = false;
 let statusDiv = null;
 let myPlayerId = null;  // Store this client's own player ID
+
+// Outline colors that tell you apart from your teammates (the player list uses the same ones)
+const MY_COLOR = '#00ff00';
+const TEAMMATE_COLOR = '#3d9bff';
+const MONSTER_COLOR = '#ff0000';
+
+function playerColor(entityId) {
+    return entityId === myPlayerId ? MY_COLOR : TEAMMATE_COLOR;
+}
 let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let webglLighting = null;  // WebGL lighting overlay
@@ -464,20 +473,20 @@ function render() {
                 
                 // Add a colored border to distinguish player from AI (after restore, so coordinates are normal)
                 if (entity.controller === 'Player') {
-                    ctx.strokeStyle = '#00ff00';
+                    ctx.strokeStyle = playerColor(entity.id);
                     ctx.lineWidth = 2;
                     ctx.strokeRect(destX + 1, destY + 1, TILE_SIZE - 2, TILE_SIZE - 2);
                 } else if (entity.controller === 'AI') {
-                    ctx.strokeStyle = '#ff0000';
+                    ctx.strokeStyle = MONSTER_COLOR;
                     ctx.lineWidth = 2;
                     ctx.strokeRect(destX + 1, destY + 1, TILE_SIZE - 2, TILE_SIZE - 2);
                 }
             } else {
                 // Fallback to colored rectangle if sprite not available
                 if (entity.controller === 'Player') {
-                    ctx.fillStyle = '#00ff00';
+                    ctx.fillStyle = playerColor(entity.id);
                 } else {
-                    ctx.fillStyle = '#ff0000';
+                    ctx.fillStyle = MONSTER_COLOR;
                 }
                 ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
             }
@@ -630,7 +639,7 @@ function updatePlayerList() {
     let html = '';
     for (const player of gameState.players) {
         const isCurrentPlayer = currentPlayerId && player.id === currentPlayerId;
-        const color = isCurrentPlayer ? '#00ff00' : (player.is_alive ? '#fff' : '#888');
+        const color = !player.is_alive ? '#888' : (isCurrentPlayer ? MY_COLOR : TEAMMATE_COLOR);
         const style = isCurrentPlayer ? 'font-weight: bold;' : '';
         const status = player.is_alive ? '●' : '✕';
         
