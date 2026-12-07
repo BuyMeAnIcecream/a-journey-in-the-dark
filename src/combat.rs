@@ -105,7 +105,7 @@ pub fn attack_entity(
     let target_name = entities[target_idx].display_name(object_registry);
     
     // Create combat message with crit indicator
-    let message = if is_crit {
+    let mut message = if is_crit {
         GameMessage::combat_crit(
             attacker_name,
             target_name,
@@ -122,6 +122,9 @@ pub fn attack_entity(
             target_died,
         )
     };
+    message.attacker_id = Some(entities[attacker_idx].id.clone());
+    message.target_id = Some(entities[target_idx].id.clone());
+    message.target_pos = Some([target_x, target_y]);
     Some(message)
 }
 

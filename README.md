@@ -72,6 +72,7 @@ src/
 client/
 ├── session.js         start screen, room codes, rejoin token
 ├── game.js            input, game state, UI
+├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── webgl_renderer.js  sprite rendering
 └── webgl_lighting.js  lighting overlay
 tools/

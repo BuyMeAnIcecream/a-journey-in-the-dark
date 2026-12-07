@@ -24,6 +24,14 @@ pub struct GameMessage {
     pub target_died: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_crit: Option<bool>,
+    /// Who hit whom, by entity id, and the square that was hit, so clients can animate
+    /// the blow (names aren't enough: every orc is called "Orc")
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attacker_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_pos: Option<[usize; 2]>,
 }
 
 // Helper functions to create messages
@@ -44,6 +52,9 @@ impl GameMessage {
             target_health_after: Some(health_after),
             target_died: Some(died),
             is_crit: Some(false),
+            attacker_id: None,
+            target_id: None,
+            target_pos: None,
         }
     }
     
@@ -63,6 +74,9 @@ impl GameMessage {
             target_health_after: Some(health_after),
             target_died: Some(died),
             is_crit: Some(true),
+            attacker_id: None,
+            target_id: None,
+            target_pos: None,
         }
     }
     
@@ -78,6 +92,9 @@ impl GameMessage {
             target_health_after: Some(health_after),
             target_died: Some(false),
             is_crit: None,
+            attacker_id: None,
+            target_id: None,
+            target_pos: None,
         }
     }
     
@@ -91,6 +108,9 @@ impl GameMessage {
             target_health_after: None,
             target_died: None,
             is_crit: None,
+            attacker_id: None,
+            target_id: None,
+            target_pos: None,
         }
     }
 }

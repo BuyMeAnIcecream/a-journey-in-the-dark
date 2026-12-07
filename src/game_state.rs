@@ -766,6 +766,21 @@ mod tests {
     }
 
     #[test]
+    fn a_blow_says_who_hit_whom_and_where() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+        orc.current_health = 1000;
+        g.entities.push(orc);
+        let (messages, _, _) = g.handle_command(&cmd("move_down"), "a");
+        let blow = messages.iter().find(|m| m.attacker_id.as_deref() == Some("a")).expect("a hit something");
+        assert_eq!(blow.target_id.as_deref(), Some("orc_1"));
+        assert_eq!(blow.target_pos, Some([x, y + 1]));
+        assert!(blow.damage.unwrap() > 0);
+    }
+
+    #[test]
     fn players_get_distinct_names() {
         let mut g = game();
         g.add_player("player_0".into());

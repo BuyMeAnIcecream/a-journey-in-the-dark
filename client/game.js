@@ -37,6 +37,22 @@ function bopOffset(entity) {
     return phase < BOP_PERIOD_MS / 2 ? -BOP_PIXELS : 0;
 }
 
+// Redraw every frame while hit effects play (the 125 ms redraw timer is too coarse for them)
+let animating = false;
+function startAnimationLoop() {
+    if (animating) return;
+    animating = true;
+    const step = () => {
+        if (gameState) render();
+        if (window.HitEffects.active()) {
+            requestAnimationFrame(step);
+        } else {
+            animating = false;
+        }
+    };
+    requestAnimationFrame(step);
+}
+
 function glowFor(entity) {
     if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
     return { color: MONSTER_GLOW, passes: 1 };
@@ -586,14 +602,17 @@ function render() {
                 ctx.globalCompositeOperation = 'source-over';
                 ctx.imageSmoothingEnabled = false; // Pixel art should not be smoothed
                 
+                // Draw around the character's feet, so a hit can tip it like a figurine.
+                // Lunges and recoils (HitEffects) shift and tilt it; the idle bop lifts it.
+                const pose = window.HitEffects.pose(entity.id);
+                ctx.translate(destX + TILE_SIZE / 2 + pose.dx, destY + TILE_SIZE + bopOffset(entity) + pose.dy);
+                ctx.rotate(pose.angle);
                 // Sprite naturally faces LEFT, so we flip when facing RIGHT
-                let x = destX;
                 if (entity.facing_right === true) {
-                    ctx.translate(destX + TILE_SIZE, destY);
                     ctx.scale(-1, 1);
-                    x = 0;
                 }
-                const y = (entity.facing_right === true ? 0 : destY) + bopOffset(entity);
+                const x = -TILE_SIZE / 2;
+                const y = -TILE_SIZE;
 
                 // The canvas shadow follows the sprite's shape, which gives the glow. Each pass
                 // with the shadow on adds to it; the sprite itself is the same every time.
@@ -606,6 +625,14 @@ function render() {
                         srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
                         x, y, TILE_SIZE, TILE_SIZE
                     );
+                }
+
+                // Flash white when hit
+                if (pose.flash > 0) {
+                    ctx.shadowBlur = 0;
+                    ctx.shadowColor = 'transparent';
+                    const white = window.HitEffects.whiteSprite(entitySpriteSheet, srcX, srcY, SPRITE_SHEET_TILE_SIZE, 0.85 * pose.flash);
+                    ctx.drawImage(white, x, y, TILE_SIZE, TILE_SIZE);
                 }
 
                 // Restore canvas state (also turns the shadow off)
@@ -622,6 +649,12 @@ function render() {
         }
     }
     
+    // Sparks, damage numbers and dust from hits, over the characters
+    window.HitEffects.drawOverlays(ctx, (x, y) => ({
+        x: (x - viewportMinX) * TILE_SIZE + offsetX,
+        y: (y - viewportMinY) * TILE_SIZE + offsetY,
+    }), TILE_SIZE);
+
     // Death overlays: everyone dead (the server restarts the level after a few seconds),
     // or just us dead while the rest of the party plays on
     const me = gameState.players && myPlayerId ? gameState.players.find(p => p.id === myPlayerId) : null;
@@ -823,6 +856,10 @@ async function handleGameStateUpdate(newGameState) {
     if (gameState.messages && gameState.messages.length > 0) {
         if (window.GameConsole) {
             window.GameConsole.processMessages(gameState.messages);
+        }
+        // Play any blows in them: lunge, flash, spark, damage number
+        if (window.HitEffects.add(gameState.messages, gameState.entities)) {
+            startAnimationLoop();
         }
     }
     
