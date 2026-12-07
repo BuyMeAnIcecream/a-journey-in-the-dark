@@ -86,16 +86,7 @@ pub fn attack_entity(
                 let potion_template = potion_templates[rng.gen_range(0..potion_templates.len())];
                 
                 // Create consumable at the monster's death location
-                use std::sync::atomic::{AtomicU64, Ordering};
-                static CONSUMABLE_COUNTER: AtomicU64 = AtomicU64::new(0);
-                let consumable_id = format!("consumable_{}", CONSUMABLE_COUNTER.fetch_add(1, Ordering::Relaxed));
-                
-                let consumable = Consumable {
-                    id: consumable_id,
-                    x: target_x,
-                    y: target_y,
-                    object_id: potion_template.id.clone(),
-                };
+                let consumable = Consumable::new(target_x, target_y, potion_template.id.clone());
                 
                 consumables.push(consumable);
             }

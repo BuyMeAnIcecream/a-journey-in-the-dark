@@ -199,16 +199,7 @@ impl GameState {
                         let mut rng = rand::thread_rng();
                         let potion_template = potion_templates[rng.gen_range(0..potion_templates.len())];
                         
-                        use std::sync::atomic::{AtomicU64, Ordering};
-                        static CONSUMABLE_COUNTER: AtomicU64 = AtomicU64::new(0);
-                        let consumable_id = format!("consumable_{}", CONSUMABLE_COUNTER.fetch_add(1, Ordering::Relaxed));
-                        
-                        let consumable = Consumable {
-                            id: consumable_id,
-                            x: new_x,
-                            y: new_y,
-                            object_id: potion_template.id.clone(),
-                        };
+                        let consumable = Consumable::new(new_x, new_y, potion_template.id.clone());
                         
                         self.consumables.push(consumable);
                         messages.push(GameMessage::level_event("Chest opened!".to_string()));
