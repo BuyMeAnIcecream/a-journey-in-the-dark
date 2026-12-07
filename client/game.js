@@ -10,6 +10,7 @@ let spriteSheets = {};
 let spriteSheetLoaded = false;
 let statusDiv = null;
 let myPlayerId = null;  // Store this client's own player ID
+let lastOwnPosition = null;  // Where our character last stood alive (the camera stays there after we fall)
 
 // Outline colors that tell you apart from your teammates (the player list uses the same ones)
 const MY_COLOR = '#00ff00';
@@ -248,22 +249,22 @@ function render() {
         }
     }
     
-    // Fallback: if current player not found, find any alive player
-    if (!playerFound && gameState.entities) {
-        for (const entity of gameState.entities) {
-            if (entity.controller === 'Player' && entity.current_health > 0) {
-                playerX = entity.x;
-                playerY = entity.y;
-                playerFound = true;
-                break;
-            }
+    // While you're alive the camera follows you. Once you fall it stays, live, on the
+    // square where you fell (the death screen is see-through), even if your party fights on.
+    if (playerFound) {
+        lastOwnPosition = { x: playerX, y: playerY };
+    } else if (lastOwnPosition) {
+        playerX = lastOwnPosition.x;
+        playerY = lastOwnPosition.y;
+        playerFound = true;
+    } else if (gameState.entities) {
+        // Joined (or reloaded) while dead: watch a living player instead
+        const someone = gameState.entities.find(e => e.controller === 'Player' && e.current_health > 0);
+        if (someone) {
+            playerX = someone.x;
+            playerY = someone.y;
+            playerFound = true;
         }
-    }
-    
-    // If no player found, center on map origin
-    if (!playerFound) {
-        playerX = 0;
-        playerY = 0;
     }
     
     // Camera viewport: 10x10 tiles centered on player
@@ -655,35 +656,6 @@ function render() {
         y: (y - viewportMinY) * TILE_SIZE + offsetY,
     }), TILE_SIZE);
 
-    // Death overlays: everyone dead (the server restarts the level after a few seconds),
-    // or just us dead while the rest of the party plays on
-    const me = gameState.players && myPlayerId ? gameState.players.find(p => p.id === myPlayerId) : null;
-    if (gameState.all_players_dead) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        
-        ctx.fillStyle = '#ff0000';
-        ctx.font = 'bold 32px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('YOU DIED', canvas.width / 2, canvas.height / 2 - 20);
-        
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '15px Arial';
-        ctx.fillText('Everyone fell. New dungeon in a moment...', canvas.width / 2, canvas.height / 2 + 20);
-    } else if (me && !me.is_alive) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-        ctx.fillRect(0, canvas.height - 56, canvas.width, 56);
-        ctx.fillStyle = '#ff4444';
-        ctx.font = 'bold 18px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('YOU DIED', canvas.width / 2, canvas.height - 38);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '13px Arial';
-        ctx.fillText('Watching your party. You return on the next level.', canvas.width / 2, canvas.height - 16);
-    }
-    
     // Apply WebGL lighting overlay (after all Canvas 2D rendering)
     if (webglLighting && playerFound) {
         webglLighting.render(playerX, playerY, viewportMinX, viewportMinY, offsetX, offsetY, TILE_SIZE);
@@ -808,6 +780,10 @@ function updateHealthBar() {
 // Handle game state updates
 async function handleGameStateUpdate(newGameState) {
     try {
+        // A new map (next level or a restart): where we fell on the old one means nothing here
+        if (gameState && newGameState.map_version !== gameState.map_version) {
+            lastOwnPosition = null;
+        }
         gameState = newGameState;
     
     // Store our player ID from the first update (if not already stored)
@@ -862,6 +838,9 @@ async function handleGameStateUpdate(newGameState) {
             startAnimationLoop();
         }
     }
+    
+    // "You died" screen: shown while we're dead, gone when we're back
+    window.DeathScreen.update(gameState, myPlayerId);
     
     // Check if level is complete (reload page)
     if (gameState.level_complete) {

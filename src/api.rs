@@ -357,7 +357,7 @@ fn full_state_json(game: &GameState, player_id: &str) -> Option<String> {
 }
 
 /// How long the "YOU DIED" screen stays up before a party wipe restarts the level.
-const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(5);  // long enough to read the death screen
 
 /// If every player is dead, restart the level after a short pause and tell everyone.
 fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx) {

@@ -285,6 +285,72 @@
         #roomHint {
             color: #ffff66;
         }
+
+        /* "You died": over the game view and its lighting, see-through so the live view of
+           where you fell shows behind it */
+        #deathScreen {
+            position: absolute;
+            inset: 0;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 16px;
+            text-align: center;
+            pointer-events: none;
+            background: radial-gradient(ellipse at center, rgba(20, 0, 0, 0.15) 0%, rgba(40, 0, 0, 0.55) 55%, rgba(10, 0, 0, 0.9) 100%);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.8s ease, visibility 0s linear 0.8s;
+        }
+
+        #deathScreen.shown {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.8s ease;
+        }
+
+        #deathScreen .title {
+            font-size: 40px;
+            font-weight: bold;
+            letter-spacing: 6px;
+            color: #d01818;
+            text-shadow: 0 0 12px rgba(255, 0, 0, 0.6), 3px 3px 0 #000;
+            transform: scale(1.25);
+            transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        #deathScreen.shown .title {
+            transform: scale(1);
+        }
+
+        #deathCause {
+            font-size: 13px;
+            color: #e8e0d0;
+            text-shadow: 1px 1px 0 #000;
+        }
+
+        #deathStats {
+            display: flex;
+            gap: 14px;
+            font-size: 12px;
+            color: #b8b0a0;
+            text-shadow: 1px 1px 0 #000;
+        }
+
+        #deathStats b {
+            color: #fff;
+            font-size: 15px;
+        }
+
+        #deathNext {
+            margin-top: 6px;
+            font-size: 12px;
+            color: #ffd23f;
+            text-shadow: 1px 1px 0 #000;
+        }
     </style>
 </head>
 <body>
@@ -348,6 +414,12 @@
         <div style="position: relative;">
             <canvas id="gameContainer"></canvas>
             <canvas id="lightingOverlay"></canvas>
+            <div id="deathScreen">
+                <div class="title">YOU DIED</div>
+                <div id="deathCause"></div>
+                <div id="deathStats"></div>
+                <div id="deathNext"></div>
+            </div>
         </div>
     </div>
     <div id="status">Connecting...</div>
@@ -358,6 +430,7 @@
     <script src="/client/webgl_lighting.js"></script>
     <script src="/client/session.js"></script>
     <script src="/client/hit_effects.js"></script>
+    <script src="/client/death_screen.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>
