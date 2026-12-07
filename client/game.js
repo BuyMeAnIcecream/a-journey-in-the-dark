@@ -954,7 +954,8 @@ async function handleGameStateUpdate(newGameState) {
 }
 
 // Initialize WebSocket connection to this page's game (room)
-let reconnectEnabled = true;  // false once the server said we can't (or shouldn't) be in this game
+let reconnectEnabled = true;
+let serverId = null;  // which run of the server this page first connected to  // false once the server said we can't (or shouldn't) be in this game
 
 function connect() {
     if (!statusDiv) {
@@ -985,6 +986,13 @@ function connect() {
 
             // Messages about the session rather than the game
             if (newGameState.type === 'welcome') {
+                // A different server id means the server restarted, probably with new code:
+                // reload so this page runs it (the old game is gone anyway)
+                if (serverId && newGameState.server && newGameState.server !== serverId) {
+                    location.reload();
+                    return;
+                }
+                serverId = newGameState.server;
                 myPlayerId = newGameState.player_id;
                 s.players = null;  // the game exists now; reconnects just join it
                 window.Session.onWelcome(newGameState);

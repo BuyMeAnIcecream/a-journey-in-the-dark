@@ -2,7 +2,9 @@ use axum::{
     routing::get,
     Router,
 };
+use axum::http::{header, HeaderValue};
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 mod api;
 mod config;
@@ -59,6 +61,9 @@ async fn main() {
         .route("/api/config", get(api::config_endpoint))
         .nest_service("/assets", ServeDir::new("assets"))
         .nest_service("/client", ServeDir::new("client"))
+        // Browsers must check for a newer file every time, so a reload always gets the
+        // current game (unchanged files still come back as a quick "not modified")
+        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
         .with_state(app_state);
 
     // Port: first CLI argument, then the PORT environment variable, then 3000.

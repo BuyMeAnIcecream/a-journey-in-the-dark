@@ -379,6 +379,13 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
 }
 
 /// One game: its state and the channel its updates go out on.
+/// Random id for this run of the server. A page that reconnects and sees a different one
+/// knows the server was restarted, likely with new code, and reloads itself.
+pub fn server_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(random_token)
+}
+
 pub struct Room {
     pub state: SharedState,
     pub tx: Tx,
@@ -531,6 +538,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 }
                 let welcome = control_json("welcome", serde_json::json!({
                     "room": code, "capacity": game.capacity, "player_id": player_id, "rejoined": rejoined,
+                    "server": server_id(),
                 }));
                 let initial = full_state_json(&game, &player_id).unwrap_or_default();
                 Some((player_id, epoch, rejoined, welcome, initial))
