@@ -16,6 +16,16 @@ const MY_COLOR = '#00ff00';
 const TEAMMATE_COLOR = '#3d9bff';
 const MONSTER_COLOR = '#ff0000';
 
+// A soft glow in those colors around each character, instead of a box. Players glow
+// brighter (two passes) than monsters so the dwarves stand out most.
+const GLOW_BLUR = 8;
+const MONSTER_GLOW = 'rgba(255, 40, 40, 0.75)';
+
+function glowFor(entity) {
+    if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
+    return { color: MONSTER_GLOW, passes: 1 };
+}
+
 function playerColor(entityId) {
     return entityId === myPlayerId ? MY_COLOR : TEAMMATE_COLOR;
 }
@@ -556,37 +566,29 @@ function render() {
                 ctx.imageSmoothingEnabled = false; // Pixel art should not be smoothed
                 
                 // Sprite naturally faces LEFT, so we flip when facing RIGHT
+                let x = destX;
                 if (entity.facing_right === true) {
-                    // Facing right - flip horizontally (sprite naturally faces left, so flip to face right)
                     ctx.translate(destX + TILE_SIZE, destY);
                     ctx.scale(-1, 1);
+                    x = 0;
+                }
+                const y = entity.facing_right === true ? 0 : destY;
+
+                // The canvas shadow follows the sprite's shape, which gives the glow. Each pass
+                // with the shadow on adds to it; the sprite itself is the same every time.
+                const glow = glowFor(entity);
+                ctx.shadowColor = glow.color;
+                ctx.shadowBlur = GLOW_BLUR;
+                for (let pass = 0; pass < glow.passes; pass++) {
                     ctx.drawImage(
                         entitySpriteSheet,
                         srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        0, 0, TILE_SIZE, TILE_SIZE
-                    );
-                } else {
-                    // Facing left - draw normally (sprite naturally faces left)
-                    ctx.drawImage(
-                        entitySpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
+                        x, y, TILE_SIZE, TILE_SIZE
                     );
                 }
-                
-                // Restore canvas state
+
+                // Restore canvas state (also turns the shadow off)
                 ctx.restore();
-                
-                // Add a colored border to distinguish player from AI (after restore, so coordinates are normal)
-                if (entity.controller === 'Player') {
-                    ctx.strokeStyle = playerColor(entity.id);
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(destX + 1, destY + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-                } else if (entity.controller === 'AI') {
-                    ctx.strokeStyle = MONSTER_COLOR;
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(destX + 1, destY + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-                }
             } else {
                 // Fallback to colored rectangle if sprite not available
                 if (entity.controller === 'Player') {
