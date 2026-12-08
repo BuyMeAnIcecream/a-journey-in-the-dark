@@ -48,6 +48,7 @@ Each monster action plays as its own pawn move, so a double move reads as two ho
 - **Server.** The monster phase records every move and attack in order (`MonsterStep` in `src/ai.rs`: entity, kind, from, to, which action of the round, speed). They go out once, as `monster_steps`, with the broadcast after that phase. A blocked move records nothing.
 - **Client** (`client/monster_steps.js`). Each move is a one-tile hop. A monster's second action waits a short beat after its first. Monsters play at the same time as each other, after any blow the player just struck. An attack plays the usual lunge (`hit_effects.js`), timed to land after the monster's move.
 - **Timing only, no new art.** A speed 1.0 hop takes 240 ms; faster monsters hop quicker and higher, slower ones slide lower with a heavy start and stop. The Orc squire (1.1) hops in 218 ms with a 127 ms pause; the Orc (0.8) slides in 300 ms.
+- **Status panel.** Your speed shows under Attack and Defense, as 1.0 for now.
 - **Input.** A move pressed while monsters on screen are still stepping is held and sent the moment they finish (at most about 0.6 s for a double action). Monsters off screen don't hold you up.
 
 ## Not done yet

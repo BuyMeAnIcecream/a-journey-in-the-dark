@@ -42,6 +42,8 @@ pub struct EntityData {
     pub crit_chance_percent: u32,
     pub crit_damage_percent: u32,
     pub facing_right: bool,  // true = facing right, false = facing left (needs mirroring)
+    /// Actions per round in hundredths (110 = 1.1), shown in the Status panel
+    pub speed: u32,
     /// Which of the object's sprites to draw (left out when it is the first)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub variant: usize,
@@ -141,6 +143,7 @@ pub fn game_state_to_update(
                 crit_chance_percent: entity.crit_chance_percent,
                 crit_damage_percent: entity.crit_damage_percent,
                 facing_right: entity.facing_right,
+                speed: entity.speed,
                 variant: entity.variant,
             }
         })
