@@ -1588,6 +1588,22 @@ mod tests {
     }
 
     #[test]
+    fn rats_come_from_the_first_depth_and_trolls_from_the_second() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let allows = |depth: u32, id: &str| {
+            config.levels.iter().find(|l| l.level_number == depth).unwrap().allowed_monsters.iter().any(|m| m == id)
+        };
+        assert!(allows(1, "giant_rat") && !allows(1, "troll"));
+        assert!(allows(2, "troll") && allows(3, "troll"));
+        for level in &config.levels {
+            for id in &level.allowed_monsters {
+                let monster = config.game_objects.iter().find(|o| &o.id == id);
+                assert!(monster.is_some_and(|o| o.monster == Some(true)), "depth {} allows {id}, which is no monster", level.level_number);
+            }
+        }
+    }
+
+    #[test]
     fn one_dwarf_on_the_stairs_takes_the_whole_party_down() {
         let mut g = levelled_game();
         g.add_player("a".into());

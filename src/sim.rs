@@ -1,0 +1,691 @@
+//! The balance simulator: bots play whole runs through the same GameState the server uses,
+//! with the real game_config.toml, and a report sums the runs up.
+//!
+//!     cargo run --release -- sim                       # 1000 solo runs
+//!     cargo run --release -- sim --runs 5000 --players 2
+//!     cargo run --release -- sim --give glass_of_milk:5  # start every dwarf with 5 milks
+//!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
+//!
+//! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
+//! hunts every monster it can reach, drinks potions when hurt, buys the dearest item it can
+//! afford once the depth is clear, then takes the stairs. It never flees and doesn't use
+//! corridors on purpose, so read its numbers as "how the settings compare", not as how a
+//! person would do.
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use crate::config::GameConfig;
+use crate::entity::EntityController;
+use crate::game_object::GameObjectRegistry;
+use crate::game_state::GameState;
+use crate::items;
+use crate::message::{GameMessage, PlayerCommand};
+use crate::tile_registry::TileRegistry;
+
+/// Give up on a run after this many bot actions in all (a bot stuck somewhere)
+const MAX_ACTIONS: u32 = 40_000;
+/// After this many actions on one depth, stop hunting and head for the stairs
+const DEPTH_PATIENCE: u32 = 6_000;
+/// Go for a potion below this share of max health, and don't waste one above it
+const DRINK_BELOW_PERCENT: u32 = 60;
+
+pub struct Options {
+    pub runs: usize,
+    pub players: usize,
+    pub threads: usize,
+    pub give: Vec<(String, u32)>,
+    pub csv: Option<String>,
+}
+
+impl Options {
+    pub fn parse(args: &[String]) -> Result<Self, String> {
+        let mut o = Options {
+            runs: 1000,
+            players: 1,
+            threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
+            give: Vec::new(),
+            csv: None,
+        };
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            let mut value = || it.next().cloned().ok_or(format!("{a} needs a value"));
+            match a.as_str() {
+                "--runs" => o.runs = value()?.parse().map_err(|_| "--runs takes a number")?,
+                "--players" => o.players = value()?.parse().map_err(|_| "--players takes a number")?,
+                "--threads" => o.threads = value()?.parse().map_err(|_| "--threads takes a number")?,
+                "--csv" => o.csv = Some(value()?),
+                "--give" => {
+                    for part in value()?.split(',') {
+                        let (id, n) = part.split_once(':').unwrap_or((part, "1"));
+                        o.give.push((id.to_string(), n.parse().map_err(|_| format!("bad count in {part}"))?));
+                    }
+                }
+                other => return Err(format!("unknown option {other}")),
+            }
+        }
+        o.players = o.players.max(1);
+        o.threads = o.threads.max(1);
+        Ok(o)
+    }
+}
+
+/// How the party stood when it left a depth (or died on it)
+#[derive(Clone, Default)]
+struct DepthEnd {
+    depth: u32,
+    /// Average health of the living dwarves, as a share of their max
+    health_percent: f64,
+    level: f64,
+    items: f64,
+    /// Rounds spent on this depth
+    rounds: u32,
+    kills: u32,
+}
+
+#[derive(Clone, Default)]
+struct Run {
+    won: bool,
+    timed_out: bool,
+    depth: u32,
+    rounds: u32,
+    kills: u32,
+    depths: Vec<DepthEnd>,
+    /// Damage the dwarves dealt, by source: "blow", "crit" (crit blows), or an item's effect
+    dealt: BTreeMap<String, u64>,
+    /// Damage the dwarves took from blows
+    taken: u64,
+    spills: u32,
+    canary_saves: u32,
+    item_heal: u64,
+    potions: u32,
+    /// What landed the killing blow on the last dwarf to fall
+    killer: Option<String>,
+    items: BTreeMap<String, u32>,
+    gold_earned: u32,
+    bought: u32,
+}
+
+/// One bot move
+enum Act {
+    Step(i32, i32),
+    Buy(usize),
+    Stairs,
+}
+
+pub fn main(args: &[String]) {
+    let opts = match Options::parse(args) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--csv file]");
+            std::process::exit(2);
+        }
+    };
+    let config = match GameConfig::load("game_config.toml") {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("can't load game_config.toml: {e}");
+            std::process::exit(1);
+        }
+    };
+    let registry = GameObjectRegistry::load_from_config(&config);
+    for (id, _) in &opts.give {
+        if registry.get_object(id).and_then(items::stats).is_none() {
+            eprintln!("--give: {id} is not an item");
+            std::process::exit(2);
+        }
+    }
+
+    let started = Instant::now();
+    let per_thread = opts.runs.div_ceil(opts.threads);
+    let runs: Vec<Run> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..opts.threads)
+            .map(|t| {
+                let n = per_thread.min(opts.runs.saturating_sub(t * per_thread));
+                let (config, opts) = (&config, &opts);
+                s.spawn(move || (0..n).map(|_| play(config, opts)).collect::<Vec<_>>())
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().expect("a sim thread panicked")).collect()
+    });
+    let secs = started.elapsed().as_secs_f64();
+
+    print!("{}", report(&runs, &opts, &config, secs));
+    if let Some(path) = &opts.csv {
+        match std::fs::write(path, csv(&runs, &config)) {
+            Ok(()) => println!("\nwrote {} runs to {path}", runs.len()),
+            Err(e) => eprintln!("can't write {path}: {e}"),
+        }
+    }
+}
+
+/// A game the way the server makes one, with `opts.players` bot dwarves
+fn new_game(config: &GameConfig, opts: &Options) -> GameState {
+    let mut g = GameState::new_with_levels(
+        TileRegistry::load_from_config(config),
+        GameObjectRegistry::load_from_config(config),
+        config.levels.clone(),
+    );
+    g.progression = config.progression.clone();
+    for p in 0..opts.players {
+        let id = format!("bot{p}");
+        if let Some(i) = g.add_player(id) {
+            for (item, copies) in &opts.give {
+                items::give(&mut g.entities[i], item, *copies);
+            }
+        }
+    }
+    g
+}
+
+/// One whole run, from depth 1 to a win, a wipe or MAX_ACTIONS
+fn play(config: &GameConfig, opts: &Options) -> Run {
+    let mut g = new_game(config, opts);
+    let mut run = Run { depth: 1, ..Default::default() };
+    let mut actions = 0u32;
+    let mut on_depth = 0u32;
+    let (mut depth_rounds, mut depth_kills) = (g.run.turns, g.run.kills);
+
+    while !g.victory && !g.are_all_players_dead() {
+        if actions >= MAX_ACTIONS {
+            run.timed_out = true;
+            if std::env::var("SIM_DEBUG").is_ok() {
+                eprintln!("{}", stuck_report(&g));
+            }
+            break;
+        }
+        let mut acted = false;
+        for p in 0..opts.players {
+            let id = format!("bot{p}");
+            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE) else { continue };
+            let depth_before = g.level;
+            let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
+            let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
+            let messages = match act {
+                Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
+                Act::Buy(slot) => {
+                    let price = shop_price(&g, &id, slot);
+                    let m = g.handle_command(&PlayerCommand::Buy { slot }, &id);
+                    if !m.is_empty() {
+                        run.bought += 1;
+                        run.gold_earned += price;
+                    }
+                    m
+                }
+                Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
+            };
+            tally(&mut run, &g, &messages);
+            actions += 1;
+            on_depth += 1;
+            if (g.current_turn, g.level, g.entities.len(), fingerprint(&g)) != before {
+                acted = true;
+            }
+            if g.level != depth_before {
+                run.depths.push(party);
+                run.depth = g.level;
+                on_depth = 0;
+                (depth_rounds, depth_kills) = (g.run.turns, g.run.kills);
+            }
+            if g.victory || g.are_all_players_dead() {
+                break;
+            }
+        }
+        if !acted {
+            // Nobody could do anything useful: count it, so a stuck run still ends
+            actions += 1;
+            on_depth += 1;
+        }
+    }
+
+    run.won = g.victory;
+    run.rounds = g.run.turns;
+    run.kills = g.run.kills;
+    run.depths.push(party_snapshot(&g, g.level, g.run.turns - depth_rounds, g.run.kills - depth_kills));
+    for e in players(&g) {
+        run.gold_earned += e.gold;
+        for (item, n) in &e.items {
+            *run.items.entry(item.clone()).or_default() += n;
+        }
+    }
+    run
+}
+
+/// Where a stuck run stands, for SIM_DEBUG=1
+fn stuck_report(g: &GameState) -> String {
+    let mut s = format!("STUCK on depth {}, round {}, stairs {:?}\n", g.level, g.current_turn, g.stairs_position);
+    for e in g.entities.iter().filter(|e| e.is_alive()) {
+        let _ = writeln!(s, "  {:?} {} at ({}, {}) hp {}/{}", e.controller, e.id, e.x, e.y, e.current_health, e.max_health);
+    }
+    let _ = writeln!(s, "  closed chests {:?}", g.chests.iter().filter(|c| !c.is_open).map(|c| (c.x, c.y)).collect::<Vec<_>>());
+    let _ = writeln!(s, "  loot {:?}", g.consumables.iter().map(|c| (c.x, c.y, c.object_id.as_str())).collect::<Vec<_>>());
+    let _ = writeln!(s, "  shops {:?}", g.shops.iter().map(|sh| (sh.x, sh.y, sh.sold)).collect::<Vec<_>>());
+    for id in g.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).map(|e| e.id.clone()) {
+        let _ = writeln!(s, "  {id}: in fight {}, acted {}, choice {}", g.in_fight(&id), g.players_acted_this_turn.contains(&id),
+            match choose(g, &id, true) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Buy(i)) => format!("buy {i}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
+    }
+    s
+}
+
+fn players(g: &GameState) -> impl Iterator<Item = &crate::entity::Entity> {
+    g.entities.iter().filter(|e| e.controller == EntityController::Player)
+}
+
+fn party_snapshot(g: &GameState, depth: u32, rounds: u32, kills: u32) -> DepthEnd {
+    let all: Vec<_> = players(g).collect();
+    let alive: Vec<_> = all.iter().filter(|e| e.is_alive()).collect();
+    let n = all.len().max(1) as f64;
+    DepthEnd {
+        depth,
+        health_percent: if alive.is_empty() {
+            0.0
+        } else {
+            alive.iter().map(|e| 100.0 * e.current_health as f64 / e.max_health.max(1) as f64).sum::<f64>() / alive.len() as f64
+        },
+        level: all.iter().map(|e| e.level as f64).sum::<f64>() / n,
+        items: all.iter().map(|e| e.items.values().sum::<u32>() as f64).sum::<f64>() / n,
+        rounds,
+        kills,
+    }
+}
+
+/// Something that changes whenever a bot does anything at all (moves, opens, buys)
+fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
+    (
+        g.entities.iter().map(|e| (e.x, e.y)).collect(),
+        g.consumables.len(),
+        g.chests.iter().filter(|c| c.is_open).count(),
+        g.shops.iter().filter(|s| s.sold).count(),
+    )
+}
+
+fn step_command(dx: i32, dy: i32) -> PlayerCommand {
+    match (dx, dy) {
+        (0, -1) => PlayerCommand::MoveUp,
+        (0, 1) => PlayerCommand::MoveDown,
+        (-1, 0) => PlayerCommand::MoveLeft,
+        _ => PlayerCommand::MoveRight,
+    }
+}
+
+fn shop_price(g: &GameState, id: &str, slot: usize) -> u32 {
+    let Some(p) = g.entities.iter().find(|e| e.id == id) else { return 0 };
+    g.shops.iter()
+        .find(|s| !s.sold && s.is_next_to(p.x, p.y))
+        .and_then(|s| s.items.get(slot))
+        .map_or(0, |i| i.price)
+}
+
+/// Add up what the messages from one action say happened
+fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
+    let is_player = |id: &Option<String>| {
+        id.as_deref().is_some_and(|id| g.entities.iter().any(|e| e.id == id && e.controller == EntityController::Player))
+    };
+    for m in messages {
+        let effect = m.effect.as_deref();
+        match effect {
+            Some("spilled") => run.spills += 1,
+            Some("canary") => run.canary_saves += 1,
+            Some("heal") => run.item_heal += m.damage.unwrap_or(0) as u64,
+            _ => {}
+        }
+        let Some(damage) = m.damage else { continue };
+        if m.attacker_id.is_some() && effect.is_none() {
+            // A blow
+            if is_player(&m.attacker_id) && !is_player(&m.target_id) {
+                let key = if m.is_crit == Some(true) { "crit" } else { "blow" };
+                *run.dealt.entry(key.into()).or_default() += damage as u64;
+            } else if is_player(&m.target_id) {
+                run.taken += damage as u64;
+                if m.target_died == Some(true) {
+                    run.killer = m.attacker.clone();
+                }
+            }
+        } else if let Some(kind) = effect {
+            if ["burn", "bleed", "blast", "zap", "thorns"].contains(&kind) && !is_player(&m.target_id) {
+                *run.dealt.entry(kind.into()).or_default() += damage as u64;
+            }
+        } else if m.text.contains(" healed ") {
+            run.potions += 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The bot
+
+/// What `id` does next, or None if they're dead or can't do anything right now (they took
+/// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
+fn choose(g: &GameState, id: &str, hurry: bool) -> Option<Act> {
+    // Walk around potions we don't need yet; if that leaves nothing to do, walk over them
+    choose_with(g, id, hurry, true).or_else(|| choose_with(g, id, hurry, false))
+}
+
+fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Option<Act> {
+    let me = g.entities.iter().find(|e| e.id == id && e.is_alive())?;
+    if g.in_fight(id) && g.players_acted_this_turn.contains(id) {
+        return None;
+    }
+    let (px, py) = (me.x, me.y);
+    let hurt = me.current_health * 100 < me.max_health * DRINK_BELOW_PERCENT;
+    let monsters: Vec<(usize, usize, u32)> = g.entities.iter()
+        .filter(|e| e.controller == EntityController::AI && e.is_alive())
+        .map(|e| (e.x, e.y, e.current_health))
+        .collect();
+
+    // In reach of a monster: hit the weakest one next to us
+    if let Some(&(mx, my, _)) = monsters.iter()
+        .filter(|&&(mx, my, _)| mx.abs_diff(px) + my.abs_diff(py) == 1)
+        .min_by_key(|&&(_, _, hp)| hp)
+    {
+        return Some(Act::Step(mx as i32 - px as i32, my as i32 - py as i32));
+    }
+
+    // Standing next to a shop with enough gold, once the depth's other business is done
+    let potions: HashSet<(usize, usize)> = g.consumables.iter()
+        .filter(|c| c.amount == 0 && g.object_registry.get_object(&c.object_id).is_some_and(|o| o.healing_power.is_some()))
+        .map(|c| (c.x, c.y))
+        .collect();
+    let nothing = HashSet::new();
+    let paths = Paths::from(g, (px, py), if hurt || !save_potions { &nothing } else { &potions });
+
+    let fighting = g.in_fight(id);
+    let loot: Vec<(usize, usize)> = g.consumables.iter()
+        .filter(|c| c.amount > 0 || g.object_registry.get_object(&c.object_id).and_then(items::stats).is_some())
+        .map(|c| (c.x, c.y))
+        .collect();
+    let chests: Vec<(usize, usize)> = g.chests.iter().filter(|c| !c.is_open).map(|c| (c.x, c.y)).collect();
+    let monster_spots: Vec<(usize, usize)> = monsters.iter().map(|&(x, y, _)| (x, y)).collect();
+
+    // In a fight, the fight comes first: close in (the monsters come to us anyway)
+    if fighting {
+        if hurt {
+            if let Some(step) = paths.toward(&potions.iter().copied().collect::<Vec<_>>(), 3) {
+                return Some(step);
+            }
+        }
+        if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
+            return Some(step);
+        }
+        // Can't reach the monster that keeps us in the fight: any legal step uses the turn
+        return paths.any_step();
+    }
+
+    if hurt {
+        if let Some(step) = paths.toward(&potions.iter().copied().collect::<Vec<_>>(), usize::MAX) {
+            return Some(step);
+        }
+    }
+    if let Some(step) = paths.toward(&loot, usize::MAX) {
+        return Some(step);
+    }
+    if !hurry {
+        if let Some(step) = paths.toward(&chests, usize::MAX) {
+            return Some(step);
+        }
+        if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
+            return Some(step);
+        }
+    }
+    // Shopping: the dearest thing we can afford, from next to the machine
+    if let Some(shop) = g.shops.iter().find(|s| !s.sold && s.items.iter().any(|i| i.price <= me.gold)) {
+        if shop.is_next_to(px, py) {
+            let (slot, _) = shop.items.iter().enumerate()
+                .filter(|(_, i)| i.price <= me.gold)
+                .max_by_key(|(_, i)| i.price)?;
+            return Some(Act::Buy(slot));
+        }
+        let beside: Vec<(usize, usize)> = [(0i32, 1i32), (0, -1), (1, 0), (-1, 0)].iter()
+            .filter_map(|&(dx, dy)| Some((shop.x.checked_add_signed(dx as isize)?, shop.y.checked_add_signed(dy as isize)?)))
+            .collect();
+        if let Some(step) = paths.toward(&beside, usize::MAX) {
+            return Some(step);
+        }
+    }
+    if let Some(stairs) = g.stairs_position {
+        if (px, py) == stairs {
+            return Some(Act::Stairs);
+        }
+        if let Some(step) = paths.toward(&[stairs], usize::MAX) {
+            return Some(step);
+        }
+    }
+    // Nothing left to do that we can reach (a hurried bot with no stairs: hunt after all)
+    paths.toward(&monster_spots, usize::MAX).or_else(|| paths.toward(&chests, usize::MAX))
+}
+
+/// Shortest walks from one square to every square it can reach, walking around walls, closed
+/// chests, shops, everyone else and `avoid`. A blocked square (a monster, a chest) counts as
+/// reached when a square next to it is: you bump into it from there.
+struct Paths {
+    width: usize,
+    from: (usize, usize),
+    /// For each reached walkable square: how far, and which first step leads there
+    seen: Vec<Option<(usize, (i32, i32))>>,
+}
+
+const DIRS: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+
+impl Paths {
+    fn from(g: &GameState, from: (usize, usize), avoid: &HashSet<(usize, usize)>) -> Self {
+        let (w, h) = (g.dungeon.width, g.dungeon.height);
+        let mut occupied = vec![false; w * h];
+        for e in g.entities.iter().filter(|e| e.is_alive()) {
+            if e.x < w && e.y < h {
+                occupied[e.y * w + e.x] = true;
+            }
+        }
+        let mut seen: Vec<Option<(usize, (i32, i32))>> = vec![None; w * h];
+        seen[from.1 * w + from.0] = Some((0, (0, 0)));
+        let mut queue = VecDeque::from([from]);
+        while let Some((x, y)) = queue.pop_front() {
+            let (d, first) = seen[y * w + x].unwrap();
+            for (dx, dy) in DIRS {
+                let (Some(nx), Some(ny)) = (x.checked_add_signed(dx as isize), y.checked_add_signed(dy as isize)) else { continue };
+                if nx >= w || ny >= h || seen[ny * w + nx].is_some() {
+                    continue;
+                }
+                if !g.dungeon.is_walkable(nx, ny) || occupied[ny * w + nx] || avoid.contains(&(nx, ny)) {
+                    continue;
+                }
+                seen[ny * w + nx] = Some((d + 1, if d == 0 { (dx, dy) } else { first }));
+                queue.push_back((nx, ny));
+            }
+        }
+        Paths { width: w, from, seen }
+    }
+
+    /// The first step toward the nearest of `targets` no more than `max` steps away
+    fn toward(&self, targets: &[(usize, usize)], max: usize) -> Option<Act> {
+        let mut best: Option<(usize, (i32, i32))> = None;
+        for &(tx, ty) in targets {
+            if (tx, ty) == self.from {
+                continue;
+            }
+            let reach = self.at(tx, ty).or_else(|| {
+                // Not walkable itself: reach it by bumping in from a neighbour
+                DIRS.iter()
+                    .filter_map(|&(dx, dy)| {
+                        let (nx, ny) = (tx.checked_add_signed(-dx as isize)?, ty.checked_add_signed(-dy as isize)?);
+                        let (d, first) = if (nx, ny) == self.from { (0, (dx, dy)) } else { self.at(nx, ny)? };
+                        Some((d + 1, first))
+                    })
+                    .min_by_key(|&(d, _)| d)
+            });
+            if let Some((d, first)) = reach {
+                if d <= max && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, first));
+                }
+            }
+        }
+        best.map(|(_, (dx, dy))| Act::Step(dx, dy))
+    }
+
+    fn at(&self, x: usize, y: usize) -> Option<(usize, (i32, i32))> {
+        let i = y.checked_mul(self.width)?.checked_add(x)?;
+        self.seen.get(i).copied().flatten().filter(|&(d, _)| d > 0)
+    }
+
+    /// Any step at all onto a square we can walk to
+    fn any_step(&self) -> Option<Act> {
+        let (x, y) = self.from;
+        DIRS.iter()
+            .find(|&&(dx, dy)| {
+                let (Some(nx), Some(ny)) = (x.checked_add_signed(dx as isize), y.checked_add_signed(dy as isize)) else { return false };
+                self.at(nx, ny).is_some()
+            })
+            .map(|&(dx, dy)| Act::Step(dx, dy))
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The report
+
+fn pct(n: usize, of: usize) -> f64 {
+    100.0 * n as f64 / of.max(1) as f64
+}
+
+fn mean(xs: impl Iterator<Item = f64>) -> f64 {
+    let (sum, n) = xs.fold((0.0, 0usize), |(s, n), x| (s + x, n + 1));
+    if n == 0 { 0.0 } else { sum / n as f64 }
+}
+
+fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> String {
+    let mut out = String::new();
+    let n = runs.len();
+    let wins = runs.iter().filter(|r| r.won).count();
+    let timeouts = runs.iter().filter(|r| r.timed_out).count();
+    let p = wins as f64 / n.max(1) as f64;
+    let margin = 196.0 * (p * (1.0 - p) / n.max(1) as f64).sqrt();
+    let final_depth = config.levels.iter().map(|l| l.level_number).max().unwrap_or(1);
+
+    let _ = writeln!(out, "{n} runs, {} player(s){} in {secs:.1}s",
+        opts.players,
+        if opts.give.is_empty() { String::new() } else {
+            format!(", starting with {}", opts.give.iter().map(|(i, c)| format!("{c}x {i}")).collect::<Vec<_>>().join(", "))
+        });
+    let _ = writeln!(out, "\nOutcome");
+    let _ = writeln!(out, "  won              {:5.1}%  (± {margin:.1})", 100.0 * p);
+    for d in 1..=final_depth {
+        let died = runs.iter().filter(|r| !r.won && !r.timed_out && r.depth == d).count();
+        let _ = writeln!(out, "  died on depth {d}  {:5.1}%", pct(died, n));
+    }
+    if timeouts > 0 {
+        let _ = writeln!(out, "  bot got stuck    {:5.1}%", pct(timeouts, n));
+    }
+
+    let _ = writeln!(out, "\nLeaving each depth (runs that got that far; the last row is where runs ended)");
+    let _ = writeln!(out, "  depth  runs   health  level  items  rounds  kills");
+    for d in 1..=final_depth {
+        let left: Vec<&DepthEnd> = runs.iter()
+            .filter_map(|r| r.depths.iter().find(|e| e.depth == d && (r.depth > d || r.won)))
+            .collect();
+        if left.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "  {d:5}  {:5}  {:5.0}%  {:5.1}  {:5.1}  {:6.0}  {:5.1}",
+            left.len(),
+            mean(left.iter().map(|e| e.health_percent)),
+            mean(left.iter().map(|e| e.level)),
+            mean(left.iter().map(|e| e.items)),
+            mean(left.iter().map(|e| e.rounds as f64)),
+            mean(left.iter().map(|e| e.kills as f64)));
+    }
+
+    let total: u64 = runs.iter().flat_map(|r| r.dealt.values()).sum();
+    let mut by_source: BTreeMap<&str, u64> = BTreeMap::new();
+    for r in runs {
+        for (k, v) in &r.dealt {
+            *by_source.entry(k).or_default() += v;
+        }
+    }
+    let mut sources: Vec<_> = by_source.into_iter().collect();
+    sources.sort_by(|a, b| b.1.cmp(&a.1));
+    let _ = writeln!(out, "\nDamage the dwarves dealt, by source (blows include item bonuses)");
+    for (k, v) in sources {
+        let _ = writeln!(out, "  {k:8} {:5.1}%", 100.0 * v as f64 / total.max(1) as f64);
+    }
+
+    let per = |f: &dyn Fn(&Run) -> f64| mean(runs.iter().map(f));
+    let _ = writeln!(out, "\nPer run");
+    let _ = writeln!(out, "  rounds {:.0}, kills {:.1}, damage taken {:.0}", per(&|r| r.rounds as f64), per(&|r| r.kills as f64), per(&|r| r.taken as f64));
+    let _ = writeln!(out, "  potions drunk {:.1}, healed by items {:.0}, blows spilled {:.1}, canary saves {:.2}",
+        per(&|r| r.potions as f64), per(&|r| r.item_heal as f64), per(&|r| r.spills as f64), per(&|r| r.canary_saves as f64));
+    let _ = writeln!(out, "  gold found {:.0}, items bought {:.2}, items held at the end {:.1}",
+        per(&|r| r.gold_earned as f64), per(&|r| r.bought as f64), per(&|r| r.items.values().sum::<u32>() as f64));
+
+    let mut killers: BTreeMap<String, usize> = BTreeMap::new();
+    for r in runs.iter().filter(|r| !r.won && !r.timed_out) {
+        *killers.entry(r.killer.clone().unwrap_or_else(|| "something else".into())).or_default() += 1;
+    }
+    if !killers.is_empty() {
+        let deaths = killers.values().sum::<usize>();
+        let mut k: Vec<_> = killers.into_iter().collect();
+        k.sort_by(|a, b| b.1.cmp(&a.1));
+        let _ = writeln!(out, "\nWhat killed the party");
+        for (name, c) in k {
+            let _ = writeln!(out, "  {name:16} {:5.1}%", pct(c, deaths));
+        }
+    }
+
+    // Win rate by item held at the end, for items in at least 30 runs
+    let registry = GameObjectRegistry::load_from_config(config);
+    let mut item_rows: Vec<(String, usize, f64, f64)> = Vec::new();
+    for obj in registry.get_all_objects().into_iter().filter(|o| items::stats(o).is_some()) {
+        let with: Vec<&Run> = runs.iter().filter(|r| r.items.contains_key(&obj.id)).collect();
+        if with.len() >= 30 {
+            let win = pct(with.iter().filter(|r| r.won).count(), with.len());
+            let copies = mean(with.iter().map(|r| r.items[&obj.id] as f64));
+            item_rows.push((obj.name.clone(), with.len(), win, copies));
+        }
+    }
+    if !item_rows.is_empty() {
+        item_rows.sort_by(|a, b| b.2.total_cmp(&a.2));
+        let _ = writeln!(out, "\nWin rate of runs that ended holding the item (a hint, not proof: runs that");
+        let _ = writeln!(out, "go deeper find more items; use --give to measure an item properly)");
+        let _ = writeln!(out, "  {:20} {:>5}  {:>5}  {:>6}", "item", "runs", "won", "copies");
+        for (name, c, win, copies) in item_rows {
+            let _ = writeln!(out, "  {name:20} {c:5}  {win:4.0}%  {copies:6.1}");
+        }
+    }
+    out
+}
+
+fn csv(runs: &[Run], config: &GameConfig) -> String {
+    let registry = GameObjectRegistry::load_from_config(config);
+    let item_ids: Vec<String> = registry.get_all_objects().into_iter()
+        .filter(|o| items::stats(o).is_some())
+        .map(|o| o.id.clone())
+        .collect();
+    let sources = ["blow", "crit", "burn", "bleed", "blast", "zap", "thorns"];
+    let mut out = String::from("won,timed_out,depth,rounds,kills,taken,potions,item_heal,spills,canary_saves,gold,bought,killer");
+    for s in sources {
+        let _ = write!(out, ",dealt_{s}");
+    }
+    for d in 1..=3 {
+        let _ = write!(out, ",d{d}_health,d{d}_level,d{d}_items,d{d}_rounds");
+    }
+    for id in &item_ids {
+        let _ = write!(out, ",{id}");
+    }
+    out.push('\n');
+    for r in runs {
+        let _ = write!(out, "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            r.won, r.timed_out, r.depth, r.rounds, r.kills, r.taken, r.potions, r.item_heal, r.spills,
+            r.canary_saves, r.gold_earned, r.bought, r.killer.clone().unwrap_or_default());
+        for s in sources {
+            let _ = write!(out, ",{}", r.dealt.get(s).copied().unwrap_or(0));
+        }
+        for d in 1..=3u32 {
+            match r.depths.iter().find(|e| e.depth == d) {
+                Some(e) => { let _ = write!(out, ",{:.0},{:.1},{:.1},{}", e.health_percent, e.level, e.items, e.rounds); }
+                None => out.push_str(",,,,"),
+            }
+        }
+        for id in &item_ids {
+            let _ = write!(out, ",{}", r.items.get(id).copied().unwrap_or(0));
+        }
+        out.push('\n');
+    }
+    out
+}

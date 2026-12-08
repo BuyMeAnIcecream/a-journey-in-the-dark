@@ -11,6 +11,8 @@ Status: implemented for monsters (December 2026). Players are fixed at 1.0 for n
 | Player | `player` | 1.0 | 10 actions |
 | Orc | `orc` | 0.8 | 8 actions |
 | Orc squire | `week_ork` | 1.1 | 11 actions |
+| Giant rat | `giant_rat` | 1.5 | 15 actions |
+| Troll | `troll` | 0.6 | 6 actions |
 
 - Set per object as `speed = 0.8` in `game_config.toml`. Range 0 to 2; values outside it are clamped. Leaving it out means 1.0.
 - The player's `speed` is not read yet: players always act once per round.
