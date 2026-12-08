@@ -132,7 +132,7 @@
         return p;
     }
 
-    // Sparks, damage numbers and dust, drawn over the characters.
+    // Sparks and dust, drawn over the characters on the game canvas.
     // toScreen(x, y) gives a map square's top-left corner on the canvas.
     function drawOverlays(ctx, toScreen, tile, t = now()) {
         for (const b of blows) {
@@ -174,21 +174,39 @@
                 }
             }
 
-            // Damage number rising from the top of the square
-            if (u0 < NUMBER_MS && b.damage != null) {
-                const u = u0 / NUMBER_MS;
-                const rise = 14 * Math.sin(u * Math.PI / 2);
-                ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
-                ctx.font = b.crit ? 'bold 14px monospace' : 'bold 11px monospace';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'bottom';
-                const text = b.crit ? `${b.damage}!` : `${b.damage}`;
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = '#000000';
-                ctx.strokeText(text, cx, y + 4 - rise);
-                ctx.fillStyle = b.crit ? '#ffd23f' : '#ffffff';
-                ctx.fillText(text, cx, y + 4 - rise);
-            }
+            ctx.restore();
+        }
+    }
+
+    // Damage numbers and gold pickups. Drawn on the UI canvas, which runs at the screen's own
+    // resolution (2x on Retina), so the digits are sharp instead of a stretched 320px bitmap,
+    // and which sits above the lighting, so the dark never dims them.
+    function drawText(ctx, toScreen, tile, t = now()) {
+        const scale = ctx.getTransform().a || 1;
+        const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer
+        const outlined = (text, x, y, fill) => {
+            ctx.lineJoin = 'round';  // no spikes on the outline's corners
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#000000';
+            ctx.strokeText(text, x, y);
+            ctx.fillStyle = fill;
+            ctx.fillText(text, x, y);
+        };
+
+        // Damage number rising from the top of the square
+        for (const b of blows) {
+            const u0 = t - contactTime(b);
+            if (u0 < 0 || u0 >= NUMBER_MS || b.damage == null) continue;
+            const { x, y } = toScreen(b.pos.x, b.pos.y);
+            const u = u0 / NUMBER_MS;
+            const rise = 14 * Math.sin(u * Math.PI / 2);
+            ctx.save();
+            ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+            ctx.font = b.crit ? 'bold 14px monospace' : 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            outlined(b.crit ? `${b.damage}!` : `${b.damage}`, snap(x + tile / 2), snap(y + 4 - rise),
+                b.crit ? '#ffd23f' : '#ffffff');
             ctx.restore();
         }
 
@@ -197,8 +215,7 @@
             const u = (t - p.start) / POP_MS;
             if (u < 0 || u >= 1) continue;
             const { x, y } = toScreen(p.pos.x, p.pos.y);
-            const cx = x + tile / 2;
-            const baseY = y + 2 - 16 * Math.sin(u * Math.PI / 2);
+            const baseY = snap(y + 2 - 16 * Math.sin(u * Math.PI / 2));
             const text = `+${p.amount}`;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
@@ -206,7 +223,7 @@
             ctx.textBaseline = 'bottom';
             const width = ctx.measureText(text).width;
             const coinR = 3.5;
-            const left = cx - (width + coinR * 2 + 3) / 2;
+            const left = snap(x + tile / 2 - (width + coinR * 2 + 3) / 2);
             // Coin
             ctx.beginPath();
             ctx.arc(left + coinR, baseY - 6, coinR, 0, Math.PI * 2);
@@ -217,11 +234,7 @@
             ctx.stroke();
             // Amount
             ctx.textAlign = 'left';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = '#000000';
-            ctx.strokeText(text, left + coinR * 2 + 3, baseY);
-            ctx.fillStyle = GOLD;
-            ctx.fillText(text, left + coinR * 2 + 3, baseY);
+            outlined(text, left + coinR * 2 + 3, baseY, GOLD);
             ctx.restore();
         }
     }
@@ -240,5 +253,5 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, addLoot, queueEnd, active, pose, drawOverlays, whiteSprite };
+    window.HitEffects = { add, addLoot, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
 })();
