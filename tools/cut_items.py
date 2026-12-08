@@ -4,8 +4,9 @@
 The input is a sheet like art/items-source.jpeg: pixel-art icons in a grid (6 columns by
 default), on flat magenta (#FF00FF), each art pixel drawn as a solid square block. The tool
 finds the size of those blocks and where their grid starts, reads one color from the middle
-of each block (averaged, to wash out JPEG noise), makes the magenta transparent, trims each
-icon, doubles it (one art pixel becomes 2x2 game pixels) and centers it in a 32x32 cell.
+of each block's quarters (averaged, to wash out JPEG noise), so each art pixel becomes 2x2
+game pixels, makes the magenta transparent, trims each icon and centers it in a 32x32 cell.
+Reading quarters also keeps any detail Gemini drew at half the pixel size crisp.
 The output is one row of cells in the input's order, left to right, top to bottom, which is
 the order of the items in game_config.toml.
 
@@ -88,32 +89,50 @@ def main():
         b, x0, y0 = find_grid(im)
         print(f'art pixels are {b:.2f} image pixels, grid starts at ({x0:.1f}, {y0:.1f})')
     x0, y0 = max(x0, 0.0), max(y0, 0.0)
-    art = Image.new('RGBA', (int((im.width - x0) / b), int((im.height - y0) / b)))
-    px = art.load()
-    m = b / 4
-    for gy in range(art.height):
-        for gx in range(art.width):
-            left, top = x0 + gx * b, y0 + gy * b
-            middle = im.crop((round(left + m), round(top + m), round(left + b - m), round(top + b - m)))
-            r, g, bl = middle.resize((1, 1), Image.BOX).getpixel((0, 0))
-            px[gx, gy] = (0, 0, 0, 0) if is_magenta(r, g, bl) else (r, g, bl, 255)
+    # Read the sheet one game pixel at a time (an art pixel is scale x scale game pixels).
+    # Art on the grid comes out exactly as if each art pixel were read and enlarged, and
+    # detail Gemini drew at a finer size (half-size pixels, say) stays crisp instead of
+    # being averaged into a grey smudge.
+    s = b / args.scale
 
-    cw, ch = art.width / args.columns, art.height / rows
+    def sample(left, top, size):
+        m = size / 4
+        middle = im.crop((round(left + m), round(top + m), round(left + size - m), round(top + size - m)))
+        return middle.resize((1, 1), Image.BOX).getpixel((0, 0))
+
+    def pixel(rgb):
+        return (0, 0, 0, 0) if is_magenta(*rgb) else rgb + (255,)
+
+    art_w, art_h = int((im.width - x0) / b), int((im.height - y0) / b)
+    game = Image.new('RGBA', (art_w * args.scale, art_h * args.scale))
+    px = game.load()
+    for ay in range(art_h):
+        for ax in range(art_w):
+            left, top = x0 + ax * b, y0 + ay * b
+            whole = sample(left, top, b)
+            parts = {(dx, dy): sample(left + dx * s, top + dy * s, s)
+                     for dy in range(args.scale) for dx in range(args.scale)}
+            # one flat color unless the parts really differ (finer detail, not JPEG noise)
+            split = any(max(abs(a - c) for a, c in zip(rgb, whole)) > 48 for rgb in parts.values())
+            for (dx, dy), rgb in parts.items():
+                px[ax * args.scale + dx, ay * args.scale + dy] = pixel(rgb if split else whole)
+
+    cw, ch = game.width / args.columns, game.height / rows
     sheet = Image.new('RGBA', (args.size * args.count, args.size), (0, 0, 0, 0))
     for i in range(args.count):
         col, row = i % args.columns, i // args.columns
-        icon = art.crop((round(col * cw), round(row * ch), round((col + 1) * cw), round((row + 1) * ch)))
+        icon = game.crop((round(col * cw), round(row * ch), round((col + 1) * cw), round((row + 1) * ch)))
         box = icon.getbbox()
         if not box:
             print(f'cell {i} is empty')
             continue
         icon = icon.crop(box)
-        w, h = icon.width * args.scale, icon.height * args.scale
+        w, h = icon.size
         if w > args.size or h > args.size:
             k = min(args.size / w, args.size / h)
             w, h = max(1, int(w * k)), max(1, int(h * k))
+            icon = icon.resize((w, h), Image.NEAREST)
             print(f'cell {i} is too big for {args.size}px and was shrunk')
-        icon = icon.resize((w, h), Image.NEAREST)
         sheet.paste(icon, (i * args.size + (args.size - w) // 2, (args.size - h) // 2), icon)
     sheet.save(args.out)
 

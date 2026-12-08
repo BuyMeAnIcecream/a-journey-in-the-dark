@@ -7,8 +7,7 @@ its prompt block goes in front of every request.
 ## The short version
 
 1. Write what you want: the things to draw, numbered, and how to lay them out.
-2. Generate it, with the style block in front, through the API (`tools/gen_art.py`) or the
-   Gemini app.
+2. Generate it in the Gemini app in Chrome, with the style block in front.
 3. Check it at full size.
 4. Cut it into 32×32 sprites with our tools.
 5. Point `game_config.toml` at the new sheet and look at it in the game.
@@ -34,52 +33,41 @@ style, and it costs one image. The 17 item icons were one request; its prompt is
 
 ## 2. Generate it
 
-### Through the API (the default once a key is set up)
+### In the Gemini app (how we do it)
 
-```bash
-python3 tools/gen_art.py art/potions-source.png prompts.txt --aspect 2:1
-```
-
-- The prompt is a file or the text itself. The style block from the style guide goes in
-  front of it automatically (`--no-style` to leave it off).
-- `--ref assets/dwarves.png` attaches our own art as a reference ("in the style of the
-  attached dwarves"). The script refuses any file git doesn't track, so 32rogues art can
-  never be sent.
-- It saves a PNG, and the full prompt next to it as `.prompt.txt`.
-- `--aspect` should match the grid (6×3 cells → `2:1`, one row of 4 → `4:1`). `--size 2K`
-  is the default; it leaves room for a clean grid.
-- `--thinking minimal` makes it faster; the default plans more first.
-- `--dry-run` prints the request without sending it.
-
-**Setup:** create an API key at [aistudio.google.com](https://aistudio.google.com) on a
-Google Cloud project with billing turned on (the API's free tier has no image output), then
-add it to `~/.zshrc`:
-
-```bash
-export GEMINI_API_KEY=your-key-here
-```
-
-Which Google account and project pays for it is your call. Never commit the key.
-
-**Cost:** the default model, `gemini-nano-banana-2.1`, costs about $0.034 per image at 1K
-and $0.05 at 2K (December 2026 prices; half that through the Batch API). Nano Banana Pro
-(`--model gemini-3-pro-image`) is about $0.13. Check
-[the pricing page](https://aistudio.google.com/docs/pricing) before big batches.
-
-### Through the Gemini app
-
-The app is covered by the Google Workspace plan, with no charge per image, only daily
-limits. It works well and was used for everything so far, but it takes clicks: no script,
-and it downloads JPEGs.
+We use the Gemini app in the browser. It comes with the work account's Google Workspace
+plan: no charge per image, only daily limits. Claude can do all of this in Chrome through
+the Claude in Chrome extension; just ask for the art.
 
 1. Open the "Dwarf Sprite Sheet" chat at gemini.google.com in Chrome (signed in on the
    work account, Pro plan). Staying in that chat helps: it has seen the dwarves and the
    item icons, so "in the same style" means something to it.
-2. Paste the style block from the style guide, then your prompt, as one message.
+2. Paste the style block from the style guide, then your prompt, as one message. To attach
+   a reference, use the **+** button, and only ever attach our own art (see Rules).
 3. Wait: the 17-icon sheet took about two and a half minutes.
 4. Use the download button on the image ("Download full size"). It lands in `~/Downloads`
    as `Gemini_Generated_Image_….jpeg`. Move it to `art/<name>-source.jpeg`, and save your
    prompt next to it as `art/<name>-source.prompt.txt`.
+
+### Through the API (not used: it costs money)
+
+`tools/gen_art.py` does the same through the Gemini API in one command, with no clicking:
+it puts the style block in front, saves a PNG and the prompt, and refuses any reference
+file git doesn't track. We decided against it for now because the API charges per image
+(its free tier has no image output): about $0.034 per image at 1K and $0.05 at 2K for
+`gemini-nano-banana-2.1`, and about $0.13 for Nano Banana Pro (December 2026 prices, see
+[the pricing page](https://aistudio.google.com/docs/pricing)). It hasn't made a live call yet.
+
+To use it anyway: create a key at [aistudio.google.com](https://aistudio.google.com) on a
+Google Cloud project with billing turned on, `export GEMINI_API_KEY=...` in `~/.zshrc`
+(never commit it), then:
+
+```bash
+python3 tools/gen_art.py art/potions-source.png prompt.txt --aspect 2:1
+```
+
+`--ref` attaches our own art, `--aspect` should match the grid (6×3 cells → `2:1`),
+`--thinking minimal` is faster, and `--dry-run` prints the request without sending it.
 
 ## 3. Check it at full size
 
@@ -88,12 +76,15 @@ Before cutting, look for:
 - **an outline** around anything (the rule it breaks most)
 - **pixels off the grid:** blocks of mixed sizes, soft or blended edges
 - **the right count and order:** compare it with the numbered list
-- **small symbols:** the ace of spades came back with a club on it
+- **small symbols:** the ace of spades first came back with a club on it
 - **dark sprites** that will vanish on the floor
 - **things touching** each other or the edge of their cell
 
-If one thing is wrong, ask for a fix in the same chat ("redraw only icon 13 with a spade")
-rather than starting over: the rest stays as it is. Then cut the corrected sheet.
+If one thing is wrong, ask for a fix in the same chat rather than starting over: "Redraw
+the item icon sheet above exactly as it is, with one change: ...". Then compare the cut
+result with the old sheet icon by icon (the rest should match to within JPEG noise) and
+replace the source. Keep fix requests short: a long one errored twice in a row, and the
+short version worked first time. Add the follow-up to the source's `.prompt.txt`.
 
 ## 4. Cut it into sprites
 
@@ -103,7 +94,9 @@ rather than starting over: the rest stays as it is. Then cut the corrected sheet
 | Icons in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon doubled and centered |
 
 Both read the art pixels back off the grid instead of shrinking the image, so the pixels
-stay exactly as drawn and JPEG noise washes out. `cut_items.py` finds the block size by
+stay exactly as drawn and JPEG noise washes out. `cut_items.py` reads one game pixel at a time (half
+an art pixel), so detail Gemini draws at half the pixel size, like the spade on the ace,
+stays crisp instead of turning into a grey smudge. `cut_items.py` finds the block size by
 itself and prints it: if it says something odd, pass `--block`.
 
 Then look at the result at 4× next to the existing sheets, on the dungeon floor's color.
