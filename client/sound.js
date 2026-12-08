@@ -128,7 +128,7 @@
         // A dwarf falls: a long low moan sliding down, with an echo
         death:   [1.3, 0, 260, .02, .25, .8, 2, 1.2, -.4, 0, 0, 0, 0, .4, 0, .15, .1, .6, .1],
         // Picking up gold: the classic two-note coin
-        coin:    [.8, .05, 1675, 0, .06, .24, 1, 1.82, 0, 0, 837, .06],
+        coin:    [.5, .05, 1675, 0, .06, .24, 1, 1.82, 0, 0, 837, .06],
         // Spending gold: three quick falling clinks
         buy:     [.8, 0, 1200, 0, .04, .2, 1, 1.8, 0, 0, -400, .05, .1],
         // A chest opens: a low creak sliding up, then a bright glint
