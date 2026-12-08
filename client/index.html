@@ -191,6 +191,26 @@
         .gold-value {
             color: #ffd23f;
         }
+        
+        /* Your gold, right under your health: gold, bold and with a coin, so it stands out
+           from the other stats */
+        #healthBar .stat-value.gold-value {
+            color: #ffd23f;
+            font-size: 16px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .coin {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #fff3b0 0 20%, #ffd23f 21% 60%, #c08a16 61%);
+            box-shadow: 0 0 6px rgba(255, 210, 63, 0.6);
+            flex-shrink: 0;
+        }
         /* Start screen: play solo, play with a friend, or join with a code */
         #lobby {
             position: fixed;
@@ -408,7 +428,7 @@
             </div>
             <div class="stat">
                 <div class="stat-label">Gold</div>
-                <div class="stat-value gold-value" id="goldValue">0</div>
+                <div class="stat-value gold-value"><span class="coin"></span><span id="goldValue">0</span></div>
             </div>
             <div class="stat">
                 <div class="stat-label">Attack</div>
