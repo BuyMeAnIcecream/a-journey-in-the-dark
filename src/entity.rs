@@ -43,6 +43,18 @@ pub struct Entity {
     /// XP earned toward the next level; it starts over at 0 on every level up.
     #[serde(default)]
     pub xp: u32,
+    /// Items carried: item object id -> copies. Kept down the stairs. See docs/design/items.md.
+    #[serde(default)]
+    pub items: crate::items::Inventory,
+    /// Burning, bleeding and chilled
+    #[serde(default)]
+    pub statuses: crate::items::Statuses,
+    /// Canary saves used on this depth
+    #[serde(default)]
+    pub canaries_used: u32,
+    /// Max health the trophy belt has added so far
+    #[serde(default)]
+    pub trophy_health: u32,
 }
 
 fn first_level() -> u32 {
@@ -99,6 +111,10 @@ impl Entity {
             gold: 0,
             level: 1,
             xp: 0,
+            items: Default::default(),
+            statuses: Default::default(),
+            canaries_used: 0,
+            trophy_health: 0,
         }
     }
 
@@ -121,12 +137,18 @@ impl Entity {
     /// Start a new round for this entity: add its speed to its energy and return how many
     /// actions it gets this round (0, 1 or 2), spending the energy for them.
     pub fn start_round(&mut self) -> u32 {
-        self.energy += self.speed.min(MAX_SPEED);
+        self.energy += self.effective_speed();
         let actions = self.energy / ENERGY_PER_ACTION;
         self.energy %= ENERGY_PER_ACTION;
         actions
     }
     
+    /// Speed after any chill: `speed` slowed by the chill's share, at most MAX_SPEED
+    pub fn effective_speed(&self) -> u32 {
+        let slow = self.statuses.chill.as_ref().map_or(0, |c| c.percent.min(crate::items::MAX_CHILL_PERCENT));
+        self.speed.min(MAX_SPEED) * (100 - slow) / 100
+    }
+
     /// The name to show in the UI and in messages: the entity's own name if it has one,
     /// otherwise the name of its GameObject, otherwise its ID.
     pub fn display_name(&self, registry: &crate::game_object::GameObjectRegistry) -> String {

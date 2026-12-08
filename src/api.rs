@@ -46,6 +46,19 @@ pub struct EntityData {
     pub xp: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xp_next: Option<u32>,
+    /// Items carried: item object id -> copies (players; left out when empty)
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub items: crate::items::Inventory,
+    /// Canary saves left on this depth (left out at 0)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub canaries_left: u32,
+    /// Burning, bleeding (stacks) and chilled, for the client to show
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub burning: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub bleeding: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chilled: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -77,6 +90,9 @@ pub struct PlayerData {
     pub name: String,  // Display name (from GameObject or player_id)
     pub is_alive: bool,
     pub has_acted_this_turn: bool,  // Whether this player has taken their turn this round
+    /// A monster is close: this dwarf takes turns (one action, then wait for the round).
+    /// Otherwise they walk freely.
+    pub in_fight: bool,
     pub away: bool,  // Disconnected but can still rejoin; does not hold up the turn
 }
 
@@ -115,6 +131,9 @@ pub struct GameUpdate {
     /// Vending machines: where, what they sell and for how much, and whether they're spent
     #[serde(default)]
     pub shops: Vec<crate::shop::Shop>,
+    /// Tiles on fire, and how many rounds each has left
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fires: Vec<crate::items::FireTile>,
     pub players: Vec<PlayerData>,  // List of all players
     pub width: usize,
     pub height: usize,
@@ -163,15 +182,22 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 max_health: entity.max_health,
                 attack: entity.attack,
                 defense: entity.defense,
-                crit_chance_percent: entity.crit_chance_percent,
+                // What the dwarf actually rolls, with the loaded die and count's tooth
+                crit_chance_percent: (entity.crit_chance_percent
+                    + crate::items::bonus_crit(entity, &game.object_registry)).min(100),
                 crit_damage_percent: entity.crit_damage_percent,
                 facing_right: entity.facing_right,
-                speed: entity.speed,
+                speed: entity.effective_speed(),
                 variant: entity.variant,
                 gold: entity.gold,
                 level: is_player.then_some(entity.level),
                 xp: is_player.then_some(entity.xp),
                 xp_next: is_player.then(|| game.progression.xp_to_next(entity.level)),
+                items: entity.items.clone(),
+                canaries_left: crate::items::canaries_left(entity, &game.object_registry),
+                burning: entity.statuses.burn.is_some(),
+                bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
+                chilled: entity.statuses.chill.is_some(),
             }
         })
         .collect();
@@ -220,6 +246,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 name,
                 is_alive: entity.is_alive(),
                 has_acted_this_turn: has_acted,
+                in_fight: game.in_fight(&entity.id),
                 away: game.away.contains(&entity.id),
             }
         })
@@ -245,6 +272,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         consumables,
         chests,
         shops: game.shops.clone(),
+        fires: game.fires.clone(),
         players,
         width: game.dungeon.width,
         height: game.dungeon.height,

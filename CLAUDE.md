@@ -39,7 +39,8 @@
   character from its config object, `Dungeon::start` is where players start,
   `GameObjectRegistry::random_of_type` picks a random potion/chest/shop, `dungeon.blocked`
   holds solid squares (closed chests, unsold shops) that everyone but their user walks around,
-  and on the client `toScreen`, `inView` and `drawSprite` place and draw things in the view.
+  anything that hurts goes through a `combat::Fight` (then `fight.finish()`, and the kills to
+  `count_kills`) so items and deaths work the same everywhere, and on the client `toScreen`, `inView` and `drawSprite` place and draw things in the view.
 - Comments say why, in plain words, from the player's point of view, like the doc comments on
   `GameState`'s methods. Don't write comments that repeat the line under them ("// Check bounds").
 - Delete code you replace. No "Deprecated - no longer used" fields, no "for now" empty

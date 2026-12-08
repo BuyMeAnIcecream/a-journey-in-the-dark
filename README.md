@@ -8,10 +8,11 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 
 - **Three depths and a boss.** Rooms and corridors are generated fresh for each depth (the code and `game_config.toml` call them levels). Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last depth's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from depth 1.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
-- **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. A player who drops out is shown as away and doesn't hold up the others.
+- **Walk freely, fight in turns.** Out of a fight, each dwarf walks freely and nobody waits for anyone. A dwarf with a monster within 5 tiles (the range at which monsters start chasing) is in a fight: everyone in a fight takes one action, then the monsters take theirs. Walking into range counts as your first fight move, and a dwarf who steps out of range with their fight move can't step back in until the round is over. Dwarves who aren't in the fight keep walking and don't hold it up. While nobody is fighting, the monsters get a round for every step per dwarf in the game, so they still wander; solo, that's every step, as before. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Dwarf levels.** Every kill gives the whole party XP (an Orc squire 1, an Orc 3), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
+- **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 12 gold, uncommons 20, rares 35). They show under your stats, with what each does when you hover it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
 - **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range and chance of dropping a potion (`potion_drop_percent`, 25 if left out) are set in `game_config.toml`. Monsters walk around closed chests.
 - **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
@@ -38,6 +39,8 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 
 ### Sprites
 
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
+
 The player dwarves are the game's own art, in `assets/dwarves.png`. Each player in a game gets a different one. The sheet is cut from the lineup in `art/dwarves-source.webp`:
 
 ```bash
@@ -45,6 +48,12 @@ python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png --grid 1
 ```
 
 The source is pixel art drawn on a 128×32 grid and scaled up, so `--grid` reads one color from each of those blocks and keeps the pixels exactly as drawn, with no shrinking. `--colors 0` keeps every color; the script otherwise redraws the dwarves with a shared 16-color palette (change the count with `--colors`), which suits painted sources that were shrunk down.
+
+The item icons, `assets/item_icons.png`, are cut from the generated sheet in `art/items-source.jpeg`, one 32×32 cell per item in the order of `game_config.toml`:
+
+```bash
+python3 tools/cut_items.py art/items-source.jpeg assets/item_icons.png
+```
 
 The vending machine, `assets/shop.png`, is drawn pixel by pixel in code. Change `tools/draw_shop.py` and run it again to redraw it.
 
@@ -72,7 +81,8 @@ src/
 ├── game_state.rs      turns, players, levels, restarts
 ├── map_generator.rs   dungeon generation and monster and chest placement
 ├── ai.rs              monster turns and pathfinding
-├── combat.rs          attacks, spread and critical hits
+├── combat.rs          blows, item effects, burning and bleeding, and every way to die
+├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
 ├── chest.rs, consumable.rs
 ├── shop.rs            vending machines: what they sell, one purchase each
 └── game_object/       data-driven object registry and schema
@@ -85,10 +95,13 @@ client/
 ├── shop_menu.js       the vending machine's pick-one menu
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
+├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  lighting overlay
 tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
+├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
+├── gen_art.py         asks Gemini's image model for art, with the style guide in front
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites
 ```

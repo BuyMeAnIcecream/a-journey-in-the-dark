@@ -34,6 +34,13 @@ pub struct GameMessage {
     pub target_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_pos: Option<[usize; 2]>,
+    /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
+    /// "ignite", "frost", "spilled", "canary", "heal", "item"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
+    /// A short word to float over the tile instead of the number ("Spilled!", "SAVED")
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub float_text: Option<String>,
 }
 
 // Helper functions to create messages
@@ -57,6 +64,8 @@ impl GameMessage {
             attacker_id: None,
             target_id: None,
             target_pos: None,
+            effect: None,
+            float_text: None,
         }
     }
     
@@ -79,6 +88,8 @@ impl GameMessage {
             attacker_id: None,
             target_id: None,
             target_pos: None,
+            effect: None,
+            float_text: None,
         }
     }
     
@@ -97,6 +108,8 @@ impl GameMessage {
             attacker_id: None,
             target_id: None,
             target_pos: None,
+            effect: None,
+            float_text: None,
         }
     }
     
@@ -114,6 +127,8 @@ impl GameMessage {
             attacker_id: None,
             target_id: Some(player_id),
             target_pos: Some(pos),
+            effect: None,
+            float_text: None,
         }
     }
 
@@ -131,6 +146,38 @@ impl GameMessage {
             attacker_id: None,
             target_id: Some(player_id),
             target_pos: Some(pos),
+            effect: None,
+            float_text: None,
+        }
+    }
+
+    /// Something an item did to the character `target_id` standing at `pos`: `amount` damage
+    /// or healing (shown as a number), or `float_text` to show instead.
+    pub fn effect(
+        effect: &str,
+        text: String,
+        target: String,
+        target_id: String,
+        pos: [usize; 2],
+        amount: Option<u32>,
+        float_text: Option<&str>,
+        died: bool,
+    ) -> Self {
+        let message_type = if effect == "item" { MessageType::Loot } else { MessageType::Combat };
+        Self {
+            message_type,
+            text,
+            attacker: None,
+            target: Some(target),
+            damage: amount,
+            target_health_after: None,
+            target_died: died.then_some(true),
+            is_crit: None,
+            attacker_id: None,
+            target_id: Some(target_id),
+            target_pos: Some(pos),
+            effect: Some(effect.to_string()),
+            float_text: float_text.map(str::to_string),
         }
     }
 
@@ -147,6 +194,8 @@ impl GameMessage {
             attacker_id: None,
             target_id: None,
             target_pos: None,
+            effect: None,
+            float_text: None,
         }
     }
 }

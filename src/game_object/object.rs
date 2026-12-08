@@ -6,7 +6,7 @@ pub struct SpriteCoord {
     pub y: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GameObject {
     pub id: String,
     pub name: String,
@@ -57,6 +57,11 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interactable: Option<crate::game_object::InteractableData>,  // For interactable objects (chests, doors, etc.) with before/after states
+    /// For object_type "item": what it does and its numbers, from an [game_objects.item] table.
+    /// See docs/design/items.md.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<crate::items::ItemStats>,
     // Legacy fields for backward compatibility
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
