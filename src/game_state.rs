@@ -8,7 +8,7 @@ use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
 use crate::combat::attack_entity;
-use crate::ai::{process_ai_turns, MonsterStep};
+use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
 use crate::config::{LevelConfig, Progression};
 use crate::map_generator::BOSS_ID;
 
@@ -62,6 +62,9 @@ pub struct GameState {
     pub restart_confirmations: std::collections::HashSet<String>,  // Players who confirmed they want to restart after death
     pub turn_phase: TurnPhase,  // Current phase of the turn
     pub players_acted_this_turn: std::collections::HashSet<String>,  // Players who have taken their turn this round
+    /// Steps taken by dwarves out of any fight since the last monster phase. While nobody is
+    /// in a fight, the monsters get a round once this reaches the number of active dwarves.
+    pub free_moves: usize,
     pub current_turn: u32,  // Current turn number
     pub restart_pending: bool,  // A party wipe was detected and a restart is scheduled
     pub map_version: u32,  // Bumped whenever a new map is generated; clients only get the map when it changes
@@ -137,6 +140,7 @@ impl GameState {
             restart_confirmations: std::collections::HashSet::new(),
             turn_phase: TurnPhase::PlayerPhase,
             players_acted_this_turn: std::collections::HashSet::new(),
+            free_moves: 0,
             current_turn: 1,
             restart_pending: false,
             map_version: 1,
@@ -222,16 +226,15 @@ impl GameState {
             return (messages, restart_confirmed);
         }
         
-        // For movement commands, check if it's the player's turn and they haven't acted yet
-        // Check if it's the player's turn and they haven't acted yet
         if self.turn_phase != TurnPhase::PlayerPhase {
             // Not player phase, ignore movement commands
             return (messages, restart_confirmed);
         }
         
-        // Check if this player has already taken their turn
-        if self.players_acted_this_turn.contains(player_id) {
-            // Player already acted this turn, ignore command
+        // A dwarf in a fight takes one action per round and then waits for the monsters.
+        // Out of a fight they walk freely (see `in_fight`).
+        let fighting = self.in_fight(player_id);
+        if fighting && self.players_acted_this_turn.contains(player_id) {
             return (messages, restart_confirmed);
         }
         
@@ -381,40 +384,83 @@ impl GameState {
             }
             
             if acted {
-                // Mark this player as having acted this turn, then run the monsters if everyone has
-                self.players_acted_this_turn.insert(player_id.to_string());
-                messages.extend(self.advance_turn_if_ready());
+                if fighting || self.in_fight(player_id) {
+                    // A fight move, or a step that walked into one: it's this dwarf's action for
+                    // the round, and the monsters act once every dwarf in a fight has had theirs
+                    self.players_acted_this_turn.insert(player_id.to_string());
+                    messages.extend(self.advance_turn_if_ready());
+                } else {
+                    messages.extend(self.free_move());
+                }
             }
         }
         
         (messages, restart_confirmed)
     }
     
-    /// If every living player has acted this turn, let the monsters act and start the next turn.
-    /// Called after a player acts and after a player leaves, so a departure can't strand the others.
-    pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
-        let mut messages = Vec::new();
-        // Players who are away (connection dropped) don't hold up the turn
-        let alive_players: Vec<String> = self.entities.iter()
+    /// Whether this dwarf is in a fight: alive, with a living monster within AGGRO_RANGE (the
+    /// range at which monsters start chasing). Dwarves in a fight take turns: one action each,
+    /// then the monsters act. Everyone else walks freely.
+    pub fn in_fight(&self, player_id: &str) -> bool {
+        let Some(p) = self.entities.iter()
+            .find(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())
+        else {
+            return false;
+        };
+        self.entities.iter().any(|m| {
+            m.controller == EntityController::AI && m.is_alive()
+                && m.x.abs_diff(p.x).max(m.y.abs_diff(p.y)) <= AGGRO_RANGE
+        })
+    }
+
+    /// Living dwarves who are connected: the ones whose moves the game waits on or counts.
+    fn active_players(&self) -> Vec<String> {
+        self.entities.iter()
             .filter(|e| e.controller == EntityController::Player && e.is_alive() && !self.away.contains(&e.id))
             .map(|e| e.id.clone())
-            .collect();
-        
-        let all_players_acted = !alive_players.is_empty() &&
-            alive_players.iter().all(|pid| self.players_acted_this_turn.contains(pid));
-        
-        if all_players_acted {
-            self.turn_phase = TurnPhase::AIPhase;
-            let standing = self.living_players();
-            let (ai_messages, steps) = process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables);
-            self.run.falls += (standing - self.living_players()) as u32;
-            messages.extend(ai_messages);
-            self.monster_steps.extend(steps);
-            self.turn_phase = TurnPhase::PlayerPhase;
-            self.players_acted_this_turn.clear();
-            self.current_turn += 1;
-            self.run.turns += 1;
+            .collect()
+    }
+
+    /// A dwarf out of any fight took a step. It doesn't wait for anyone. So the monsters far
+    /// away still wander, they get a round once the free steps add up to one per active dwarf,
+    /// unless a fight somewhere is already driving the rounds. Solo, that's every step.
+    fn free_move(&mut self) -> Vec<GameMessage> {
+        self.free_moves += 1;
+        let active = self.active_players();
+        let someone_fighting = active.iter().any(|p| self.in_fight(p));
+        if !someone_fighting && self.free_moves >= active.len() {
+            return self.monster_phase();
         }
+        Vec::new()
+    }
+
+    /// If every dwarf in a fight has acted this round, let the monsters act and start the next
+    /// round. Dwarves out of a fight and dwarves who are away (connection dropped) don't hold it
+    /// up. Called after a dwarf acts and after one leaves, so a departure can't strand the others.
+    pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
+        if self.players_acted_this_turn.is_empty() {
+            return Vec::new();
+        }
+        let waiting_on_someone = self.active_players().iter()
+            .any(|p| self.in_fight(p) && !self.players_acted_this_turn.contains(p));
+        if waiting_on_someone {
+            return Vec::new();
+        }
+        self.monster_phase()
+    }
+
+    /// The monsters act, and the next round starts.
+    fn monster_phase(&mut self) -> Vec<GameMessage> {
+        self.turn_phase = TurnPhase::AIPhase;
+        let standing = self.living_players();
+        let (messages, steps) = process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables);
+        self.run.falls += (standing - self.living_players()) as u32;
+        self.monster_steps.extend(steps);
+        self.turn_phase = TurnPhase::PlayerPhase;
+        self.players_acted_this_turn.clear();
+        self.free_moves = 0;
+        self.current_turn += 1;
+        self.run.turns += 1;
         messages
     }
 
@@ -524,6 +570,7 @@ impl GameState {
         self.restart_confirmations.clear();
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.free_moves = 0;
         self.current_turn = 1;
         self.monster_steps.clear();  // they happened on the old map
 
@@ -1071,15 +1118,147 @@ mod tests {
         assert_eq!(g.current_turn, turn);
     }
 
+    /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the
+    /// players, moved to the given spots. No monsters, chests, loot, shop or stairs.
+    fn hall(g: &mut GameState, spots: &[(&str, usize, usize)]) {
+        use crate::tile::Tile;
+        let (w, h) = (40, 5);
+        let tiles = (0..h)
+            .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
+            .collect();
+        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() };
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        g.chests.clear();
+        g.consumables.clear();
+        g.shops.clear();
+        g.stairs_position = None;
+        for &(id, x, y) in spots {
+            let p = g.entities.iter_mut().find(|e| e.id == id).unwrap();
+            p.x = x;
+            p.y = y;
+        }
+    }
+
+    /// A monster at (x, y) that never acts. Any dwarf within AGGRO_RANGE of it is in a fight.
+    fn lurker(g: &mut GameState, x: usize, y: usize) {
+        let mut m = Entity::new(format!("lurker_{x}_{y}"), x, y, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+        m.speed = 0;
+        g.entities.push(m);
+    }
+
+    fn pos(g: &GameState, id: &str) -> (usize, usize) {
+        let p = g.entities.iter().find(|e| e.id == id).unwrap();
+        (p.x, p.y)
+    }
+
+    #[test]
+    fn dwarves_out_of_a_fight_walk_without_waiting_for_each_other() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 20, 2)]);
+        let turn = g.current_turn;
+        for _ in 0..4 {
+            g.handle_command(&cmd("move_right"), "a");
+        }
+        assert_eq!(pos(&g, "a"), (9, 2), "every step went through, with b standing still");
+        assert!(!g.in_fight("a") && !g.in_fight("b"));
+        assert_eq!(g.current_turn, turn + 2, "the monsters get a round per two free steps, one per dwarf");
+    }
+
+    #[test]
+    fn solo_out_of_a_fight_every_step_is_a_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_right"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(g.current_turn, turn + 2);
+    }
+
+    #[test]
+    fn dwarves_in_a_fight_take_turns() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 1)]);
+        lurker(&mut g, 10, 2);
+        assert!(g.in_fight("a") && g.in_fight("b"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (5, 3));
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(pos(&g, "a"), (5, 3), "one action per round in a fight");
+        assert_eq!(g.current_turn, turn, "waiting on b");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1, "both acted: the monsters' turn, then a new round");
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2));
+    }
+
+    #[test]
+    fn a_dwarf_out_of_the_fight_does_not_hold_it_up_and_walks_meanwhile() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 30, 2), ("b", 3, 2)]);
+        lurker(&mut g, 34, 2);
+        let turn = g.current_turn;
+        for _ in 0..3 {
+            g.handle_command(&cmd("move_right"), "b");
+        }
+        assert_eq!(pos(&g, "b"), (6, 2), "b walks freely while a fights");
+        assert_eq!(g.current_turn, turn, "a's fight drives the rounds, not b's walking");
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(g.current_turn, turn + 1, "a doesn't wait for b");
+    }
+
+    #[test]
+    fn walking_into_range_is_your_first_fight_move() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 3, 2), ("b", 12, 2)]);
+        lurker(&mut g, 9, 2);  // 6 from a, just out of range; b is already fighting it
+        assert!(!g.in_fight("a") && g.in_fight("b"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"));
+        assert!(g.players_acted_this_turn.contains("a"), "the step counts as a's action this round");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (4, 2), "now a waits like everyone in the fight");
+        g.handle_command(&cmd("move_left"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn stepping_out_of_a_fight_frees_you_while_the_others_finish_the_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_left"), "a");  // 6 away now: out of the fight
+        assert!(!g.in_fight("a"));
+        assert_eq!(g.current_turn, turn, "b still has to act");
+        g.handle_command(&cmd("move_left"), "a");
+        assert_eq!(pos(&g, "a"), (3, 2), "a walks on without waiting");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+    }
+
     #[test]
     fn leaving_player_does_not_strand_the_others() {
         let mut g = game();
         g.add_player("a".into());
         g.add_player("b".into());
-        let (x, y) = park_below_wall(&mut g, "a");
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 2)]);
+        lurker(&mut g, 10, 2);
         let turn = g.current_turn;
         g.handle_command(&cmd("move_down"), "a");
-        assert_eq!((g.entities.iter().find(|e| e.id == "a").unwrap().y), y + 1, "a moved from ({x},{y})");
+        assert_eq!(pos(&g, "a"), (5, 3));
         assert_eq!(g.current_turn, turn, "still waiting on b");
         let b_name = g.entities.iter().find(|e| e.id == "b").unwrap().name.clone().unwrap();
         let (name, _) = g.remove_player("b").expect("b was in the game");
@@ -1119,7 +1298,8 @@ mod tests {
         let mut g = game();
         let JoinOutcome::New { player_id: a, .. } = g.join("aaaaaaaaaaaaaaaaaaaa").unwrap() else { panic!() };
         let JoinOutcome::New { player_id: b, epoch: eb } = g.join("bbbbbbbbbbbbbbbbbbbb").unwrap() else { panic!() };
-        park_below_wall(&mut g, &a);
+        hall(&mut g, &[(a.as_str(), 5, 2), (b.as_str(), 6, 2)]);
+        lurker(&mut g, 10, 2);
         let turn = g.current_turn;
         g.handle_command(&cmd("move_down"), &a);
         assert_eq!(g.current_turn, turn, "waiting on b");
