@@ -39,10 +39,10 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 The player dwarves are the game's own art, in `assets/dwarves.png`. Each player in a game gets a different one. The sheet is cut from the lineup in `art/dwarves-source.webp`:
 
 ```bash
-python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png
+python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png --grid 128x32 --colors 0
 ```
 
-The script also redraws all the dwarves with one shared 16-color palette, which gives them the flat bands of color of pixel art. Change the count with `--colors`, or pass `--colors 0` to keep every shade.
+The source is pixel art drawn on a 128×32 grid and scaled up, so `--grid` reads one color from each of those blocks and keeps the pixels exactly as drawn, with no shrinking. `--colors 0` keeps every color; the script otherwise redraws the dwarves with a shared 16-color palette (change the count with `--colors`), which suits painted sources that were shrunk down.
 
 Everything else still uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles, which the game's own art will replace over time. Its license does not allow redistribution, so those images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each missing object as a colored square.
 
