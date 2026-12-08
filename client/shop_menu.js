@@ -1,5 +1,6 @@
-// The vending machine's menu. Bumping into an unsold shop opens it above the machine; while it
-// is open it takes over the keys and the game waits for you:
+// The vending machine's menu: the items and their prices, nothing else. Bumping into an unsold
+// shop opens it above the machine; while it is open it takes over the keys and the game waits
+// for you:
 //   A / D (or Left / Right)   move the selector between the items
 //   W (or Up, Enter)          buy the selected item
 //   S (or Down, Escape)       leave
@@ -9,9 +10,7 @@
     const SLOT = 34;              // one item's box, in canvas pixels
     const GAP = 4;
     const PAD = 6;
-    const HEADER = 12;
     const PRICE_ROW = 13;
-    const HINT_ROW = 11;
     const ARROW = 5;              // the little pointer down to the machine
     const GOLD = '#ffd23f';
     const MUTED = '#6d6a75';
@@ -93,13 +92,17 @@
         const items = shop.items;
 
         const width = PAD * 2 + items.length * SLOT + (items.length - 1) * GAP;
-        const height = HEADER + SLOT + PRICE_ROW + HINT_ROW + PAD;
+        const height = PAD + SLOT + PRICE_ROW;
         const at = toScreen(shop.x, shop.y);
         const centre = at.x + tile / 2;
         let left = Math.round(centre - width / 2);
         left = Math.max(2, Math.min(ctx.canvas.width - width - 2, left));
-        // Above the machine if there's room, otherwise below it
-        const above = at.y - ARROW - height >= 2;
+        // Above the machine, unless you're standing above it (the menu would cover you) or
+        // there's no room; then below it
+        const me = state.entities && state.entities.find(e => e.id === myId);
+        const fitsAbove = at.y - ARROW - height >= 2;
+        const fitsBelow = at.y + tile + ARROW + height <= ctx.canvas.height - 2;
+        const above = fitsAbove && !(me && me.y < shop.y && fitsBelow);
         const top = above ? at.y - ARROW - height : at.y + tile + ARROW;
 
         ctx.save();
@@ -127,16 +130,10 @@
 
         ctx.font = '9px monospace';
         ctx.textBaseline = 'top';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#c9c4d1';
-        ctx.fillText('Pick one', left + PAD, top + 3);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = GOLD;
-        ctx.fillText(`${gold}g`, left + width - PAD, top + 3);
 
         items.forEach((item, i) => {
             const x = left + PAD + i * (SLOT + GAP);
-            const y = top + HEADER;
+            const y = top + PAD;
             const affordable = gold >= item.price;
             const chosen = i === selected;
 
@@ -159,9 +156,6 @@
             ctx.fillText(`${item.price}g`, x + SLOT / 2, y + SLOT + 2);
         });
 
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#8a8494';
-        ctx.fillText('A/D pick  W buy  S leave', left + width / 2, top + HEADER + SLOT + PRICE_ROW + 1);
         ctx.restore();
     }
 
