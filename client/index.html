@@ -273,6 +273,48 @@
             gap: 6px;
         }
         
+        /* Items you carry: sprite icons with a count, the frame coloured by rarity */
+        #itemBar {
+            display: grid;
+            grid-template-columns: repeat(4, 32px);
+            gap: 6px;
+            margin-top: 4px;
+        }
+        .item-slot {
+            width: 32px;
+            height: 32px;
+            position: relative;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            background-color: #151515;
+            outline: 1px solid #8a8478;
+            cursor: default;
+        }
+        .item-slot.uncommon { outline-color: #5fbf6a; }
+        .item-slot.rare { outline-color: #e0533d; }
+        .item-slot.spent { opacity: 0.35; }
+        .item-count {
+            position: absolute;
+            right: -3px;
+            bottom: -4px;
+            font: bold 10px monospace;
+            color: #fff;
+            text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+        }
+        .item-empty { grid-column: 1 / -1; }
+        .item-empty, #itemAbout {
+            font-size: 11px;
+            color: #8a8478;
+            line-height: 1.35;
+        }
+        #itemAbout {
+            margin-top: 8px;
+            min-height: 44px;
+        }
+        #itemAbout b.common { color: #ddd; }
+        #itemAbout b.uncommon { color: #7fdc8a; }
+        #itemAbout b.rare { color: #ff7a5c; }
+
         .coin {
             width: 10px;
             height: 10px;
@@ -768,6 +810,11 @@
             <div class="stat">
                 <div class="stat-label">Crit Damage</div>
                 <div class="stat-value" id="critDamageValue">-</div>
+            </div>
+            <div class="stat items">
+                <div class="stat-label">Items</div>
+                <div id="itemBar"></div>
+                <div id="itemAbout"></div>
             </div>
             <div class="stat" style="margin-top: 20px; border-top: 1px solid #444; padding-top: 15px;">
                 <div class="stat-label">Players</div>

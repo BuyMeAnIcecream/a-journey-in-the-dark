@@ -7,8 +7,9 @@ use crate::chest::Chest;
 use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
-use crate::combat::attack_entity;
+use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, MonsterStep};
+use crate::items::{self, Effect, FireTile};
 use crate::config::{LevelConfig, Progression};
 use crate::map_generator::BOSS_ID;
 
@@ -42,6 +43,12 @@ fn pick_variant(count: usize, taken: &[usize]) -> usize {
     let free: Vec<usize> = (0..count).filter(|v| !taken.contains(v)).collect();
     let pool: Vec<usize> = if free.is_empty() { (0..count).collect() } else { free };
     *pool.choose(&mut rand::thread_rng()).unwrap()
+}
+
+/// "a Match box", "an Ace of spades": the name with the article that goes in front of it
+fn with_article(name: &str) -> String {
+    let vowel = name.chars().next().map_or(false, |c| "AEIOUaeiou".contains(c));
+    format!("{} {}", if vowel { "an" } else { "a" }, name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,6 +94,8 @@ pub struct GameState {
     pub run: RunStats,
     /// How dwarves earn XP and level up, from the game config
     pub progression: Progression,
+    /// Tiles on fire (from the smoking sleepers)
+    pub fires: Vec<FireTile>,
 }
 
 /// What a run added up to, across its levels.
@@ -153,6 +162,7 @@ impl GameState {
             descended_by: None,
             run: RunStats::default(),
             progression: Progression::default(),
+            fires: Vec::new(),
         };
         game.maybe_place_shop();
         game
@@ -265,20 +275,17 @@ impl GameState {
                     let chest = &mut self.chests[chest_idx];
                     chest.is_open = true;
                     
-                    // Spawn a potion at the chest location
-                    let potion_templates: Vec<&crate::game_object::GameObject> = self.object_registry.get_all_objects()
-                        .into_iter()
-                        .filter(|obj| obj.object_type == "consumable")
-                        .collect();
-                    
-                    if !potion_templates.is_empty() {
-                        use rand::Rng;
-                        let mut rng = rand::thread_rng();
-                        let potion_template = potion_templates[rng.gen_range(0..potion_templates.len())];
-                        
-                        let consumable = Consumable::new(new_x, new_y, potion_template.id.clone());
-                        
-                        self.consumables.push(consumable);
+                    // An item drops onto the chest's square (a potion if the config has no items)
+                    let loot = items::random_item(&self.object_registry).or_else(|| {
+                        use rand::seq::SliceRandom;
+                        let potions: Vec<_> = self.object_registry.get_all_objects()
+                            .into_iter()
+                            .filter(|obj| obj.object_type == "consumable")
+                            .collect();
+                        potions.choose(&mut rand::thread_rng()).copied()
+                    });
+                    if let Some(loot) = loot {
+                        self.consumables.push(Consumable::new(new_x, new_y, loot.id.clone()));
                         messages.push(GameMessage::level_event("Chest opened!".to_string()));
                     }
                     acted = true;
@@ -292,21 +299,11 @@ impl GameState {
                     e.controller == EntityController::AI
                 }) {
                     // Attack instead of moving
-                    if let Some(msg) = attack_entity(&mut self.entities, idx, target_idx, &self.object_registry, &mut self.consumables) {
-                        messages.push(msg);
-                    }
-                    if !self.entities[target_idx].is_alive() {
-                        self.run.kills += 1;
-                        let xp = self.object_registry.get_object(&self.entities[target_idx].object_id)
-                            .and_then(|o| o.xp)
-                            .unwrap_or(0);
-                        messages.extend(self.award_xp(xp));
-                        if self.entities[target_idx].id == BOSS_ID {
-                            self.victory = true;
-                            let boss = self.entities[target_idx].display_name(&self.object_registry);
-                            messages.push(GameMessage::level_event(format!("The {} has fallen. You have beaten the dark!", boss)));
-                        }
-                    }
+                    let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+                    combat::melee(&mut fight, idx, target_idx);
+                    let (fight_messages, kills) = fight.finish();
+                    messages.extend(fight_messages);
+                    messages.extend(self.count_kills(kills));
                     acted = true;
                 } else {
                     // No enemy or closed chest, try to move
@@ -328,6 +325,9 @@ impl GameState {
                         let before = (self.entities[idx].x, self.entities[idx].y);
                         self.move_entity(idx, dx, dy);
                         acted = (self.entities[idx].x, self.entities[idx].y) != before;
+                        if acted {
+                            self.maybe_leave_fire(idx, before);
+                        }
                     }
                     
                     // Check if player stepped on a consumable
@@ -343,6 +343,25 @@ impl GameState {
                             pile.amount,
                             [new_x, new_y],
                         ));
+                    }
+                    // Items go into the pack, every one on the tile
+                    while let Some(item_idx) = self.consumables.iter().position(|c| {
+                        c.x == new_x && c.y == new_y
+                            && self.object_registry.get_object(&c.object_id).and_then(items::stats).is_some()
+                    }) {
+                        let item = self.consumables.remove(item_idx);
+                        items::give(&mut self.entities[idx], &item.object_id, 1);
+                        let player = &self.entities[idx];
+                        let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id.clone());
+                        let copies = player.items.get(&item.object_id).copied().unwrap_or(1);
+                        let name = player.display_name(&self.object_registry);
+                        let text = if copies > 1 {
+                            format!("{} picked up {} ({} now)", name, with_article(&item_name), copies)
+                        } else {
+                            format!("{} picked up {}", name, with_article(&item_name))
+                        };
+                        let float = if copies > 1 { format!("{} x{}", item_name, copies) } else { item_name.clone() };
+                        messages.push(GameMessage::effect("item", text, name, player.id.clone(), [new_x, new_y], None, Some(&float), false));
                     }
                     if let Some(consumable_idx) = self.consumables.iter().position(|c| c.x == new_x && c.y == new_y) {
                         // Player stepped on a consumable - consume it
@@ -406,9 +425,15 @@ impl GameState {
         if all_players_acted {
             self.turn_phase = TurnPhase::AIPhase;
             let standing = self.living_players();
-            let (ai_messages, steps) = process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables);
+            let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+            // Burns and bleeds tick before the monsters move, so one may die before it swings
+            combat::tick_statuses(&mut fight);
+            let steps = process_ai_turns(&mut fight);
+            combat::end_round(&mut fight);
+            let (fight_messages, kills) = fight.finish();
             self.run.falls += (standing - self.living_players()) as u32;
-            messages.extend(ai_messages);
+            messages.extend(fight_messages);
+            messages.extend(self.count_kills(kills));
             self.monster_steps.extend(steps);
             self.turn_phase = TurnPhase::PlayerPhase;
             self.players_acted_this_turn.clear();
@@ -416,6 +441,42 @@ impl GameState {
             self.run.turns += 1;
         }
         messages
+    }
+
+    /// Count the monsters a fight killed: the run's kill count, XP for the party, and the game
+    /// won if one was the boss. Returns the level-up and victory messages.
+    fn count_kills(&mut self, kills: Vec<Kill>) -> Vec<GameMessage> {
+        let mut messages = Vec::new();
+        for kill in kills {
+            self.run.kills += 1;
+            let xp = self.object_registry.get_object(&kill.object_id).and_then(|o| o.xp).unwrap_or(0);
+            messages.extend(self.award_xp(xp));
+            if kill.entity_id == BOSS_ID && !self.victory {
+                self.victory = true;
+                let boss = self.object_registry.get_object(&kill.object_id).map(|o| o.name.clone()).unwrap_or(kill.object_id);
+                messages.push(GameMessage::level_event(format!("The {} has fallen. You have beaten the dark!", boss)));
+            }
+        }
+        messages
+    }
+
+    /// The smoking sleepers: the tile a player just stepped off may catch fire
+    fn maybe_leave_fire(&mut self, idx: usize, (x, y): (usize, usize)) {
+        let player = &self.entities[idx];
+        let Some(h) = items::held(player, &self.object_registry, Effect::FireTrail) else { return };
+        if !items::roll(h.chance(), items::luck(player, &self.object_registry)) {
+            return;
+        }
+        let fire = FireTile {
+            x,
+            y,
+            rounds: h.rounds(),
+            damage: h.damage(),
+            burn_rounds: h.stats.burn_rounds.unwrap_or(3),
+            source: Some(player.id.clone()),
+        };
+        self.fires.retain(|f| (f.x, f.y) != (x, y));
+        self.fires.push(fire);
     }
 
     /// Give every living dwarf `xp` (the whole party shares a kill, so nobody steals one)
@@ -535,6 +596,7 @@ impl GameState {
         self.consumables = consumables;
         self.chests = chests;
         self.shops.clear();
+        self.fires.clear();
         self.stairs_position = stairs_pos;
         self.entities.clear();
 
@@ -549,6 +611,9 @@ impl GameState {
             player.y = y;
             player.facing_right = true;
             player.energy = crate::entity::starting_energy();
+            // Canaries are per depth, and nothing burns or bleeds down the stairs
+            player.canaries_used = 0;
+            player.statuses = Default::default();
             self.entities.push(player);
         }
 
@@ -646,14 +711,22 @@ impl GameState {
     /// Stand a shop on (x, y), stocked with SHOP_SLOTS random items from those that have a price.
     /// None if the config has no shop object or nothing to sell.
     pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
-        use rand::seq::SliceRandom;
-        let all = self.object_registry.get_all_objects();
+                let all = self.object_registry.get_all_objects();
         let machine = all.iter().find(|o| o.object_type == "shop")?;
-        let for_sale: Vec<ShopItem> = all.iter()
-            .filter_map(|o| o.price.map(|price| ShopItem { object_id: o.id.clone(), price }))
-            .collect();
-        let mut rng = rand::thread_rng();
-        let items: Vec<ShopItem> = (0..SHOP_SLOTS).filter_map(|_| for_sale.choose(&mut rng).cloned()).collect();
+        // Anything with a price, picked by rarity (a potion counts as common), all different
+        // while there are enough to choose from
+        let for_sale: Vec<&crate::game_object::GameObject> = all.iter().copied().filter(|o| o.price.is_some()).collect();
+        let rarity = |o: &crate::game_object::GameObject| items::stats(o).map_or(items::Rarity::Common, |s| s.rarity);
+        let mut pool = for_sale.clone();
+        let mut items: Vec<ShopItem> = Vec::new();
+        for _ in 0..SHOP_SLOTS {
+            if pool.is_empty() {
+                pool = for_sale.clone();
+            }
+            let Some(pick) = items::pick_by_rarity(&pool, rarity) else { break };
+            pool.retain(|o| o.id != pick.id);
+            items.push(ShopItem { object_id: pick.id.clone(), price: pick.price.unwrap_or(0) });
+        }
         if items.is_empty() {
             return None;
         }
@@ -688,9 +761,9 @@ impl GameState {
         self.consumables.push(Consumable::new(x, y, item.object_id.clone()));
         let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id);
         Some(GameMessage::level_event(format!(
-            "{} bought a {} for {} gold",
+            "{} bought {} for {} gold",
             self.entities[p].display_name(&self.object_registry),
-            item_name,
+            with_article(&item_name),
             item.price,
         )))
     }
@@ -1246,7 +1319,13 @@ mod tests {
         let (g, _) = at_a_shop(0);
         let items = &g.shops[0].items;
         assert_eq!(items.len(), crate::shop::SHOP_SLOTS);
-        assert!(items.iter().all(|i| i.object_id == "lesser_potion" && i.price == 5), "{:?}", items);
+        for item in items {
+            let object = g.object_registry.get_object(&item.object_id).unwrap();
+            assert_eq!(Some(item.price), object.price, "{:?}", item);
+        }
+        let mut ids: Vec<&str> = items.iter().map(|i| i.object_id.as_str()).collect();
+        ids.dedup();
+        assert_eq!(ids.len(), items.len(), "three different things: {:?}", items);
     }
 
     #[test]
@@ -1273,6 +1352,7 @@ mod tests {
     #[test]
     fn buying_pays_spends_the_shop_and_drops_the_item_on_it() {
         let (mut g, shop) = at_a_shop(7);
+        g.shops[0].items[1] = ShopItem { object_id: "lesser_potion".into(), price: 5 };
         let (messages, _) = g.handle_command(&buy(1), "a");
         assert_eq!(messages.len(), 1);
         assert!(messages[0].text.contains("bought a Lesser Potion for 5 gold"), "{}", messages[0].text);
@@ -1619,4 +1699,94 @@ mod tests {
         let a = player(&g, "a");
         assert_eq!((a.level, a.xp, a.max_health, a.attack), (1, 0, 100, 10));
     }
+
+    // Items (see docs/design/items.md)
+
+    #[test]
+    fn the_config_has_all_17_items_and_each_has_a_price_and_a_description() {
+        let g = game();
+        let items: Vec<_> = g.object_registry.get_all_objects().into_iter().filter(|o| items::stats(o).is_some()).collect();
+        assert_eq!(items.len(), 17);
+        for item in items {
+            assert!(item.price.is_some(), "{} has no price", item.id);
+            assert!(!items::stats(item).unwrap().description.is_empty(), "{} has no description", item.id);
+        }
+    }
+
+    #[test]
+    fn stepping_on_an_item_picks_it_up_and_copies_stack() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.consumables.push(Consumable::new(x, y + 1, "match_box".into()));
+        g.consumables.push(Consumable::new(x, y + 1, "match_box".into()));
+        let (messages, _) = g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(player(&g, "a").items.get("match_box"), Some(&2));
+        assert!(g.consumables.is_empty());
+        assert_eq!(messages.iter().filter(|m| m.effect.as_deref() == Some("item")).count(), 2);
+        assert!(messages.last().unwrap().text.contains("(2 now)"), "{}", messages.last().unwrap().text);
+    }
+
+    #[test]
+    fn a_chest_drops_an_item() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.chests.push(crate::chest::Chest { id: "c".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false });
+        g.handle_command(&cmd("move_down"), "a");
+        let loot = g.consumables.iter().find(|c| (c.x, c.y) == (x, y + 1)).expect("something dropped");
+        assert!(g.object_registry.get_object(&loot.object_id).and_then(items::stats).is_some(), "{}", loot.object_id);
+    }
+
+    #[test]
+    fn items_carry_down_the_stairs_and_canaries_come_back() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        let p = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+        items::give(p, "canary", 1);
+        p.canaries_used = 1;
+        stand_on_stairs(&mut g, "a");
+        g.handle_command(&confirm_stairs(), "a");
+        assert_eq!(g.level, 2);
+        assert_eq!(player(&g, "a").items.get("canary"), Some(&1));
+        assert_eq!(items::canaries_left(player(&g, "a"), &g.object_registry), 1);
+    }
+
+    #[test]
+    fn a_new_run_starts_with_no_items() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        items::give(g.entities.iter_mut().find(|e| e.id == "a").unwrap(), "loaded_die", 3);
+        g.new_run();
+        assert!(player(&g, "a").items.is_empty());
+    }
+
+    #[test]
+    fn smoking_sleepers_can_leave_the_tile_you_step_off_burning() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        // Ten pairs of sleepers: a 100% chance
+        items::give(g.entities.iter_mut().find(|e| e.id == "a").unwrap(), "smoking_sleepers", 10);
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(g.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>(), vec![(x, y)]);
+        // It burns down a round at a time: the end of this round took one
+        assert_eq!(g.fires[0].rounds, 3);
+    }
+
+    #[test]
+    fn a_monster_burning_to_death_gives_the_party_xp() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let mut m = Entity::new("m_1".into(), x + 3, y + 3, "orc".into(), 1, 0, 0, 0, 100, 2, EntityController::AI);
+        m.speed = 0;
+        m.statuses.burn = Some(items::Burn { damage: 5, rounds: 3, source: Some("a".into()) });
+        g.entities.push(m);
+        g.handle_command(&cmd("move_down"), "a");
+        assert!(!g.entities.iter().find(|e| e.id == "m_1").unwrap().is_alive());
+        assert_eq!(g.run.kills, 1);
+        assert_eq!(player(&g, "a").xp, 3, "an orc's xp");
+    }
+
 }

@@ -20,6 +20,7 @@ mod consumable;
 mod chest;
 mod shop;
 mod combat;
+mod items;
 mod ai;
 mod map_generator;
 mod game_state;

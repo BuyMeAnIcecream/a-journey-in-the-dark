@@ -21,7 +21,10 @@ function addMessage(message) {
     
     // Determine CSS class based on message type
     let className = '';
-    switch (message.message_type) {
+    switch (message.effect === 'heal' || message.effect === 'canary' ? 'Heal' : message.message_type) {
+        case 'Heal':
+            className = 'success';
+            break;
         case 'Combat':
             // Check if it's healing or damage
             if (message.damage > 0 && message.attacker && message.target && !message.target_died) {
