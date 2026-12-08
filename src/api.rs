@@ -112,6 +112,10 @@ pub struct GameUpdate {
     pub turn_phase: String,  // Current turn phase: "player" or "ai"
     pub current_turn: u32,  // Current turn number
     pub is_my_turn: bool,  // Whether it's the current player's turn (they haven't acted yet)
+    /// The monster actions behind this update, in the order they happened, for clients to
+    /// play one by one. Only in the broadcast that follows a monster phase.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub monster_steps: Vec<crate::ai::MonsterStep>,
 }
 
 /// Convert GameState to GameUpdate for a specific player
@@ -240,6 +244,7 @@ pub fn game_state_to_update(
         },
         current_turn: game.current_turn,
         is_my_turn,
+        monster_steps: Vec::new(),
     }
 }
 
@@ -343,6 +348,8 @@ fn broadcast_update(
     update.level_complete = level_complete;
     update.restart_confirmed = restart_confirmed;
     update.all_players_dead = game.are_all_players_dead();
+    // Each monster phase is played once, by the broadcast right after it
+    update.monster_steps = std::mem::take(&mut game.monster_steps);
     if let Ok(json) = serde_json::to_string(&update) {
         let _ = tx.send(json);
     }
@@ -808,3 +815,45 @@ pub fn create_default_config() -> crate::config::GameConfig {
     }
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game() -> GameState {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        GameState::new_with_registry(
+            crate::tile_registry::TileRegistry::load_from_config(&config),
+            crate::game_object::GameObjectRegistry::load_from_config(&config),
+        )
+    }
+
+    fn step(id: &str) -> crate::ai::MonsterStep {
+        crate::ai::MonsterStep {
+            entity_id: id.into(),
+            kind: crate::ai::StepKind::Move,
+            from: [1, 1],
+            to: [2, 1],
+            action_index: 0,
+            speed: 110,
+        }
+    }
+
+    #[test]
+    fn monster_steps_go_out_once_with_the_next_broadcast() {
+        let mut g = game();
+        let (tx, mut rx) = broadcast::channel(4);
+        g.monster_steps = vec![step("orc_1")];
+
+        broadcast_state(&mut g, &tx, None, Vec::new());
+        let first: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(first["monster_steps"][0]["entity_id"], "orc_1");
+        assert_eq!(first["monster_steps"][0]["kind"], "move");
+        assert!(g.monster_steps.is_empty());
+
+        broadcast_state(&mut g, &tx, None, Vec::new());
+        let second: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert!(second.get("monster_steps").is_none(), "nothing to replay: the field is left out");
+    }
+}
