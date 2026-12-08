@@ -123,6 +123,10 @@
         chest:   [1, .05, 90, .02, .12, .2, 2, 2, 1.5, 0, 500, .14, 0, .4, 0, .08],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
+        // Your dwarf's footsteps: a soft, low, muffled tap, far quieter than everything else.
+        // Two feet, a touch apart in pitch, and the randomness keeps a long walk from droning.
+        step:    [.12, .25, 70, 0, 0, .035, 4, 1, 0, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0, 0, 350],
+        step2:   [.1, .25, 60, 0, 0, .035, 4, 1, 0, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0, 0, 300],
         // Moving along the shop menu, and trying to buy what you can't afford
         blip:    [.4, 0, 900, 0, .01, .03, 1],
         deny:    [.5, 0, 110, 0, .06, .06, 5, 1, 0, 0, 0, 0, 0, 0, 0, .05],

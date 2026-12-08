@@ -954,12 +954,19 @@ function playStateSounds(prev, next) {
     if (next.victory && !prev.victory) window.Sound.play('victory', window.HitEffects.queueEnd());
     const wasOpen = new Set((prev.chests || []).filter(isOpenChest).map(c => c.id));
     if ((next.chests || []).some(c => isOpenChest(c) && !wasOpen.has(c.id))) window.Sound.play('chest');
+    const me = s => (s.entities || []).find(e => e.id === myPlayerId);
+    const was = me(prev);
+    const now = me(next);
+    if (!was || !now) return;
     // Gold only goes down by buying
-    const myGold = s => (s.entities || []).find(e => e.id === myPlayerId)?.gold;
-    const before = myGold(prev);
-    const after = myGold(next);
-    if (before != null && after != null && after < before) window.Sound.play('buy');
+    if (now.gold < was.gold) window.Sound.play('buy');
+    // One square further: a footstep, left foot then right
+    if (Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y)) === 1) {
+        leftFoot = !leftFoot;
+        window.Sound.play(leftFoot ? 'step' : 'step2');
+    }
 }
+let leftFoot = false;
 
 // The line under the game: which level, which turn, and whose move it is
 function updateStatus() {
