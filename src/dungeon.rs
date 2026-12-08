@@ -16,6 +16,8 @@ pub struct Dungeon {
     pub height: usize,
     pub tiles: Vec<Vec<Tile>>,
     pub rooms: Vec<Room>,
+    /// Floor squares something solid stands on (an unsold shop), which nobody can walk onto
+    pub blocked: std::collections::HashSet<(usize, usize)>,
 }
 
 impl Dungeon {
@@ -32,7 +34,7 @@ impl Dungeon {
         
         let mut tiles = vec![vec![default_wall; width]; height];
         let rooms = Self::generate_rooms(&mut tiles, width, height, registry, min_rooms, max_rooms);
-        Self { width, height, tiles, rooms }
+        Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new() }
     }
 
     fn generate_rooms(tiles: &mut Vec<Vec<Tile>>, width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Vec<Room> {
@@ -304,7 +306,7 @@ impl Dungeon {
         if y >= self.height || x >= self.width {
             return false;
         }
-        self.tiles[y][x].walkable
+        self.tiles[y][x].walkable && !self.blocked.contains(&(x, y))
     }
 }
 

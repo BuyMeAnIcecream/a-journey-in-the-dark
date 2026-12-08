@@ -127,6 +127,17 @@
             z-index: 10;
         }
         
+        /* The shop menu: above the lighting, under the death screen */
+        #uiOverlay {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 320px;
+            height: 320px;
+            pointer-events: none;
+            z-index: 11;
+        }
+        
         #status {
             margin-top: 20px;
             text-align: center;
@@ -140,6 +151,45 @@
             color: #666;
             font-size: 12px;
             flex-shrink: 0;
+            min-height: 20px;  /* the same height in both modes, so nothing below jumps */
+        }
+        
+        /* Keys drawn as keycaps, so the hint reads at a glance */
+        #controls kbd {
+            display: inline-block;
+            min-width: 14px;
+            padding: 1px 4px;
+            margin: 0 1px;
+            border: 1px solid #444;
+            border-bottom-width: 2px;
+            border-radius: 3px;
+            background: #1e1e1e;
+            color: #bbb;
+            font: 11px monospace;
+            text-align: center;
+        }
+        
+        #controls .group {
+            margin: 0 6px;
+            white-space: nowrap;
+        }
+        
+        /* While the shop menu is open the hint shows its keys, in the menu's gold */
+        #controls.shopping {
+            color: #c9a63a;
+        }
+        
+        #controls.shopping kbd {
+            border-color: #7a6320;
+            color: #ffd23f;
+        }
+        
+        #controls .unavailable {
+            opacity: 0.35;
+        }
+        
+        #controls .need {
+            color: #8a8494;
         }
         
         #console {
@@ -179,6 +229,26 @@
         #console .message.loot,
         .gold-value {
             color: #ffd23f;
+        }
+        
+        /* Your gold, right under your health: gold, bold and with a coin, so it stands out
+           from the other stats */
+        #healthBar .stat-value.gold-value {
+            color: #ffd23f;
+            font-size: 16px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .coin {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #fff3b0 0 20%, #ffd23f 21% 60%, #c08a16 61%);
+            box-shadow: 0 0 6px rgba(255, 210, 63, 0.6);
+            flex-shrink: 0;
         }
         /* Start screen: play solo, play with a friend, or join with a code */
         #lobby {
@@ -397,7 +467,7 @@
             </div>
             <div class="stat">
                 <div class="stat-label">Gold</div>
-                <div class="stat-value gold-value" id="goldValue">0</div>
+                <div class="stat-value gold-value"><span class="coin"></span><span id="goldValue">0</span></div>
             </div>
             <div class="stat">
                 <div class="stat-label">Attack</div>
@@ -427,6 +497,7 @@
         <div style="position: relative;">
             <canvas id="gameContainer"></canvas>
             <canvas id="lightingOverlay"></canvas>
+            <canvas id="uiOverlay"></canvas>
             <div id="deathScreen">
                 <div class="title">YOU DIED</div>
                 <div id="deathCause"></div>
@@ -436,7 +507,7 @@
         </div>
     </div>
     <div id="status">Connecting...</div>
-    <div id="controls">Use Arrow Keys or WASD to move</div>
+    <div id="controls"></div>
     <div id="console"></div>
     
     <script src="/client/gameconsole.js"></script>
@@ -445,6 +516,7 @@
     <script src="/client/hit_effects.js"></script>
     <script src="/client/monster_steps.js"></script>
     <script src="/client/death_screen.js"></script>
+    <script src="/client/shop_menu.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>

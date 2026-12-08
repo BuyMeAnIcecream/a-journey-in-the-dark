@@ -544,6 +544,27 @@ function render() {
         }
     }
     
+    // Vending machines, under the item a purchase drops onto them. A spent one is dimmed like
+    // an opened chest.
+    for (const shop of gameState.shops || []) {
+        if (shop.x < viewportMinX || shop.x > viewportMaxX || shop.y < viewportMinY || shop.y > viewportMaxY) continue;
+        const destX = (shop.x - viewportMinX) * TILE_SIZE + offsetX;
+        const destY = (shop.y - viewportMinY) * TILE_SIZE + offsetY;
+        const spriteInfo = getSpriteInfo(shop.object_id);
+        const sheet = getSpriteSheet(spriteInfo.sprite_sheet);
+        if (!sheet || !sheet.complete) continue;
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        if (shop.sold) ctx.filter = `brightness(${OPEN_CHEST_BRIGHTNESS})`;
+        ctx.drawImage(
+            sheet,
+            spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE, spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE,
+            SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+            destX, destY, TILE_SIZE, TILE_SIZE
+        );
+        ctx.restore();
+    }
+    
     // Draw consumables on top of chests (a chest's potion appears on the chest's own square),
     // but under characters
     if (gameState.consumables && Array.isArray(gameState.consumables)) {
@@ -687,6 +708,31 @@ function render() {
     // Apply WebGL lighting overlay (after all Canvas 2D rendering)
     if (webglLighting && playerFound) {
         webglLighting.render(playerX, playerY, viewportMinX, viewportMinY, offsetX, offsetY, TILE_SIZE);
+    }
+    
+    updateControlsHint();
+    
+    // The shop menu, above the lighting so the dark never hides it
+    const uiCanvas = document.getElementById('uiOverlay');
+    if (uiCanvas) {
+        // At the screen's own resolution (2x on Retina), so the menu's text is sharp, not a
+        // stretched 320px bitmap
+        const dpr = window.devicePixelRatio || 1;
+        uiCanvas.width = canvas.width * dpr;
+        uiCanvas.height = canvas.height * dpr;
+        const uiCtx = uiCanvas.getContext('2d');
+        uiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        window.ShopMenu.draw(uiCtx, gameState, myPlayerId, (x, y) => ({
+            x: (x - viewportMinX) * TILE_SIZE + offsetX,
+            y: (y - viewportMinY) * TILE_SIZE + offsetY,
+        }), TILE_SIZE, (objectId) => {
+            const info = getSpriteInfo(objectId);
+            return {
+                sheet: getSpriteSheet(info.sprite_sheet),
+                sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
+                sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
+            };
+        });
     }
 }
 
@@ -904,6 +950,8 @@ async function handleGameStateUpdate(newGameState) {
     
     // "You died" screen: shown while we're dead, gone when we're back
     window.DeathScreen.update(gameState, myPlayerId);
+    // The shop menu closes once its shop is spent or we've left it
+    window.ShopMenu.update(gameState, myPlayerId);
     
     // Check if level is complete (reload page)
     if (gameState.level_complete) {
@@ -970,6 +1018,10 @@ async function handleGameStateUpdate(newGameState) {
             const spriteInfo = getSpriteInfo(chest.object_id, chest.is_open);
             spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
         }
+    }
+    for (const shop of gameState.shops || []) {
+        spriteSheetsToLoad.add(getSpriteInfo(shop.object_id).sprite_sheet);
+        for (const item of shop.items) spriteSheetsToLoad.add(getSpriteInfo(item.object_id).sprite_sheet);
     }
     if (gameState.map) {
         for (const row of gameState.map) {
@@ -1153,6 +1205,37 @@ function isBlockedMove(action) {
     return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
 }
 
+// The key hint under the game: how to move, or, while the shop menu is open, how to choose,
+// buy and leave. Kept outside the game view so it never covers anything.
+function updateControlsHint() {
+    const el = document.getElementById('controls');
+    if (!el) return;
+    const key = k => `<kbd>${k}</kbd>`;
+    const shop = window.ShopMenu.hint(gameState, myPlayerId);
+    let html;
+    if (!shop) {
+        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span>`;
+    } else {
+        const buy = shop.canBuy
+            ? `<span class="group">${key('W')} Buy</span>`
+            : `<span class="group"><span class="unavailable">${key('W')} Buy</span> <span class="need">need ${shop.missing} more gold</span></span>`;
+        html = `<span class="group">${key('A')}${key('D')} Choose</span>${buy}<span class="group">${key('S')} Leave</span>`;
+    }
+    if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
+    el.dataset.html = html;
+    el.innerHTML = html;
+    el.classList.toggle('shopping', !!shop);
+}
+
+// The unsold shop the move would bump into, if any
+function shopInTheWay(action) {
+    if (!gameState || !myPlayerId) return null;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return null;
+    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    return (gameState.shops || []).find(s => !s.sold && s.x === me.x + dx && s.y === me.y + dy) || null;
+}
+
 function sendMovementCommand() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (keysPressed.size === 0) return;
@@ -1182,6 +1265,16 @@ function sendMovementCommand() {
                 break;
             }
         }
+    }
+    
+    // Bumping into a vending machine opens its menu instead of moving
+    const shop = action && shopInTheWay(action);
+    if (shop) {
+        window.ShopMenu.open(shop);
+        stopMovementInterval();
+        keysPressed.clear();
+        render();
+        return;
     }
     
     if (action && isBlockedMove(action)) {
@@ -1249,9 +1342,24 @@ function stopMovementInterval() {
 }
 
 function setupInputHandlers() {
+    const keysFromMenu = new Set();  // keys pressed while the shop menu was open, until let go
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        // A key pressed in the shop menu (S to leave, say) doesn't walk once the menu closes,
+        // even while it's still held
+        if (keysFromMenu.has(e.key) && !window.ShopMenu.isOpen()) return;
+        // While the shop menu is open, it has the controls and the game waits
+        if (window.ShopMenu.isOpen()) keysFromMenu.add(e.key);
+        if (window.ShopMenu.handleKey(e, gameState, myPlayerId, (slot) => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action: 'buy', slot, confirm_stairs: null, confirm_restart: null }));
+            }
+        })) {
+            e.preventDefault();
+            render();
+            return;
+        }
         // Ignore if key is already pressed
         if (keysPressed.has(e.key)) return;
         
@@ -1274,6 +1382,7 @@ function setupInputHandlers() {
     
     document.addEventListener('keyup', (e) => {
         keysPressed.delete(e.key);
+        keysFromMenu.delete(e.key);
         
         // Stop continuous movement if no keys are pressed
         if (keysPressed.size === 0) {
@@ -1293,6 +1402,7 @@ function init() {
     
     // Initial render to show placeholder
     render();
+    updateControlsHint();
     
     // Initialize WebGL lighting overlay (on separate canvas)
     const lightingCanvas = document.getElementById('lightingOverlay');

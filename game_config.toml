@@ -154,6 +154,7 @@ object_type = "consumable"
 walkable = false
 monster = false
 healing_power = 20
+price = 5
 sprite_sheet = "items.png"
 [[game_objects.sprites]]
 x = 2
@@ -178,6 +179,18 @@ y = 24
 [[game_objects.sprites]]
 x = 2
 y = 24
+
+
+[[game_objects]]
+id = "vending_machine"
+name = "Vending machine"
+object_type = "shop"
+walkable = false
+monster = false
+sprite_sheet = "shop.png"
+[[game_objects.sprites]]
+x = 0
+y = 0
 
 
 [[game_objects]]

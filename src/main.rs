@@ -18,6 +18,7 @@ mod message;
 mod entity;
 mod consumable;
 mod chest;
+mod shop;
 mod combat;
 mod ai;
 mod map_generator;
