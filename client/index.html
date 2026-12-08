@@ -127,6 +127,17 @@
             z-index: 10;
         }
         
+        /* The shop menu: above the lighting, under the death screen */
+        #uiOverlay {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 320px;
+            height: 320px;
+            pointer-events: none;
+            z-index: 11;
+        }
+        
         #status {
             margin-top: 20px;
             text-align: center;
@@ -427,6 +438,7 @@
         <div style="position: relative;">
             <canvas id="gameContainer"></canvas>
             <canvas id="lightingOverlay"></canvas>
+            <canvas id="uiOverlay"></canvas>
             <div id="deathScreen">
                 <div class="title">YOU DIED</div>
                 <div id="deathCause"></div>
@@ -445,6 +457,7 @@
     <script src="/client/hit_effects.js"></script>
     <script src="/client/monster_steps.js"></script>
     <script src="/client/death_screen.js"></script>
+    <script src="/client/shop_menu.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>

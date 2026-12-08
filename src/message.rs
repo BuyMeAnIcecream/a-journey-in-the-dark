@@ -143,5 +143,7 @@ pub struct PlayerCommand {
     pub confirm_stairs: Option<bool>,  // Optional confirmation for stairs
     #[serde(default)]
     pub confirm_restart: Option<bool>,  // Optional confirmation for restart after death
+    #[serde(default)]
+    pub slot: Option<usize>,  // For "buy": which of the shop's items
 }
 
