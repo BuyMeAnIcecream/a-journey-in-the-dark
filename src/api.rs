@@ -439,7 +439,7 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
         let mut game = state.lock().unwrap();
         if game.restart_pending {
             game.new_run();
-            let msg = GameMessage::level_event("Everyone fell. The journey starts over from level 1.".to_string());
+            let msg = GameMessage::level_event("Everyone fell. The journey starts over from depth 1.".to_string());
             broadcast_state(&mut game, &tx, None, vec![msg]);
         }
     });

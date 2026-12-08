@@ -6,7 +6,7 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 
 ## Features
 
-- **Three levels and a boss.** Rooms and corridors are generated fresh for each level. Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last level's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from level 1.
+- **Three depths and a boss.** Rooms and corridors are generated fresh for each depth (the code and `game_config.toml` call them levels). Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last depth's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from depth 1.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
 - **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.

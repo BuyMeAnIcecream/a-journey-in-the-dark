@@ -41,7 +41,7 @@
     function setCountdown() {
         const left = Math.ceil((RESTART_DELAY_MS - (Date.now() - wipedAt)) / 1000);
         el('deathNext').textContent = left > 0
-            ? `Back to level 1 in ${left}…`
+            ? `Back to depth 1 in ${left}…`
             : 'Starting over…';
     }
 
@@ -78,7 +78,7 @@
             countdown = null;
             const alive = (state.players || []).filter(p => p.is_alive).length;
             el('deathNext').textContent =
-                `${alive} ${alive === 1 ? 'dwarf still fights' : 'dwarves still fight'} on. You return on the next level.`;
+                `${alive} ${alive === 1 ? 'dwarf still fights' : 'dwarves still fight'} on. You return when the party goes deeper.`;
         }
         screen.classList.add('shown');
     }
