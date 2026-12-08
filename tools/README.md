@@ -43,7 +43,7 @@ It picks a Python 3 with a working Tk, makes a virtual environment in `tools/ven
 
 ## Sprite Sheet
 
-- The tool loads `assets/tiles.png` as the sprite sheet
+- The tool loads `assets/dungeon.png` as the sprite sheet
 - Click on the sprite sheet to set sprite coordinates for the selected object
 - The current sprite is highlighted with a red rectangle
 - Assumes 16x16 pixel tiles

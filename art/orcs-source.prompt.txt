@@ -1,0 +1,10 @@
+Gemini app, chat "Roguelike Pixel Art", with art/style-reference.png (the player dwarves and the palette) attached.
+Downloaded at full size (JPEG, 4992x832): 17.33-pixel blocks, so 288x48 art pixels, 48 per cell, not the 32 asked for.
+
+Now the orcs the dwarves fight, in exactly the style of the attached dwarves: few big flat pixels, light bodies against the dark, small stern faces, no outline, the palette's colors. Orcs have light olive skin (#889A52, shade #5E7038), small tusks and pointed ears; they are taller than the dwarves, hunched, with long arms. One row of 6 cells, each exactly 32 by 32 art pixels, so the whole picture is 192 by 32 big pixels on flat magenta (#FF00FF). Each orc, weapon included, fits inside its own cell and stands on its bottom; weapons held close or raised. Armor and leather as one flat color with one solid shade, never a checker pattern. No text, no shadows. In order:
+1. an orc warrior, about 30 pixels tall, a notched sword, a rust leather harness.
+2. an orc warrior, about 30 pixels tall, a spiked wooden club, a different face from the first.
+3. an orc squire, small and hunched (about 20 pixels tall), a short knife.
+4. an orc squire, the same small size, a small round wooden shield and a short spear.
+5. an orc squire, the same small size, a sling and a red headband.
+6. an orc warchief, broad and filling the cell, a horned iron helmet, a burgundy cape and a big axe.

@@ -1,0 +1,10 @@
+Gemini app, chat "Roguelike Pixel Art", with art/style-reference.png attached.
+Downloaded at full size (JPEG, 4992x832): 17.33-pixel blocks, so 288x48 art pixels. The potion came out as tall as a dwarf, so it is cut smaller with --fit 0:13x20.
+
+Now some small objects, in the same style and palette as the attached sprites: few big flat pixels, light against the dark, no outline. One row of 6 cells, each exactly 32 by 32 art pixels, so the whole picture is 192 by 32 big pixels on flat magenta (#FF00FF). Each object centered in its cell. No text, no shadows. In order:
+1. a small round glass potion bottle with a cork, red healing potion inside, about 14 pixels tall.
+2. a single gold coin, small.
+3. a small stack of three gold coins.
+4. a heap of gold coins.
+5. a closed wooden chest with iron bands, about 24 pixels wide.
+6. the same chest open, lid up, empty and dark inside.

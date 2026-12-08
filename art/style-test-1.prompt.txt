@@ -1,0 +1,5 @@
+Gemini app (Pro plan), a new chat "Journey in the Dark sprites", with a picture of the palette (art/palette.txt as swatches on magenta) attached and the style block from docs/art/style-guide.md in front.
+
+This is a style test for the game. Draw the same three things in three different takes on the style above, so I can pick one. The attached picture is the palette: use only its colors. A grid of 3 columns and 3 rows, every cell the same size, wide even gaps of flat magenta (#FF00FF) between cells, no text or labels.
+Columns, left to right: 1. a dwarf warrior with a steel helmet, a long rust-red beard and a long-handled axe. 2. an orc warrior with olive skin, a crude leather harness and a notched sword. 3. one floor tile of the dungeon (16x16, edge to edge).
+Rows, top to bottom: A. the style exactly as written. B. grimmer: more of each figure in plum shadow, as if lit by one torch from the top left. C. a little more detail: each material gets a third, lighter tone on its top-left edges.

@@ -39,12 +39,14 @@ We use the Gemini app in the browser. It comes with the work account's Google Wo
 plan: no charge per image, only daily limits. Claude can do all of this in Chrome through
 the Claude in Chrome extension; just ask for the art.
 
-1. Open the "Dwarf Sprite Sheet" chat at gemini.google.com in Chrome (signed in on the
-   work account, Pro plan). Staying in that chat helps: it has seen the dwarves and the
-   item icons, so "in the same style" means something to it.
-2. Paste the style block from the style guide, then your prompt, as one message. To attach
-   a reference, use the **+** button, and only ever attach our own art (see Rules).
-3. Wait: the 17-icon sheet took about two and a half minutes.
+1. Open the "Roguelike Pixel Art" chat at gemini.google.com in Chrome (signed in on the
+   work account, Pro plan). Staying in that chat helps: it has drawn every sheet in the
+   current style, so "in the same style" means something to it.
+2. Attach `art/style-reference.png` with the **+** button (rebuild it first with
+   `python3 tools/style_reference.py` if a sheet changed), then paste your prompt. The
+   chat already has the style block; in a new chat, paste it in front. Only ever attach
+   our own art (see Rules).
+3. Wait: a sheet takes two to five minutes.
 4. Use the download button on the image ("Download full size"). It lands in `~/Downloads`
    as `Gemini_Generated_Image_….jpeg`. Move it to `art/<name>-source.jpeg`, and save your
    prompt next to it as `art/<name>-source.prompt.txt`.
@@ -90,22 +92,37 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 
 | Kind | Tool | Output |
 |---|---|---|
-| Characters in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
-| Icons in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon doubled and centered |
+| Characters or objects in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
+| Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
+| Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
 
-Both read the art pixels back off the grid instead of shrinking the image, so the pixels
-stay exactly as drawn and JPEG noise washes out. `cut_items.py` reads one game pixel at a time (half
-an art pixel), so detail Gemini draws at half the pixel size, like the spade on the ace,
-stays crisp instead of turning into a grey smudge. `cut_items.py` finds the block size by
-itself and prints it: if it says something odd, pass `--block`.
+The exact command for every sheet we have is in the README's Sprites table.
 
-Then look at the result at 4× next to the existing sheets, on the dungeon floor's color.
+All three snap every pixel to `art/palette.txt`, and the first two read the art pixels back
+off the grid instead of shrinking the image, so the pixels stay exactly as drawn and JPEG
+noise washes out. Gemini draws its own pixel size, whatever the prompt says (48 art pixels
+a cell is common), so measure it: `--grid` is the whole picture in art pixels (a
+4992×832 image of 17.33-pixel blocks is `288x48`). A figure too big for 32 pixels loses the
+rows and columns most like their neighbours, never blended. `--same-scale` shrinks every
+figure by the same share, so sizes stay relative (a squire next to a warrior); `--fit
+INDEX:WxH` sizes one figure by hand (the potion). `cut_items.py` keeps one game pixel per
+art pixel; for art drawn at half the game's size, `--scale 2` doubles it, reading each
+quarter on its own so half-size detail stays crisp. `cut_items.py` finds the block size by
+itself and prints it: if it says something odd (it said 12.61 for the flames' 12), pass
+`--block`.
+
+Then look at the result at 4× next to the existing sheets, on the dungeon floor (a quick
+mock room of `dungeon.png` tiles shows sizes and contrast best). Never put 32rogues art in
+these previews.
 
 ## 5. Wire it in
 
 - Sheets go in `assets/`. Add each new sheet of our own to `.gitignore`'s allow-list
-  (`!/assets/<name>.png`): everything else in `assets/` is the 32rogues pack, which can't
-  be committed.
+  (`!/assets/<name>.png`): other images in `assets/` are left over from the 32rogues pack,
+  which can't be committed. Don't reuse its file names (`tiles.png`, `monsters.png`,
+  `items.png`, `animated-tiles.png`).
+- Add the sheet to `SHEETS` in `tools/style_reference.py` and rebuild the reference, so
+  the next request sees it.
 - Point the objects in `game_config.toml` at it: `sprite_sheet = "<name>.png"`, with `x`
   the cell number and `y = 0`.
 - The client loads any sheet the config names. Check it in the game (`cargo run`, then

@@ -1,0 +1,7 @@
+Gemini app, chat "Roguelike Pixel Art", right after the anchor sheet (art/dwarves-anchor-source.webp), which is attached. The user picked dwarves 1, 3, 6 and 7 of the anchor as the players.
+
+Redraw four of the dwarves from the attached sheet, exactly in their style, colors and faces: the plate-armor dwarf (top row, first), the bare-armed barbarian with the double axe (top row, third), the miner with the headlamp and pick (bottom row, second) and the berserker with two axes (bottom row, third). One row of 4 cells in that order, each cell exactly 32 by 32 art pixels, so the whole picture is 128 by 32 big pixels on flat magenta (#FF00FF). Each dwarf, weapons included, fits inside its own cell: about 26 pixels tall, weapons held close to the body or raised. Big flat areas of color, armor as one flat light color with one solid shade, never a checker pattern. Every dwarf stands on the bottom of its cell. No text, no outline, no shadows.
+
+The first answer drew 40-pixel cells with weapons sticking out (33 to 39 pixels wide), which blurs when shrunk to 32. Follow-up in the same chat:
+
+Perfect look. Redraw these same four exactly as they are, but smaller so each fits a 32 by 32 cell: the whole picture must be exactly 128 by 32 big pixels. Hold the weapons upright or close to the body so nothing is wider than 30 pixels. Keep the same pixel size, colors and faces.
