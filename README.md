@@ -39,6 +39,8 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 
 ### Sprites
 
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
+
 The player dwarves are the game's own art, in `assets/dwarves.png`. Each player in a game gets a different one. The sheet is cut from the lineup in `art/dwarves-source.webp`:
 
 ```bash
@@ -97,6 +99,7 @@ tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
+├── gen_art.py         asks Gemini's image model for art, with the style guide in front
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites
 ```

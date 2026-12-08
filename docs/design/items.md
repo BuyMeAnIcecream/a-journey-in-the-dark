@@ -100,7 +100,7 @@ The icons were drawn with Gemini (nano banana) as one sheet, `art/items-source.j
 the same flat, no-outline pixel style as the vending machine. `tools/cut_items.py` turns it
 into the game's sheet: it reads each art pixel back off its 24-pixel grid, drops the magenta
 background and doubles each icon into its cell. To redo an icon, regenerate the source sheet
-in the same layout (6 columns, magenta background) and run the tool again.
+in the same layout (6 columns, magenta background) and run the tool again. The whole process is in [docs/art/README.md](../art/README.md).
 
 Burning tiles use the "fire" frames of `animated-tiles.png`.
 
