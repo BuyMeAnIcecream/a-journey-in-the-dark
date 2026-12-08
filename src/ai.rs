@@ -1,9 +1,6 @@
 use crate::entity::{Entity, EntityController};
 use crate::dungeon::Dungeon;
-use crate::message::GameMessage;
-use crate::combat::attack_entity;
-use crate::consumable::Consumable;
-use crate::game_object::GameObjectRegistry;
+use crate::combat::{self, Fight};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,122 +30,103 @@ pub struct MonsterStep {
 /// chasing them. A dwarf with a monster this close is in a fight (see `GameState::in_fight`).
 pub const AGGRO_RANGE: usize = 5;
 
-/// Run the monster phase. Returns the combat messages and every monster action in the
-/// order it happened.
-pub fn process_ai_turns(
-    entities: &mut [Entity],
-    dungeon: &Dungeon,
-    object_registry: &GameObjectRegistry,
-    consumables: &mut Vec<Consumable>,
-) -> (Vec<GameMessage>, Vec<MonsterStep>) {
-    let mut messages = Vec::new();
+/// Run the monster phase. The fight collects the messages and kills; this returns every
+/// monster action in the order it happened.
+pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
     let mut steps = Vec::new();
-    
-    // Process each AI entity
-    let ai_indices: Vec<usize> = entities
+
+    let ai_indices: Vec<usize> = f.entities
         .iter()
         .enumerate()
         .filter(|(_, e)| e.controller == EntityController::AI && e.is_alive())
         .map(|(idx, _)| idx)
         .collect();
-    
+
     for ai_idx in ai_indices {
-        // Speed decides how many actions this monster gets this round: 0, 1 or 2
-        let actions = entities[ai_idx].start_round();
+        // Quills, a blast or a zap may have killed it since the phase began
+        if !f.entities[ai_idx].is_alive() {
+            continue;
+        }
+        // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
+        let actions = f.entities[ai_idx].start_round();
         for action_index in 0..actions {
-            let from = [entities[ai_idx].x, entities[ai_idx].y];
-            if let Some((kind, to)) = take_ai_action(entities, dungeon, object_registry, consumables, ai_idx, &mut messages) {
+            if !f.entities[ai_idx].is_alive() {
+                break;
+            }
+            let from = [f.entities[ai_idx].x, f.entities[ai_idx].y];
+            if let Some((kind, to)) = take_ai_action(f, ai_idx) {
                 steps.push(MonsterStep {
-                    entity_id: entities[ai_idx].id.clone(),
+                    entity_id: f.entities[ai_idx].id.clone(),
                     kind,
                     from,
                     to,
                     action_index,
-                    speed: entities[ai_idx].speed,
+                    speed: f.entities[ai_idx].effective_speed(),
                 });
             }
         }
     }
-    
-    (messages, steps)
+
+    steps
 }
 
 /// One action for the AI entity at `ai_idx`: attack an adjacent player, step toward a player
 /// in range, or wander. Returns what it did and the tile it moved to or hit, or None if it
 /// ended up doing nothing (blocked).
-fn take_ai_action(
-    entities: &mut [Entity],
-    dungeon: &Dungeon,
-    object_registry: &GameObjectRegistry,
-    consumables: &mut Vec<Consumable>,
-    ai_idx: usize,
-    messages: &mut Vec<GameMessage>,
-) -> Option<(StepKind, [usize; 2])> {
+fn take_ai_action(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])> {
     // Player positions for the AI to chase. Taken per action, since a player may have
     // died to this monster's previous action.
-    let player_positions: Vec<(usize, usize)> = entities
+    let player_positions: Vec<(usize, usize)> = f.entities
         .iter()
         .filter(|e| e.controller == EntityController::Player && e.is_alive())
         .map(|e| (e.x, e.y))
         .collect();
-    
-    let ai_entity = &entities[ai_idx];
-    let ai_x = ai_entity.x;
-    let ai_y = ai_entity.y;
-    
+
+    let ai_x = f.entities[ai_idx].x;
+    let ai_y = f.entities[ai_idx].y;
+
     // Find the nearest player within AGGRO_RANGE
     let mut nearest_player: Option<(usize, usize)> = None;
     let mut min_distance = AGGRO_RANGE + 1;
-    
+
     for (px, py) in &player_positions {
-        let dx = if ai_x > *px { ai_x - *px } else { *px - ai_x };
-        let dy = if ai_y > *py { ai_y - *py } else { *py - ai_y };
-        let distance = dx.max(dy); // Chebyshev distance (max of dx, dy)
-        
+        let distance = ai_x.abs_diff(*px).max(ai_y.abs_diff(*py)); // Chebyshev distance
         if distance <= AGGRO_RANGE && distance < min_distance {
             min_distance = distance;
             nearest_player = Some((*px, *py));
         }
     }
-    
-    if let Some((target_x, target_y)) = nearest_player {
+
+    let (dx, dy) = if let Some((target_x, target_y)) = nearest_player {
         // Check if player is adjacent (orthogonal only, no diagonal attacks)
         let dx = target_x as i32 - ai_x as i32;
         let dy = target_y as i32 - ai_y as i32;
         let is_adjacent_orthogonal = (dx.abs() == 1 && dy == 0) || (dx == 0 && dy.abs() == 1);
-        
+
         // If player is orthogonally adjacent, attack directly
         if is_adjacent_orthogonal {
-            if let Some(target_idx) = entities.iter().position(|e| {
-                e.x == target_x && 
-                e.y == target_y && 
-                e.is_alive() &&
-                e.controller == EntityController::Player
-            }) {
-                // Attack player
-                if let Some(msg) = attack_entity(entities, ai_idx, target_idx, object_registry, consumables) {
-                    messages.push(msg);
-                    return Some((StepKind::Attack, [target_x, target_y]));
-                }
-            }
-            None
-        } else {
-            // Use pathfinding to find the best move towards player.
-            // If pathfinding fails, monster stays in place (blocked).
-            let (dx, dy) = find_path_step(entities, dungeon, ai_x, ai_y, target_x, target_y, ai_idx)?;
-            move_entity(entities, dungeon, ai_idx, dx, dy)
-                .then(|| (StepKind::Move, [entities[ai_idx].x, entities[ai_idx].y]))
+            let target_idx = f.entities.iter().position(|e| {
+                e.x == target_x && e.y == target_y && e.is_alive() && e.controller == EntityController::Player
+            })?;
+            combat::melee(f, ai_idx, target_idx);
+            return Some((StepKind::Attack, [target_x, target_y]));
         }
+        // Use pathfinding to find the best move towards player.
+        // If pathfinding fails, monster stays in place (blocked).
+        find_path_step(f.entities, f.dungeon, ai_x, ai_y, target_x, target_y, ai_idx)?
     } else {
         // No player nearby, wander randomly
         let directions = [(0, -1), (0, 1), (-1, 0), (1, 0)];
         use rand::Rng;
-        let mut rng = rand::thread_rng();
-        let (dx, dy) = directions[rng.gen_range(0..directions.len())];
-        
-        move_entity(entities, dungeon, ai_idx, dx, dy)
-            .then(|| (StepKind::Move, [entities[ai_idx].x, entities[ai_idx].y]))
+        directions[rand::thread_rng().gen_range(0..directions.len())]
+    };
+
+    if !move_entity(f.entities, f.dungeon, ai_idx, dx, dy) {
+        return None;
     }
+    // Walking into fire sets it alight
+    combat::stepped_onto(f, ai_idx);
+    Some((StepKind::Move, [f.entities[ai_idx].x, f.entities[ai_idx].y]))
 }
 
 // BFS pathfinding to find the next step towards target
@@ -329,6 +307,7 @@ fn move_entity(
 mod tests {
     use super::*;
     use crate::tile::Tile;
+    use crate::game_object::GameObjectRegistry;
 
     /// A map from ASCII rows: '#' is wall, anything else is floor.
     fn dungeon(rows: &[&str]) -> Dungeon {
@@ -347,6 +326,14 @@ mod tests {
         GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default() })
     }
 
+    /// One monster phase on `d`
+    fn phase(entities: &mut [Entity], d: &Dungeon) -> Vec<MonsterStep> {
+        let reg = registry();
+        let (mut consumables, mut fires) = (Vec::new(), Vec::new());
+        let mut f = Fight::new(entities, d, &reg, &mut consumables, &mut fires);
+        process_ai_turns(&mut f)
+    }
+
     #[test]
     fn diagonal_target_gets_an_orthogonal_step() {
         let d = dungeon(&["#####", "#...#", "#...#", "#...#", "#####"]);
@@ -359,14 +346,12 @@ mod tests {
     fn monster_diagonal_to_player_closes_in_and_attacks() {
         let d = dungeon(&["#####", "#...#", "#...#", "#...#", "#####"]);
         let mut entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
-        let mut consumables = Vec::new();
-        let reg = registry();
 
-        process_ai_turns(&mut entities, &d, &reg, &mut consumables);
+        phase(&mut entities, &d);
         let (ox, oy) = (entities[0].x, entities[0].y);
         assert_eq!(ox.abs_diff(2) + oy.abs_diff(2), 1, "orc at ({ox},{oy}) should now be orthogonally adjacent");
 
-        process_ai_turns(&mut entities, &d, &reg, &mut consumables);
+        phase(&mut entities, &d);
         assert!(entities[1].current_health < 100, "orc should have attacked on its second turn");
     }
 
@@ -376,8 +361,7 @@ mod tests {
         let mut orc = entity("orc", 1, 1, EntityController::AI);
         orc.speed = 200;
         let mut entities = vec![orc, entity("p", 2, 2, EntityController::Player)];
-        let mut consumables = Vec::new();
-        process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+        phase(&mut entities, &d);
         assert!(entities[1].current_health < 100, "step in, then hit, in the same round");
     }
 
@@ -387,8 +371,7 @@ mod tests {
         let mut orc = entity("orc", 1, 1, EntityController::AI);
         orc.speed = 200;
         let mut entities = vec![orc, entity("p", 2, 2, EntityController::Player)];
-        let mut consumables = Vec::new();
-        let (_, steps) = process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+        let steps = phase(&mut entities, &d);
 
         assert_eq!(steps.len(), 2, "{steps:?}");
         let (step, hit) = (&steps[0], &steps[1]);
@@ -403,9 +386,8 @@ mod tests {
         // Boxed in by walls: every wander fails
         let d = dungeon(&["###", "#.#", "###"]);
         let mut entities = vec![entity("orc", 1, 1, EntityController::AI)];
-        let mut consumables = Vec::new();
         for _ in 0..10 {
-            let (_, steps) = process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+            let steps = phase(&mut entities, &d);
             assert!(steps.is_empty(), "{steps:?}");
         }
     }
@@ -416,9 +398,8 @@ mod tests {
         let mut totem = entity("totem", 1, 1, EntityController::AI);
         totem.speed = 0;
         let mut entities = vec![totem, entity("p", 2, 1, EntityController::Player)];
-        let mut consumables = Vec::new();
         for _ in 0..10 {
-            let (_, steps) = process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+            let steps = phase(&mut entities, &d);
             assert!(steps.is_empty());
         }
         assert_eq!(entities[1].current_health, 100);
@@ -430,9 +411,8 @@ mod tests {
         // The orc's only way toward the player is diagonal between two walls
         let d = dungeon(&["#####", "#.###", "##.##", "#####"]);
         let mut entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
-        let mut consumables = Vec::new();
         assert_eq!(find_path_step(&entities, &d, 1, 1, 2, 2, 0), None);
-        process_ai_turns(&mut entities, &d, &registry(), &mut consumables);
+        phase(&mut entities, &d);
         assert_eq!((entities[0].x, entities[0].y), (1, 1));
         assert_eq!(entities[1].current_health, 100);
     }

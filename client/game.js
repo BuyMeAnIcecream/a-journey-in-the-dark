@@ -84,9 +84,24 @@ function startAnimationLoop() {
     requestAnimationFrame(step);
 }
 
+// A burning monster glows like its flames, a chilled one like ice (docs/design/items.md)
+const BURNING_GLOW = 'rgba(255, 140, 40, 0.95)';
+const CHILLED_GLOW = 'rgba(140, 210, 255, 0.95)';
+const BLEED_COLOR = '#c8102e';
+
 function glowFor(entity) {
+    if (entity.burning) return { color: BURNING_GLOW, passes: 2 };
+    if (entity.chilled) return { color: CHILLED_GLOW, passes: 2 };
     if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
     return { color: MONSTER_GLOW, passes: 1 };
+}
+
+// Which frame of an animated object (a burning tile, flames) to show now. `seed` staggers
+// neighbours so a row of fire doesn't flicker in step.
+const FLAME_FRAME_MS = 110;
+function flameFrame(objectId, seed = 0) {
+    const frames = spriteFrames.get(objectId) || 1;
+    return (Math.floor(performance.now() / FLAME_FRAME_MS) + seed) % frames;
 }
 
 function playerColor(entityId) {
@@ -94,6 +109,8 @@ function playerColor(entityId) {
 }
 let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
+let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
+let itemInfo = new Map();  // item object_id -> { name, description, rarity, effect }
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -136,6 +153,15 @@ async function loadGameConfig() {
         if (gameConfig.game_objects) {
             for (const obj of gameConfig.game_objects) {
                 const sprites = obj.sprites || [];
+                spriteFrames.set(obj.id, sprites.length);
+                if (obj.object_type === 'item' && obj.item) {
+                    itemInfo.set(obj.id, {
+                        name: obj.name,
+                        description: obj.item.description || '',
+                        rarity: obj.item.rarity || 'common',
+                        effect: obj.item.effect,
+                    });
+                }
                 if (sprites.length > 0) {
                     // For interactable objects (chests included), store both states:
                     // sprites[0] is closed/before, sprites[1] is open/after
@@ -558,6 +584,27 @@ function render() {
         }
     }
     
+    // Burning tiles (smoking sleepers): animated flames on the floor, fainter on their last round
+    for (const fire of gameState.fires || []) {
+        if (fire.x < viewportMinX || fire.x > viewportMaxX || fire.y < viewportMinY || fire.y > viewportMaxY) continue;
+        const info = getVariantSpriteInfo('fire_tile', flameFrame('fire_tile', fire.x * 3 + fire.y * 5));
+        const sheet = getSpriteSheet(info.sprite_sheet);
+        if (!sheet || !sheet.complete) continue;
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = fire.rounds <= 1 ? 0.55 : 0.95;
+        ctx.shadowColor = BURNING_GLOW;
+        ctx.shadowBlur = GLOW_BLUR * scale;
+        ctx.drawImage(
+            sheet,
+            info.sprite_x * SPRITE_SHEET_TILE_SIZE, info.sprite_y * SPRITE_SHEET_TILE_SIZE,
+            SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+            (fire.x - viewportMinX) * TILE_SIZE + offsetX, (fire.y - viewportMinY) * TILE_SIZE + offsetY,
+            TILE_SIZE, TILE_SIZE
+        );
+        ctx.restore();
+    }
+
     // Vending machines, under the item a purchase drops onto them. A spent one is dimmed like
     // an opened chest.
     for (const shop of gameState.shops || []) {
@@ -689,6 +736,34 @@ function render() {
                         srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
                         x, y, TILE_SIZE, TILE_SIZE
                     );
+                }
+
+                // Statuses: flames licking up a burning monster, drops falling from a bleeding one
+                ctx.shadowBlur = 0;
+                ctx.shadowColor = 'transparent';
+                if (entity.burning) {
+                    const info = getVariantSpriteInfo('burning', flameFrame('burning', entity.id.length));
+                    const sheet = getSpriteSheet(info.sprite_sheet);
+                    if (sheet && sheet.complete) {
+                        ctx.globalAlpha = 0.9;
+                        ctx.drawImage(
+                            sheet,
+                            info.sprite_x * SPRITE_SHEET_TILE_SIZE, info.sprite_y * SPRITE_SHEET_TILE_SIZE,
+                            SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                            x + 4, y + 8, TILE_SIZE - 8, TILE_SIZE - 8
+                        );
+                        ctx.globalAlpha = 1;
+                    }
+                }
+                if (entity.bleeding) {
+                    ctx.fillStyle = BLEED_COLOR;
+                    const drops = Math.min(4, 1 + entity.bleeding);
+                    for (let i = 0; i < drops; i++) {
+                        const fall = (performance.now() / 45 + i * 11) % 16;
+                        ctx.globalAlpha = 1 - fall / 16;
+                        ctx.fillRect(x + 10 + i * 4, y + 14 + fall, 2, 2);
+                    }
+                    ctx.globalAlpha = 1;
                 }
 
                 // Flash white when hit
@@ -886,6 +961,58 @@ function updateHealthBar() {
     if (document.getElementById('critDamageValue')) {
         document.getElementById('critDamageValue').textContent = (player.crit_damage_percent || 100).toString() + '%';
     }
+
+    updateItemBar(player);
+}
+
+// The items you carry, as icons with a count, under your stats. Hovering one says what it does.
+// Rebuilt only when what you carry changes. Dead players aren't sent, so a fallen dwarf's
+// bar stays as it was.
+function updateItemBar(player) {
+    const bar = document.getElementById('itemBar');
+    if (!bar) return;
+    const items = Object.entries(player.items || {});
+    const key = JSON.stringify([items, player.canaries_left || 0]);
+    if (bar.dataset.key === key) return;
+    bar.dataset.key = key;
+    bar.innerHTML = '';
+    const about = document.getElementById('itemAbout');
+    if (about) about.textContent = items.length ? 'Hover an item to see what it does.' : '';
+    if (items.length === 0) {
+        bar.innerHTML = '<div class="item-empty">None yet. Chests and the vending machine have them.</div>';
+        return;
+    }
+    for (const [id, count] of items) {
+        const info = itemInfo.get(id) || { name: id, description: '', rarity: 'common' };
+        const sprite = getSpriteInfo(id);
+        const slot = document.createElement('div');
+        slot.className = `item-slot ${info.rarity}`;
+        slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
+        slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
+        let extra = '';
+        if (info.effect === 'cheat_death') {
+            const left = player.canaries_left || 0;
+            extra = ` ${left} left on this depth.`;
+            if (left === 0) slot.classList.add('spent');
+        }
+        if (count > 1) {
+            const badge = document.createElement('span');
+            badge.className = 'item-count';
+            badge.textContent = `x${count}`;
+            slot.appendChild(badge);
+        }
+        const title = count > 1 ? `${info.name} x${count}` : info.name;
+        slot.setAttribute('aria-label', `${title}. ${info.description}${extra}`);
+        slot.addEventListener('mouseenter', () => {
+            if (!about) return;
+            about.innerHTML = '';
+            const name = document.createElement('b');
+            name.className = info.rarity;
+            name.textContent = title;
+            about.append(name, document.createElement('br'), info.description + extra);
+        });
+        bar.appendChild(slot);
+    }
 }
 
 // Play what happened since the last update: first any blows the players struck, then the
@@ -902,9 +1029,16 @@ function playRound(messages, steps, entities) {
         if (i >= 0) paired.set(unpaired.splice(i, 1)[0], step);
     }
 
+    // What items did (burns, blasts, quills...) plays right after the blow behind it. Those
+    // before the monsters' first blow (your swing's, the round's burns) play before they move.
+    const firstMonsterBlow = messages.findIndex(m => paired.has(m));
+    const early = firstMonsterBlow < 0 ? messages : messages.slice(0, firstMonsterBlow);
+    const late = firstMonsterBlow < 0 ? [] : messages.slice(firstMonsterBlow);
+
     // Players' blows (your swing) play first; the monsters answer after them
     let playing = window.HitEffects.add(unpaired, entities);
     if (window.HitEffects.addLoot(messages)) playing = true;
+    if (window.HitEffects.addEffects(early)) playing = true;
     // A level up celebrates once the blow that earned it has landed
     const levelUpAt = window.HitEffects.queueEnd();
     if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
@@ -913,6 +1047,7 @@ function playRound(messages, steps, entities) {
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
+    window.HitEffects.addEffects(late);
     return true;
 }
 
@@ -934,8 +1069,11 @@ function blowSound(m) {
 function playMessageSounds(messages, levelUpAt) {
     for (const m of messages) {
         if (m.message_type === 'Loot') window.Sound.play('coin');
-        // A healing message is a combat message with no attacker and no crit: the potion "did" it
-        if (m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null) window.Sound.play('heal');
+        // A potion's healing message is a combat message with no attacker, no crit and no item
+        // effect (the potion "did" it). Of the item effects, a tooth's heal and a canary's save
+        // sound like it too; burns, blasts and the rest are not heals.
+        const potion = m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null && !m.effect;
+        if (potion || m.effect === 'heal' || m.effect === 'canary') window.Sound.play('heal');
         if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
     }
 }
@@ -1127,6 +1265,9 @@ async function handleGameStateUpdate(newGameState) {
             spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
         }
     }
+    // Flames for burning tiles and monsters
+    spriteSheetsToLoad.add(getSpriteInfo('fire_tile').sprite_sheet);
+    spriteSheetsToLoad.add(getSpriteInfo('burning').sprite_sheet);
     for (const shop of gameState.shops || []) {
         spriteSheetsToLoad.add(getSpriteInfo(shop.object_id).sprite_sheet);
         for (const item of shop.items) spriteSheetsToLoad.add(getSpriteInfo(item.object_id).sprite_sheet);
