@@ -139,6 +139,14 @@ impl GameObjectSchema {
                 label: Some("Healing Power".to_string()),
             },
             FieldSchema {
+                name: "price".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["consumable".to_string()],
+                label: Some("Shop price (gold)".to_string()),
+            },
+            FieldSchema {
                 name: "sprites".to_string(),
                 field_type: "Vec<SpriteCoord>".to_string(),
                 optional: false,

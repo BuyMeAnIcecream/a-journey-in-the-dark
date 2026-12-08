@@ -44,6 +44,9 @@ pub struct GameObject {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gold_max: Option<u32>,  // Most gold a monster drops when killed (gold_min when missing)
     #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one
+    #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,6 +90,7 @@ impl GameObject {
             speed: None,
             gold_min: None,
             gold_max: None,
+            price: None,
             sprites: vec![SpriteCoord { x: sprite_x, y: sprite_y }],
             interactable: None,
             sprite_x: Some(sprite_x),

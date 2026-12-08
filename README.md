@@ -12,6 +12,7 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Loot.** Chests, healing potions, and gold that monsters drop (each monster's range is set in `game_config.toml`).
+- **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** A WebGL layer adds a pulsing light around the player.
@@ -44,6 +45,8 @@ python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png --grid 1
 
 The source is pixel art drawn on a 128×32 grid and scaled up, so `--grid` reads one color from each of those blocks and keeps the pixels exactly as drawn, with no shrinking. `--colors 0` keeps every color; the script otherwise redraws the dwarves with a shared 16-color palette (change the count with `--colors`), which suits painted sources that were shrunk down.
 
+The vending machine, `assets/shop.png`, is drawn pixel by pixel in code. Change `tools/draw_shop.py` and run it again to redraw it.
+
 Everything else still uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles, which the game's own art will replace over time. Its license does not allow redistribution, so those images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each missing object as a colored square.
 
 ## Editing content
@@ -70,17 +73,20 @@ src/
 ├── ai.rs              monster turns and pathfinding
 ├── combat.rs          attacks, spread and critical hits
 ├── chest.rs, consumable.rs
+├── shop.rs            vending machines: what they sell, one purchase each
 └── game_object/       data-driven object registry and schema
 client/
 ├── session.js         start screen, room codes, rejoin token
 ├── game.js            input, game state, UI
 ├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── death_screen.js    the "You died" screen
+├── shop_menu.js       the vending machine's pick-one menu
 ├── webgl_renderer.js  sprite rendering
 └── webgl_lighting.js  lighting overlay
 tools/
 ├── game_object_editor.py
-└── cut_sprites.py     cuts a generated character lineup into a sprite sheet
+├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
+└── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites
 ```
 

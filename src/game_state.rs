@@ -4,6 +4,7 @@ use crate::game_object::GameObjectRegistry;
 use crate::entity::{Entity, EntityController};
 use crate::consumable::Consumable;
 use crate::chest::Chest;
+use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
 use crate::combat::attack_entity;
@@ -52,6 +53,7 @@ pub struct GameState {
     pub entities: Vec<Entity>,  // All entities (player + AI)
     pub consumables: Vec<Consumable>,  // All consumables on the map
     pub chests: Vec<Chest>,  // All chests on the map
+    pub shops: Vec<Shop>,  // Vending machines on the map (0 or 1)
     pub tile_registry: TileRegistry,
     pub object_registry: GameObjectRegistry,
     pub stairs_position: Option<(usize, usize)>,  // Position of stairs (goal tile)
@@ -96,11 +98,12 @@ impl GameState {
         let (dungeon, entities, consumables, chests, stairs_pos) = 
             MapGenerator::generate_map(&tile_registry, &object_registry, level_config);
         
-        Self {
+        let mut game = Self {
             dungeon,
             entities,
             consumables,
             chests,
+            shops: Vec::new(),
             tile_registry,
             object_registry,
             stairs_position: stairs_pos,
@@ -118,7 +121,9 @@ impl GameState {
             connection_epoch: std::collections::HashMap::new(),
             kickers: std::collections::HashMap::new(),
             monster_steps: Vec::new(),
-        }
+        };
+        game.maybe_place_shop();
+        game
     }
 
     pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> (Vec<GameMessage>, bool, bool) {
@@ -145,6 +150,14 @@ impl GameState {
             if let Some(msg) = self.confirm_stairs(player_id) {
                 messages.push(msg);
                 level_complete = true;
+            }
+            return (messages, level_complete, restart_confirmed);
+        }
+        
+        // Buying from a shop doesn't use up the turn, so it's allowed whenever you're alive
+        if cmd.action == "buy" {
+            if let Some(msg) = self.buy(player_id, cmd.slot.unwrap_or(usize::MAX)) {
+                messages.push(msg);
             }
             return (messages, level_complete, restart_confirmed);
         }
@@ -380,6 +393,7 @@ impl GameState {
         self.entities.clear();
         self.consumables.clear();
         self.chests.clear();
+        self.shops.clear();
         
         // Generate completely new map (dungeon, monsters, chests, consumables, stairs)
         // TODO: Use current level config when level system is implemented
@@ -475,6 +489,100 @@ impl GameState {
         let spawns: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y)).collect();
         new_entities.retain(|m| !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.entities.extend(new_entities);
+        self.maybe_place_shop();
+    }
+
+    /// Put a shop in this dungeon, or not, by SHOP_CHANCE.
+    fn maybe_place_shop(&mut self) {
+        use rand::Rng;
+        if rand::thread_rng().gen_bool(SHOP_CHANCE) {
+            self.place_shop();
+        }
+    }
+
+    /// Put a shop on a random free floor square in a room. Returns false if there's no room for one.
+    /// The square's 8 neighbours must all be floor, so the shop never blocks a corridor or doorway
+    /// and there's always a side to use it from. It stays away from where players start and from
+    /// the stairs.
+    pub fn place_shop(&mut self) -> bool {
+        use rand::seq::SliceRandom;
+        let start = (0..self.dungeon.height)
+            .flat_map(|y| (0..self.dungeon.width).map(move |x| (x, y)))
+            .find(|&(x, y)| self.dungeon.tiles[y][x].walkable);
+        let near = |a: (usize, usize), b: (usize, usize), d: usize| a.0.abs_diff(b.0) <= d && a.1.abs_diff(b.1) <= d;
+        let mut spots = Vec::new();
+        for room in &self.dungeon.rooms {
+            for y in room.y..room.y + room.height {
+                for x in room.x..room.x + room.width {
+                    let all_floor = (x >= 1 && y >= 1)
+                        && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| self.dungeon.is_walkable(nx, ny)));
+                    let taken = self.entities.iter().any(|e| (e.x, e.y) == (x, y))
+                        || self.chests.iter().any(|c| near((c.x, c.y), (x, y), 1))
+                        || self.consumables.iter().any(|c| (c.x, c.y) == (x, y))
+                        || self.stairs_position.map_or(false, |s| near(s, (x, y), 1))
+                        || start.map_or(false, |s| near(s, (x, y), 3));
+                    if all_floor && !taken {
+                        spots.push((x, y));
+                    }
+                }
+            }
+        }
+        match spots.choose(&mut rand::thread_rng()) {
+            Some(&(x, y)) => self.add_shop(x, y).is_some(),
+            None => false,
+        }
+    }
+
+    /// Stand a shop on (x, y), stocked with SHOP_SLOTS random items from those that have a price.
+    /// None if the config has no shop object or nothing to sell.
+    pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
+        use rand::seq::SliceRandom;
+        let all = self.object_registry.get_all_objects();
+        let machine = all.iter().find(|o| o.object_type == "shop")?;
+        let for_sale: Vec<ShopItem> = all.iter()
+            .filter_map(|o| o.price.map(|price| ShopItem { object_id: o.id.clone(), price }))
+            .collect();
+        let mut rng = rand::thread_rng();
+        let items: Vec<ShopItem> = (0..SHOP_SLOTS).filter_map(|_| for_sale.choose(&mut rng).cloned()).collect();
+        if items.is_empty() {
+            return None;
+        }
+        self.dungeon.blocked.insert((x, y));
+        self.shops.push(Shop {
+            id: format!("shop_{}", self.shops.len()),
+            x,
+            y,
+            object_id: machine.id.clone(),
+            items,
+            sold: false,
+        });
+        self.shops.last()
+    }
+
+    /// `player_id` buys item `slot` from the unsold shop next to them, if they can afford it.
+    /// The gold is paid, the shop is spent and the item drops onto its square (which can now be
+    /// walked onto), the way a chest's does. Does nothing and returns None if any of that fails.
+    pub fn buy(&mut self, player_id: &str, slot: usize) -> Option<GameMessage> {
+        let p = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())?;
+        let (px, py) = (self.entities[p].x, self.entities[p].y);
+        let s = self.shops.iter().position(|shop| !shop.sold && shop.is_next_to(px, py))?;
+        let item = self.shops[s].items.get(slot)?.clone();
+        if self.entities[p].gold < item.price {
+            return None;
+        }
+        self.entities[p].gold -= item.price;
+        let shop = &mut self.shops[s];
+        shop.sold = true;
+        let (x, y) = (shop.x, shop.y);
+        self.dungeon.blocked.remove(&(x, y));
+        self.consumables.push(Consumable::new(x, y, item.object_id.clone()));
+        let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id);
+        Some(GameMessage::level_event(format!(
+            "{} bought a {} for {} gold",
+            self.entities[p].display_name(&self.object_registry),
+            item_name,
+            item.price,
+        )))
     }
     
     pub fn confirm_stairs(&mut self, player_id: &str) -> Option<GameMessage> {
@@ -768,6 +876,8 @@ mod tests {
         g.entities.retain(|e| e.controller == EntityController::Player);  // no monsters
         g.chests.clear();
         g.consumables.clear();
+        g.shops.clear();
+        g.dungeon.blocked.clear();
         for y in 1..g.dungeon.height - 1 {
             for x in 1..g.dungeon.width - 1 {
                 let free = g.dungeon.is_walkable(x, y) && !g.dungeon.is_walkable(x, y - 1) && g.dungeon.is_walkable(x, y + 1)
@@ -1009,4 +1119,119 @@ mod tests {
         assert_eq!(Consumable::gold_sprite(5, 3), 2);
         assert_eq!(Consumable::gold_sprite(5, 1), 0, "never past the sprites the object has");
     }
+
+    fn buy(slot: usize) -> PlayerCommand {
+        serde_json::from_str(&format!(r#"{{"action":"buy","slot":{}}}"#, slot)).unwrap()
+    }
+
+    /// A player standing right above a fresh shop, carrying `gold`.
+    fn at_a_shop(gold: u32) -> (GameState, (usize, usize)) {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = gold;
+        g.add_shop(x, y + 1).expect("the config has a shop and something to sell");
+        (g, (x, y + 1))
+    }
+
+    #[test]
+    fn a_shop_sells_three_items_that_have_a_price() {
+        let (g, _) = at_a_shop(0);
+        let items = &g.shops[0].items;
+        assert_eq!(items.len(), crate::shop::SHOP_SLOTS);
+        assert!(items.iter().all(|i| i.object_id == "lesser_potion" && i.price == 5), "{:?}", items);
+    }
+
+    #[test]
+    fn bumping_a_shop_neither_moves_you_nor_uses_your_turn() {
+        let (mut g, shop) = at_a_shop(0);
+        let before = g.entities.iter().find(|e| e.id == "a").map(|e| (e.x, e.y)).unwrap();
+        g.handle_command(&cmd("move_down"), "a");
+        let player = g.entities.iter().find(|e| e.id == "a").unwrap();
+        assert_eq!((player.x, player.y), before);
+        assert!(!g.players_acted_this_turn.contains("a"));
+        assert!(!g.dungeon.is_walkable(shop.0, shop.1), "monsters can't walk through it either");
+    }
+
+    #[test]
+    fn you_cant_buy_what_you_cant_afford() {
+        let (mut g, shop) = at_a_shop(4);
+        let (messages, _, _) = g.handle_command(&buy(0), "a");
+        assert!(messages.is_empty());
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 4);
+        assert!(!g.shops[0].sold);
+        assert!(!g.dungeon.is_walkable(shop.0, shop.1));
+    }
+
+    #[test]
+    fn buying_pays_spends_the_shop_and_drops_the_item_on_it() {
+        let (mut g, shop) = at_a_shop(7);
+        let (messages, _, _) = g.handle_command(&buy(1), "a");
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].text.contains("bought a Lesser Potion for 5 gold"), "{}", messages[0].text);
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 2);
+        assert!(g.shops[0].sold);
+        assert!(g.consumables.iter().any(|c| (c.x, c.y) == shop && c.object_id == "lesser_potion"));
+        assert!(!g.players_acted_this_turn.contains("a"), "buying doesn't use up the turn");
+
+        // One purchase per shop
+        g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 50;
+        assert!(g.handle_command(&buy(0), "a").0.is_empty());
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 50);
+
+        // And the spent shop's square can be walked onto, to pick the item up
+        g.handle_command(&cmd("move_down"), "a");
+        let player = g.entities.iter().find(|e| e.id == "a").unwrap();
+        assert_eq!((player.x, player.y), shop);
+        assert!(!g.consumables.iter().any(|c| (c.x, c.y) == shop));
+    }
+
+    #[test]
+    fn you_have_to_stand_next_to_a_shop_to_buy() {
+        let (mut g, shop) = at_a_shop(10);
+        let far = (0..g.dungeon.height)
+            .flat_map(|y| (0..g.dungeon.width).map(move |x| (x, y)))
+            .find(|&(x, y)| g.dungeon.is_walkable(x, y) && x.abs_diff(shop.0) + y.abs_diff(shop.1) > 3)
+            .unwrap();
+        let p = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+        p.x = far.0;
+        p.y = far.1;
+        assert!(g.handle_command(&buy(0), "a").0.is_empty());
+        assert!(!g.shops[0].sold);
+    }
+
+    #[test]
+    fn a_placed_shop_stands_in_open_floor_away_from_the_start() {
+        for _ in 0..30 {
+            let mut g = game();
+            g.shops.clear();
+            g.dungeon.blocked.clear();
+            assert!(g.place_shop(), "every dungeon has room for a shop");
+            let shop = &g.shops[0];
+            let (x, y) = (shop.x, shop.y);
+            for ny in y - 1..=y + 1 {
+                for nx in x - 1..=x + 1 {
+                    assert!(g.dungeon.tiles[ny][nx].walkable, "({}, {}) next to the shop is a wall", nx, ny);
+                }
+            }
+            assert_eq!(g.dungeon.blocked.iter().collect::<Vec<_>>(), vec![&(x, y)]);
+            assert!(!g.entities.iter().any(|e| (e.x, e.y) == (x, y)));
+            assert_ne!(Some((x, y)), g.stairs_position);
+        }
+    }
+
+    #[test]
+    fn a_new_dungeon_has_at_most_one_shop() {
+        let mut g = game();
+        g.add_player("a".into());
+        let mut seen = [0; 2];
+        for _ in 0..60 {
+            g.restart_level();
+            assert!(g.shops.len() <= 1);
+            assert_eq!(g.dungeon.blocked.len(), g.shops.len());
+            seen[g.shops.len()] += 1;
+        }
+        assert!(seen[0] > 0 && seen[1] > 0, "sometimes a shop, sometimes not: {:?}", seen);
+    }
 }
+
