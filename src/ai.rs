@@ -29,6 +29,10 @@ pub struct MonsterStep {
     pub speed: u32,
 }
 
+/// How far (in tiles, counting diagonals as one) a monster notices a player and starts
+/// chasing them. A dwarf with a monster this close is in a fight (see `GameState::in_fight`).
+pub const AGGRO_RANGE: usize = 5;
+
 /// Run the monster phase. Returns the combat messages and every monster action in the
 /// order it happened.
 pub fn process_ai_turns(
@@ -92,16 +96,16 @@ fn take_ai_action(
     let ai_x = ai_entity.x;
     let ai_y = ai_entity.y;
     
-    // Find nearest player within 5 tile radius
+    // Find the nearest player within AGGRO_RANGE
     let mut nearest_player: Option<(usize, usize)> = None;
-    let mut min_distance = 6; // 5 + 1 to check if within range
+    let mut min_distance = AGGRO_RANGE + 1;
     
     for (px, py) in &player_positions {
         let dx = if ai_x > *px { ai_x - *px } else { *px - ai_x };
         let dy = if ai_y > *py { ai_y - *py } else { *py - ai_y };
         let distance = dx.max(dy); // Chebyshev distance (max of dx, dy)
         
-        if distance <= 5 && distance < min_distance {
+        if distance <= AGGRO_RANGE && distance < min_distance {
             min_distance = distance;
             nearest_player = Some((*px, *py));
         }

@@ -771,15 +771,17 @@ function updatePlayerList() {
         const style = isCurrentPlayer ? 'font-weight: bold;' : '';
         const status = player.is_alive ? '●' : '✕';
         
-        // Show turn status
+        // In a fight: whether they still have to act this round. Out of one: walking freely.
         let turnStatus = '';
         if (player.away) {
             turnStatus = ' <span style="color: #888; font-size: 10px;">(away)</span>';
         } else if (player.is_alive) {
-            if (player.has_acted_this_turn) {
-                turnStatus = ' <span style="color: #888; font-size: 10px;">(acted)</span>';
+            if (!player.in_fight) {
+                turnStatus = ' <span style="color: #888; font-size: 10px;">(exploring)</span>';
+            } else if (player.has_acted_this_turn) {
+                turnStatus = ' <span style="color: #888; font-size: 10px;">(fighting, acted)</span>';
             } else if (gameState.turn_phase === 'player') {
-                turnStatus = ' <span style="color: #ffff00; font-size: 10px;">(turn)</span>';
+                turnStatus = ' <span style="color: #ffff00; font-size: 10px;">(fighting, turn)</span>';
             }
         }
         
@@ -968,20 +970,43 @@ function playStateSounds(prev, next) {
 }
 let leftFoot = false;
 
-// The line under the game: which level, which turn, and whose move it is
+// Our own entry in the player list, or null
+function myPlayerInfo() {
+    if (!gameState || !gameState.players || !myPlayerId) return null;
+    return gameState.players.find(p => p.id === myPlayerId) || null;
+}
+
+// Whether we're in a fight (a monster close by): we take turns instead of walking freely
+function inFight() {
+    const me = myPlayerInfo();
+    return !!me && me.is_alive && me.in_fight;
+}
+
+// The line under the game: which level, and whether we're exploring or fighting and, in a
+// fight, whose move it is
 function updateStatus() {
     if (!statusDiv || !gameState) return;
     const level = `Depth ${gameState.level}/${gameState.final_level}`;
-    const where = `${level} · Turn ${gameState.current_turn}`;
+    const me = myPlayerInfo();
+    let text;
     if (gameState.victory) {
-        statusDiv.textContent = `${level} · Victory!`;
+        text = `${level} · Victory!`;
+    } else if (!me || !me.is_alive) {
+        text = level;
+    } else if (!me.in_fight) {
+        text = `${level} · Exploring`;
     } else if (gameState.is_my_turn) {
-        statusDiv.textContent = `${where} - Your turn!`;
-    } else if (gameState.turn_phase === 'ai') {
-        statusDiv.textContent = `${where} - AI phase...`;
+        text = `${level} · Fight! Your move`;
     } else {
-        statusDiv.textContent = `${where} - Waiting for other players...`;
+        const waiting = gameState.players
+            .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && p.in_fight && !p.has_acted_this_turn)
+            .map(p => p.name);
+        text = waiting.length
+            ? `${level} · Fight - waiting for ${waiting.join(', ')}`
+            : `${level} · Fight - monsters' move`;
     }
+    statusDiv.textContent = text;
+    statusDiv.classList.toggle('fighting', !!me && me.is_alive && me.in_fight && !gameState.victory);
 }
 
 // Handle game state updates
@@ -1000,19 +1025,34 @@ async function handleGameStateUpdate(newGameState) {
         myPlayerId = gameState.current_player_id;
     }
     
-    // Calculate is_my_turn based on our own player data (not the broadcast value)
-    // This ensures each client gets the correct value
-    const myPlayer = gameState.players && myPlayerId 
-        ? gameState.players.find(p => p.id === myPlayerId)
-        : null;
+    // Calculate is_my_turn based on our own player data (not the broadcast value, which is
+    // for whoever's command caused it). Out of a fight we can always move; in one, once a round.
+    const myPlayer = myPlayerInfo();
     
     const calculatedIsMyTurn = myPlayer && 
         gameState.turn_phase === 'player' && 
-        !myPlayer.has_acted_this_turn && 
+        !(myPlayer.in_fight && myPlayer.has_acted_this_turn) && 
         myPlayer.is_alive;
     
     // Override the broadcast is_my_turn with our calculated value
     gameState.is_my_turn = calculatedIsMyTurn || false;
+    
+    // Walking into a fight stops a held key, so we don't keep walking into it by accident
+    const fightingNow = !!myPlayer && myPlayer.is_alive && myPlayer.in_fight;
+    if (fightingNow && !wasInFight) {
+        stopMovementInterval();
+        keysPressed.clear();
+        clearTimeout(queuedSend);
+        queuedSend = null;
+        queuedAction = null;
+    }
+    wasInFight = fightingNow;
+
+    // Our exploring step went through once we stand somewhere else
+    if (stepInFlight) {
+        const me = (gameState.entities || []).find(e => e.id === myPlayerId);
+        if (!me || me.x !== stepInFlight.x || me.y !== stepInFlight.y) stepInFlight = null;
+    }
     
     // Update health bar
     updateHealthBar();
@@ -1246,9 +1286,32 @@ const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
 let queuedAction = null;
 let queuedSend = null;
 
+// Whether we were in a fight as of the last update, to notice walking into one
+let wasInFight = false;
+
+// An exploring step sent and not yet seen in an update: where we stood and when we sent it.
+// A step that doesn't move us (opening a chest) is given up on after STEP_ACK_TIMEOUT_MS.
+let stepInFlight = null;
+const STEP_ACK_TIMEOUT_MS = 600;
+
 function isOnScreen(x, y) {
     return !lastViewport || (x >= lastViewport.minX && x <= lastViewport.maxX &&
         y >= lastViewport.minY && y <= lastViewport.maxY);
+}
+
+// How close (in tiles, diagonals counting as one) a monster has to be for a dwarf to be in a
+// fight. The server's AGGRO_RANGE (src/ai.rs).
+const AGGRO_RANGE = 5;
+
+// Whether the move would take us within AGGRO_RANGE of a living monster
+function entersFight(action) {
+    if (!gameState || !myPlayerId) return false;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return false;
+    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const x = me.x + dx, y = me.y + dy;
+    return gameState.entities.some(e => e.controller === 'AI' && e.current_health > 0 &&
+        Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) <= AGGRO_RANGE);
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
@@ -1343,9 +1406,9 @@ function sendMovementCommand() {
         return;
     }
     
-    // Let the monsters on screen finish their steps first, then send it straight away,
-    // even if the key was let go meanwhile
-    const wait = window.MonsterSteps.busyFor(isOnScreen);
+    // In a fight, let the monsters on screen finish their steps first, then send it straight
+    // away, even if the key was let go meanwhile. Exploring, monsters wandering don't hold us up.
+    const wait = inFight() ? window.MonsterSteps.busyFor(isOnScreen) : 0;
     if (action && wait > 0) {
         queuedAction = action;
         if (!queuedSend) {
@@ -1364,11 +1427,20 @@ function sendMovementCommand() {
     }
     
     if (action) {
+        const fighting = inFight();
+        // Exploring, one step at a time: the next waits until the server has moved us, so
+        // what we know of where we stand (and how close the monsters are) is never behind
+        if (!fighting && stepInFlight && performance.now() - stepInFlight.at < STEP_ACK_TIMEOUT_MS) return;
         ws.send(JSON.stringify({ action, confirm_stairs: null, confirm_restart: null }));
-        // Stop movement interval after sending command - wait for server response
-        // The interval will restart if it's still our turn
-        stopMovementInterval();
-        keysPressed.clear();
+        const me = gameState && gameState.entities.find(e => e.id === myPlayerId);
+        stepInFlight = !fighting && me ? { x: me.x, y: me.y, at: performance.now() } : null;
+        // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
+        // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
+        // stop there rather than wait for the server to say so.
+        if (fighting || entersFight(action)) {
+            stopMovementInterval();
+            keysPressed.clear();
+        }
     }
 }
 
