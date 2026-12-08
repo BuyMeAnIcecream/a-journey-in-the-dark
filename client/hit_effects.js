@@ -178,9 +178,8 @@
         }
     }
 
-    // Damage numbers and gold pickups. Drawn on the UI canvas, which runs at the screen's own
-    // resolution (2x on Retina), so the digits are sharp instead of a stretched 320px bitmap,
-    // and which sits above the lighting, so the dark never dims them.
+    // Damage numbers and gold pickups. Drawn on the UI canvas, which sits above the lighting,
+    // so the dark never dims them.
     function drawText(ctx, toScreen, tile, t = now()) {
         const scale = ctx.getTransform().a || 1;
         const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer

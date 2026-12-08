@@ -3,6 +3,26 @@
 const TILE_SIZE = 32;
 const SPRITE_SHEET_TILE_SIZE = 32;
 const DEFAULT_SPRITE_SHEET = 'tiles.png';
+const VIEWPORT_SIZE = 10;  // the view is 10x10 squares
+const VIEW_PX = VIEWPORT_SIZE * TILE_SIZE;  // ...which is 320x320 game pixels
+
+// Every 2D canvas runs at the screen's own resolution (2x on Retina) and is drawn in game
+// pixels through a scale, so text, lines and glows are sharp. Pixel art is scaled
+// nearest-neighbour, so sprites look exactly as before. Give any new 2D canvas its context
+// from here: a canvas left at 320px would show blurry, stretched text.
+// Note: shadowBlur ignores the scale, so multiply it by screenScale().
+function screenScale() {
+    return window.devicePixelRatio || 1;
+}
+function sharpContext(canvas) {
+    const scale = screenScale();
+    canvas.width = Math.round(VIEW_PX * scale);   // also clears the canvas
+    canvas.height = Math.round(VIEW_PX * scale);
+    const ctx = canvas.getContext('2d', { alpha: true });
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    return ctx;
+}
 
 let gameState = null;
 let ws = null;
@@ -216,18 +236,11 @@ function render() {
         return;
     }
     
-    const ctx = canvas.getContext('2d', { alpha: true });
-    if (!ctx) {
-        console.error('Could not get 2D context from canvas!');
-        return;
-    }
-    
     if (!gameState) {
         // Draw a simple test pattern even without gameState
-        canvas.width = 320;
-        canvas.height = 320;
+        const ctx = sharpContext(canvas);
         ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
         ctx.fillStyle = '#ff0000';
         ctx.fillRect(50, 50, 100, 100);
         ctx.fillStyle = '#ffffff';
@@ -278,7 +291,6 @@ function render() {
     }
     
     // Camera viewport: 10x10 tiles centered on player
-    const VIEWPORT_SIZE = 10;
     const HALF_VIEWPORT = Math.floor(VIEWPORT_SIZE / 2);
     
     // Calculate ideal viewport (before clamping)
@@ -302,26 +314,26 @@ function render() {
     const offsetX = (viewportMinX - idealViewportMinX) * TILE_SIZE;
     const offsetY = (viewportMinY - idealViewportMinY) * TILE_SIZE;
     
-    // Canvas size is always 10x10 tiles
-    canvas.width = VIEWPORT_SIZE * TILE_SIZE;
-    canvas.height = VIEWPORT_SIZE * TILE_SIZE;
-    
-    // Also resize lighting overlay canvas
+    // Always 10x10 squares, at the screen's resolution (see sharpContext)
+    const ctx = sharpContext(canvas);
+    const scale = screenScale();
+
+    // Also size the lighting overlay. It stays at game pixels: a smooth gradient, no text.
     const lightingCanvas = document.getElementById('lightingOverlay');
     if (lightingCanvas) {
-        lightingCanvas.width = canvas.width;
-        lightingCanvas.height = canvas.height;
+        lightingCanvas.width = VIEW_PX;
+        lightingCanvas.height = VIEW_PX;
         if (webglLighting) {
             webglLighting.resize();
         }
     }
     
     // Clear canvas with transparent background to ensure proper transparency
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, VIEW_PX, VIEW_PX);
     
     // Fill with black background for visibility
     ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
     
     // Draw map tiles within viewport
     for (let y = viewportMinY; y <= viewportMaxY; y++) {
@@ -347,7 +359,7 @@ function render() {
             const destY = viewportY * TILE_SIZE + offsetY;
             
             // Safety check for canvas bounds
-            if (destX < 0 || destX >= canvas.width || destY < 0 || destY >= canvas.height) {
+            if (destX < 0 || destX >= VIEW_PX || destY < 0 || destY >= VIEW_PX) {
                 continue;
             }
             
@@ -596,7 +608,7 @@ function render() {
                     ctx.globalCompositeOperation = 'source-over';
                     ctx.imageSmoothingEnabled = false;
                     ctx.shadowColor = ITEM_GLOW;
-                    ctx.shadowBlur = GLOW_BLUR;
+                    ctx.shadowBlur = GLOW_BLUR * scale;
                     for (let pass = 0; pass < ITEM_GLOW_PASSES; pass++) {
                         ctx.drawImage(
                             consumableSpriteSheet,
@@ -668,7 +680,7 @@ function render() {
                 // with the shadow on adds to it; the sprite itself is the same every time.
                 const glow = glowFor(entity);
                 ctx.shadowColor = glow.color;
-                ctx.shadowBlur = GLOW_BLUR;
+                ctx.shadowBlur = GLOW_BLUR * scale;
                 for (let pass = 0; pass < glow.passes; pass++) {
                     ctx.drawImage(
                         entitySpriteSheet,
@@ -716,13 +728,7 @@ function render() {
     // damage numbers and gold pickups
     const uiCanvas = document.getElementById('uiOverlay');
     if (uiCanvas) {
-        // At the screen's own resolution (2x on Retina), so the menu's text is sharp, not a
-        // stretched 320px bitmap
-        const dpr = window.devicePixelRatio || 1;
-        uiCanvas.width = canvas.width * dpr;
-        uiCanvas.height = canvas.height * dpr;
-        const uiCtx = uiCanvas.getContext('2d');
-        uiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const uiCtx = sharpContext(uiCanvas);
         window.ShopMenu.draw(uiCtx, gameState, myPlayerId, (x, y) => ({
             x: (x - viewportMinX) * TILE_SIZE + offsetX,
             y: (y - viewportMinY) * TILE_SIZE + offsetY,
@@ -1413,11 +1419,8 @@ function init() {
     const lightingCanvas = document.getElementById('lightingOverlay');
     if (lightingCanvas) {
         // Match the main canvas size
-        const mainCanvas = document.getElementById('gameContainer');
-        if (mainCanvas) {
-            lightingCanvas.width = mainCanvas.width;
-            lightingCanvas.height = mainCanvas.height;
-        }
+        lightingCanvas.width = VIEW_PX;
+        lightingCanvas.height = VIEW_PX;
         try {
             webglLighting = new WebGLLighting(lightingCanvas);
             console.log('[Client] WebGL lighting initialized');
