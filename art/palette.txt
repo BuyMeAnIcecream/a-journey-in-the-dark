@@ -1,0 +1,32 @@
+#0E0C12 void: the floor, the darkest shadow
+#1A1620 floor mark: stones and cracks on the floor
+#26212D floor light: the lightest floor stones
+#362C3A plum shadow: the darkest shade on a sprite, eye slits, boots
+#4E4452 plum grey: dark cloth, hoods
+#6E6A80 steel dark
+#9C9AB2 steel
+#CBCADB steel light
+#E8E6EE bone white: highlights on steel, bone, teeth
+#4A3E3A wall dark
+#6B5A50 wall
+#8C7866 wall light
+#4A2A22 leather dark
+#73402C leather, wood
+#9C5A36 rust, tan leather
+#D49473 skin shade
+#F8B895 skin
+#B0482A rust red: beards, hair
+#D07A3A ochre: flames, hair
+#3E4A2A olive dark: orc skin shade
+#5E7038 olive: orc skin
+#889A52 olive light: orc skin highlight, moss
+#5A1A24 burgundy: dark cloth, dried blood
+#8E2A2E blood red
+#C8423A accent red: scarves, flames, a gem
+#A8782A gold shade
+#E0B84A gold
+#F0E08A pale flame: flame cores, sparks
+#2E3A58 navy: dark cloth
+#4A6488 slate blue: cloth
+#7A9CB8 pale blue: ice, glass
+#5A3A6A muted purple: robes, magic

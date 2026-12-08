@@ -3,7 +3,7 @@
 
 const TILE_SIZE = 32;
 const SPRITE_SHEET_TILE_SIZE = 32;
-const DEFAULT_SPRITE_SHEET = 'tiles.png';
+const DEFAULT_SPRITE_SHEET = 'dungeon.png';
 const VIEWPORT_SIZE = 10;  // the view is 10x10 squares
 const VIEW_PX = VIEWPORT_SIZE * TILE_SIZE;  // ...which is 320x320 game pixels
 

@@ -1,0 +1,6 @@
+Gemini app, chat "Roguelike Pixel Art", with art/style-reference.png attached.
+Downloaded at full size (JPEG, 3456x1152): 12-pixel blocks, 48 art pixels per cell; cut_items.py guessed 12.61, so the block is passed by hand.
+
+Now animated flames, in the same style and palette as the attached sprites: few big flat pixels, no outline, flames in #8E2A2E at the base, then #C8423A, #D07A3A, #E0B84A and #F0E08A at the hot core, no smoke. Two animations of 6 frames, as 2 rows of 6 cells, each cell exactly 32 by 32 art pixels, so the whole picture is 192 by 64 big pixels on flat magenta (#FF00FF). Every frame stands on the bottom of its cell, the same size as the others, and the tongues of flame shift a little from frame to frame so the 6 loop. No text.
+Row 1: a fire burning on the floor, about 22 pixels wide and 20 tall, three or four tongues.
+Row 2: small flames licking up someone on fire, about 20 pixels wide and 12 tall, a row of short tongues.

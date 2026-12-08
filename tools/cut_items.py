@@ -4,21 +4,32 @@
 The input is a sheet like art/items-source.jpeg: pixel-art icons in a grid (6 columns by
 default), on flat magenta (#FF00FF), each art pixel drawn as a solid square block. The tool
 finds the size of those blocks and where their grid starts, reads one color from the middle
-of each block's quarters (averaged, to wash out JPEG noise), so each art pixel becomes 2x2
-game pixels, makes the magenta transparent, trims each icon and centers it in a 32x32 cell.
-Reading quarters also keeps any detail Gemini drew at half the pixel size crisp.
-The output is one row of cells in the input's order, left to right, top to bottom, which is
-the order of the items in game_config.toml.
+of each block (averaged, to wash out JPEG noise), makes the magenta transparent, trims each
+icon and centers it in a 32x32 cell, and snaps every pixel to the game's palette
+(art/palette.txt). The output is one row of cells in the input's order, left to right, top
+to bottom, which is the order of the items in game_config.toml.
 
     python3 tools/cut_items.py art/items-source.jpeg assets/item_icons.png
 
 If it finds the wrong block size, pass the right one with --block (in image pixels; it may
 be fractional, e.g. --block 21.33).
+
+Animation frames that must stay on one ground line, like flames, take --bottom:
+
+    python3 tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12
+
+Icons too big for their cell all shrink by the same amount, so frames of an animation stay
+alike, losing the lines most like their neighbours. Art drawn at half the game's size
+takes --scale 2: each art pixel becomes 2x2 game pixels, read one quarter at a time, so
+detail drawn at half the pixel size stays crisp.
 """
 import argparse
 import math
 
 from PIL import Image
+
+import palette
+from cut_sprites import fit_by_dropping
 
 
 def is_magenta(r, g, b):
@@ -77,8 +88,12 @@ def main():
     ap.add_argument('--columns', type=int, default=6, help='icons per row in the input')
     ap.add_argument('--rows', type=int, help='rows in the input (default: as many as count needs)')
     ap.add_argument('--block', type=float, help='size of one art pixel in the input (default: found)')
-    ap.add_argument('--scale', type=int, default=2, help='game pixels per art pixel')
+    ap.add_argument('--scale', type=int, default=1, help='game pixels per art pixel')
     ap.add_argument('--size', type=int, default=32, help='output cell size')
+    ap.add_argument('--bottom', action='store_true',
+                    help='stand each icon on the bottom edge instead of centering it (flames)')
+    ap.add_argument('--no-palette', action='store_true',
+                    help="keep Gemini's colors instead of snapping to art/palette.txt")
     args = ap.parse_args()
     rows = args.rows or math.ceil(args.count / args.columns)
 
@@ -118,22 +133,30 @@ def main():
                 px[ax * args.scale + dx, ay * args.scale + dy] = pixel(rgb if split else whole)
 
     cw, ch = game.width / args.columns, game.height / rows
-    sheet = Image.new('RGBA', (args.size * args.count, args.size), (0, 0, 0, 0))
+    icons = []
     for i in range(args.count):
         col, row = i % args.columns, i // args.columns
         icon = game.crop((round(col * cw), round(row * ch), round((col + 1) * cw), round((row + 1) * ch)))
         box = icon.getbbox()
         if not box:
             print(f'cell {i} is empty')
+        icons.append(icon.crop(box) if box else None)
+    # One scale for every cell, so animation frames stay the same size as each other.
+    biggest = max(max(icon.size) for icon in icons if icon)
+    k = min(1, args.size / biggest)
+    if k < 1:
+        print(f'the biggest icon is {biggest}px: every icon drops lines to fit {args.size}px')
+    sheet = Image.new('RGBA', (args.size * args.count, args.size), (0, 0, 0, 0))
+    for i, icon in enumerate(icons):
+        if not icon:
             continue
-        icon = icon.crop(box)
+        if k < 1:
+            icon = fit_by_dropping(icon, round(icon.width * k), round(icon.height * k))
         w, h = icon.size
-        if w > args.size or h > args.size:
-            k = min(args.size / w, args.size / h)
-            w, h = max(1, int(w * k)), max(1, int(h * k))
-            icon = icon.resize((w, h), Image.NEAREST)
-            print(f'cell {i} is too big for {args.size}px and was shrunk')
-        sheet.paste(icon, (i * args.size + (args.size - w) // 2, (args.size - h) // 2), icon)
+        top = args.size - h if args.bottom else (args.size - h) // 2
+        sheet.paste(icon, (i * args.size + (args.size - w) // 2, top), icon)
+    if not args.no_palette:
+        sheet = palette.snap(sheet)
     sheet.save(args.out)
 
 

@@ -1,7 +1,9 @@
 """Draw the shop's vending machine sprite, pixel by pixel, to assets/shop.png (32x32).
 
-Our own art, so it is committed (unlike the 32rogues sheets). Re-run after changing it:
-    tools/venv/bin/python tools/draw_shop.py
+Every color comes from the game's palette (art/palette.txt), so the machine sits with the
+generated art: a rust-red cabinet shaded in its own darker reds rather than a black line.
+Re-run after changing it:
+    python3 tools/draw_shop.py
 """
 from pathlib import Path
 
@@ -9,19 +11,24 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "shop.png"
 
-OUTLINE = (34, 32, 52)
-BODY = (168, 40, 28)
-BODY_LIGHT = (212, 72, 44)
-BODY_DARK = (110, 26, 18)
-HEADER = (58, 20, 16)
-GOLD = (240, 192, 56)
-GLASS = (30, 79, 115)
-GLASS_SHINE = (143, 211, 255)
-SHELF = (92, 107, 116)
-METAL = (154, 173, 183)
-SLOT = (20, 16, 24)
-CORK = (138, 79, 40)
-ITEM_COLOURS = [(227, 63, 7), (76, 175, 80), (145, 48, 220)]  # one per shelf
+
+def hex_colour(h):
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+
+
+OUTLINE = hex_colour("#5A1A24")      # burgundy: the cabinet's darkest red
+BODY = hex_colour("#B0482A")         # rust red
+BODY_LIGHT = hex_colour("#C8423A")   # accent red
+BODY_DARK = hex_colour("#8E2A2E")    # blood red
+HEADER = hex_colour("#4A2A22")       # dark leather
+GOLD = hex_colour("#E0B84A")
+GLASS = hex_colour("#2E3A58")        # navy
+GLASS_SHINE = hex_colour("#7A9CB8")  # pale blue
+SHELF = hex_colour("#6E6A80")        # dark steel
+METAL = hex_colour("#9C9AB2")        # steel
+SLOT = hex_colour("#1A1620")
+CORK = hex_colour("#9C5A36")
+ITEM_COLOURS = [hex_colour(h) for h in ("#D07A3A", "#889A52", "#CBCADB")]  # one per shelf
 
 
 def rect(img, x0, y0, x1, y1, colour):

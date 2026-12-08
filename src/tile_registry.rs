@@ -50,7 +50,8 @@ impl TileRegistry {
             .collect()
     }
 
-    // Fallback methods for backward compatibility
+    // Fallbacks for a config without these tiles: cells of the default sheet, dungeon.png
+    // (the wall first, then the floors)
     pub fn get_wall_dirt_top(&self) -> Tile {
         self.get_tile("wall_dirt_top")
             .unwrap_or_else(|| Tile::new(false, 0, 0))
@@ -58,7 +59,7 @@ impl TileRegistry {
 
     pub fn get_floor_dark(&self) -> Tile {
         self.get_tile("floor_dark")
-            .unwrap_or_else(|| Tile::new(true, 0, 6))
+            .unwrap_or_else(|| Tile::new(true, 1, 0))
     }
 
     pub fn get_floor_stone(&self) -> Tile {
@@ -67,9 +68,9 @@ impl TileRegistry {
                 // Fallback: create tile with multiple stone sprites
                 use crate::game_object::SpriteCoord;
                 Tile::with_sprites(true, vec![
-                    SpriteCoord { x: 1, y: 6 },
-                    SpriteCoord { x: 2, y: 6 },
-                    SpriteCoord { x: 3, y: 6 },
+                    SpriteCoord { x: 1, y: 0 },
+                    SpriteCoord { x: 2, y: 0 },
+                    SpriteCoord { x: 3, y: 0 },
                 ])
             })
     }

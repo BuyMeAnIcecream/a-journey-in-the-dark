@@ -1,0 +1,5 @@
+Gemini app, same chat as style test 1, as a follow-up with no attachment.
+
+Good direction, but too detailed and too dark. Redo it much more minimal, like classic 32x32 roguelike sprites: very few big pixels, only 5 to 8 flat colors per sprite, no highlights, no texture, no outline, no face (eyes are a dark slit). You recognise each one by its silhouette and proportions alone. The whole picture is a grid of 3 columns and 2 rows of cells, each cell exactly 32 by 32 art pixels, so the whole picture is only 96 by 64 big pixels, on flat magenta.
+Columns: 1. a dwarf: about 22 pixels tall and nearly as wide, short legs, a big rust-red beard down to his belt, a round steel helmet, an axe held low, facing left. 2. an orc: about 30 pixels tall, hunched, long arms, olive skin, a loincloth, a thin sword, facing left. 3. a floor tile, 32x32 edge to edge: near black #0E0C12 with two or three faint flat stones in #1A1620 in the middle, no grid lines, no edges.
+Rows: A. 5 or 6 colors per sprite. B. 7 or 8 colors per sprite.
