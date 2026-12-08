@@ -524,6 +524,7 @@ class GameObjectEditor:
                 {"name": "crit_chance_percent", "field_type": "Option<u32>", "optional": True, "default": "0", "show_for_types": ["character", "item"], "label": "Crit Chance %"},
                 {"name": "crit_damage_percent", "field_type": "Option<u32>", "optional": True, "default": "150", "show_for_types": ["character", "item"], "label": "Crit Damage %"},
                 {"name": "monster", "field_type": "Option<bool>", "optional": True, "default": "false", "show_for_types": ["character"], "label": "Monster"},
+                {"name": "speed", "field_type": "Option<f32>", "optional": True, "default": "1.0", "show_for_types": ["character"], "label": "Speed (0-2)"},
                 {"name": "healing_power", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["consumable"], "label": "Healing Power"},
                 {"name": "sprites", "field_type": "Vec<SpriteCoord>", "optional": False, "default": "[]", "show_for_types": [], "label": "Sprites"},
                 {"name": "interactable", "field_type": "Option<InteractableData>", "optional": True, "default": None, "show_for_types": ["chest"], "label": "Interactable"},
@@ -1349,6 +1350,15 @@ class GameObjectEditor:
                 # Remove from properties map if it was there
                 if "properties" in self.current_object and "crit_damage_percent" in self.current_object["properties"]:
                     del self.current_object["properties"]["crit_damage_percent"]
+            elif key == "speed":
+                val = var.get().strip()
+                # Store speed as a top-level float, clamped to 0..2; empty means the default (1.0)
+                try:
+                    self.current_object["speed"] = min(max(float(val), 0.0), 2.0) if val and val.lower() != "none" else None
+                except ValueError:
+                    self.current_object["speed"] = None
+                if "properties" in self.current_object and "speed" in self.current_object["properties"]:
+                    del self.current_object["properties"]["speed"]
             elif key == "healing_power":
                 val = var.get().strip()
                 # Store healing_power as top-level property (not in properties map)

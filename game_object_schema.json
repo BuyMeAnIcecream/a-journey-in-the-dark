@@ -111,6 +111,16 @@
       "label": "Monster"
     },
     {
+      "name": "speed",
+      "field_type": "Option<f32>",
+      "optional": true,
+      "default": "1.0",
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Speed (0-2, actions per round)"
+    },
+    {
       "name": "healing_power",
       "field_type": "Option<u32>",
       "optional": true,

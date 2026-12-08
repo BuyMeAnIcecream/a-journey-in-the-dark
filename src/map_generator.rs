@@ -175,7 +175,7 @@ impl MapGenerator {
                         })
                         .unwrap_or(150);  // Default 150% crit damage
                     
-                    let monster = Entity::new(
+                    let mut monster = Entity::new(
                         format!("monster_{}", monster_id_counter),
                         monster_x,
                         monster_y,
@@ -188,6 +188,7 @@ impl MapGenerator {
                         max_health,
                         EntityController::AI,
                     );
+                    monster.speed = crate::entity::speed_from_config(monster_template.speed);
                     entities.push(monster);
                     monster_id_counter += 1;
                 }
