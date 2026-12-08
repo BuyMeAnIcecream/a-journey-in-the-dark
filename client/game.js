@@ -22,6 +22,11 @@ const MONSTER_COLOR = '#ff0000';
 // brighter (two passes) than monsters so the dwarves stand out most.
 const GLOW_BLUR = 8;
 const MONSTER_GLOW = 'rgba(255, 40, 40, 0.75)';
+// Loot glows warm gold (a colour no character uses), and an opened chest is dimmed so
+// it reads as emptied and doesn't compete with the potion sitting on it.
+const ITEM_GLOW = 'rgba(255, 215, 130, 0.9)';
+const ITEM_GLOW_PASSES = 2;
+const OPEN_CHEST_BRIGHTNESS = 0.45;
 
 // Idle bop: every living character rises 1 pixel and settles back, each on its own
 // timing so they don't move in lockstep. The redraw timer below keeps it going between
@@ -520,14 +525,16 @@ function render() {
                     const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
                     const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
                     
+                    ctx.save();
                     ctx.globalCompositeOperation = 'source-over';
                     ctx.imageSmoothingEnabled = false;
-                    
+                    ctx.filter = `brightness(${OPEN_CHEST_BRIGHTNESS})`;
                     ctx.drawImage(
                         chestSpriteSheet,
                         srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
                         destX, destY, TILE_SIZE, TILE_SIZE
                     );
+                    ctx.restore();
                 } else {
                     // Fallback to colored rectangle if sprite not available
                     ctx.fillStyle = '#8b4513'; // Light brown for open chests
@@ -563,13 +570,19 @@ function render() {
                     const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
                     const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
                     
+                    ctx.save();
                     ctx.globalCompositeOperation = 'source-over';
                     ctx.imageSmoothingEnabled = false;
-                    ctx.drawImage(
-                        consumableSpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
-                    );
+                    ctx.shadowColor = ITEM_GLOW;
+                    ctx.shadowBlur = GLOW_BLUR;
+                    for (let pass = 0; pass < ITEM_GLOW_PASSES; pass++) {
+                        ctx.drawImage(
+                            consumableSpriteSheet,
+                            srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                            destX, destY, TILE_SIZE, TILE_SIZE
+                        );
+                    }
+                    ctx.restore();
                 } else {
                     // Fallback to colored rectangle if sprite not available
                     ctx.fillStyle = '#00ffff'; // Cyan for consumables
