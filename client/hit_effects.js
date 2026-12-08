@@ -8,7 +8,8 @@
 //
 // The server reports each blow as a combat message with attacker_id, target_id,
 // target_pos, damage, is_crit and target_died. Several blows in one update (your swing,
-// then the monster's reply) play one after another.
+// then the monster's reply) play one after another; a monster's blow can instead be given
+// its own start time, to land in step with its moves (see monster_steps.js).
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -34,17 +35,25 @@
         return n > 0 ? 1 : n < 0 ? -1 : 0;
     }
 
+    // When the next unscheduled blow may start: after any blows still playing, so a fast
+    // exchange doesn't overlap
+    function queueEnd() {
+        return Math.max(now(), ...blows.map(b => b.start + STAGGER_MS));
+    }
+
     // Queue the blows in this update's messages. Returns true if there is anything to play.
-    function add(messages, entities) {
+    // `scheduleFor(message)` may give a blow its own { start, from } (a monster's blow,
+    // timed to its steps by MonsterSteps); the others play one after another from now.
+    function add(messages, entities, scheduleFor = () => null) {
         if (!messages) return false;
         const byId = new Map((entities || []).map(e => [e.id, e]));
-        // Start after any blows still playing, so a fast exchange doesn't overlap
-        let start = Math.max(now(), ...blows.map(b => b.start + STAGGER_MS));
+        let start = queueEnd();
         let added = false;
         for (const m of messages) {
             if (!m.attacker_id || !m.target_id || !m.target_pos) continue;
             const pos = { x: m.target_pos[0], y: m.target_pos[1] };
-            const attacker = byId.get(m.attacker_id);
+            const scheduled = scheduleFor(m);
+            const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             blows.push({
                 attackerId: m.attacker_id,
@@ -54,10 +63,10 @@
                 damage: m.damage,
                 crit: m.is_crit === true,
                 died: m.target_died === true,
-                start,
+                start: scheduled ? scheduled.start : start,
             });
-            start += STAGGER_MS;
             added = true;
+            if (!scheduled) start += STAGGER_MS;
         }
         return added;
     }
@@ -180,5 +189,5 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, active, pose, drawOverlays, whiteSprite };
+    window.HitEffects = { add, queueEnd, active, pose, drawOverlays, whiteSprite };
 })();

@@ -107,6 +107,14 @@ impl GameObjectSchema {
                 label: Some("Monster".to_string()),
             },
             FieldSchema {
+                name: "speed".to_string(),
+                field_type: "Option<f32>".to_string(),
+                optional: true,
+                default: Some("1.0".to_string()),
+                show_for_types: vec!["character".to_string()],
+                label: Some("Speed (0-2, actions per round)".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

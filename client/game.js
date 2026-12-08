@@ -11,6 +11,7 @@ let spriteSheetLoaded = false;
 let statusDiv = null;
 let myPlayerId = null;  // Store this client's own player ID
 let lastOwnPosition = null;  // Where our character last stood alive (the camera stays there after we fall)
+let lastViewport = null;  // The squares the last frame showed: { minX, maxX, minY, maxY }
 
 // Outline colors that tell you apart from your teammates (the player list uses the same ones)
 const MY_COLOR = '#00ff00';
@@ -38,14 +39,18 @@ function bopOffset(entity) {
     return phase < BOP_PERIOD_MS / 2 ? -BOP_PIXELS : 0;
 }
 
-// Redraw every frame while hit effects play (the 125 ms redraw timer is too coarse for them)
+// Redraw every frame while hit effects or monster steps play (the 125 ms redraw timer is
+// too coarse for them)
 let animating = false;
 function startAnimationLoop() {
     if (animating) return;
     animating = true;
     const step = () => {
         if (gameState) render();
-        if (window.HitEffects.active()) {
+        // Both, not ||: each drops its finished animations as it checks
+        const hits = window.HitEffects.active();
+        const steps = window.MonsterSteps.active();
+        if (hits || steps) {
             requestAnimationFrame(step);
         } else {
             animating = false;
@@ -286,6 +291,7 @@ function render() {
     viewportMaxX = Math.min(gameState.width - 1, viewportMaxX);
     viewportMinY = Math.max(0, viewportMinY);
     viewportMaxY = Math.min(gameState.height - 1, viewportMaxY);
+    lastViewport = { minX: viewportMinX, maxX: viewportMaxX, minY: viewportMinY, maxY: viewportMaxY };
     
     // Calculate offset to center the viewport on canvas
     const offsetX = (viewportMinX - idealViewportMinX) * TILE_SIZE;
@@ -576,15 +582,22 @@ function render() {
     // Draw all entities (player + AI) on top of everything on the floor: stairs, items and chests
     if (gameState.entities) {
         for (const entity of gameState.entities) {
-            // Check if entity is within viewport
-            if (entity.x < viewportMinX || entity.x > viewportMaxX ||
-                entity.y < viewportMinY || entity.y > viewportMaxY) {
+            // A monster still playing its steps is drawn where its steps have got to, not
+            // where the server says it ended up (MonsterSteps)
+            const step = window.MonsterSteps.pose(entity.id);
+            const ex = step ? step.x : entity.x;
+            const ey = step ? step.y : entity.y;
+            const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+
+            // Check if entity is within viewport (mid-hop it may be partly in)
+            if (ex <= viewportMinX - 1 || ex >= viewportMaxX + 1 ||
+                ey <= viewportMinY - 1 || ey >= viewportMaxY + 1) {
                 continue; // Skip entities outside viewport
             }
             
             // Calculate position relative to viewport, with offset to center on canvas
-            const viewportX = entity.x - viewportMinX;
-            const viewportY = entity.y - viewportMinY;
+            const viewportX = ex - viewportMinX;
+            const viewportY = ey - viewportMinY;
             const destX = viewportX * TILE_SIZE + offsetX;
             const destY = viewportY * TILE_SIZE + offsetY;
             
@@ -604,12 +617,13 @@ function render() {
                 ctx.imageSmoothingEnabled = false; // Pixel art should not be smoothed
                 
                 // Draw around the character's feet, so a hit can tip it like a figurine.
-                // Lunges and recoils (HitEffects) shift and tilt it; the idle bop lifts it.
+                // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it.
                 const pose = window.HitEffects.pose(entity.id);
-                ctx.translate(destX + TILE_SIZE / 2 + pose.dx, destY + TILE_SIZE + bopOffset(entity) + pose.dy);
+                const lift = step ? step.lift : bopOffset(entity);
+                ctx.translate(destX + TILE_SIZE / 2 + pose.dx, destY + TILE_SIZE - lift + pose.dy);
                 ctx.rotate(pose.angle);
                 // Sprite naturally faces LEFT, so we flip when facing RIGHT
-                if (entity.facing_right === true) {
+                if (facingRight === true) {
                     ctx.scale(-1, 1);
                 }
                 const x = -TILE_SIZE / 2;
@@ -729,6 +743,9 @@ function updateHealthBar() {
         if (document.getElementById('defenseValue')) {
             document.getElementById('defenseValue').textContent = '-';
         }
+        if (document.getElementById('speedValue')) {
+            document.getElementById('speedValue').textContent = '-';
+        }
         if (document.getElementById('critChanceValue')) {
             document.getElementById('critChanceValue').textContent = '-';
         }
@@ -766,6 +783,11 @@ function updateHealthBar() {
         document.getElementById('defenseValue').textContent = (player.defense || 0).toString();
     }
     
+    // Update speed: actions per round, sent in hundredths (100 = 1.0)
+    if (document.getElementById('speedValue')) {
+        document.getElementById('speedValue').textContent = ((player.speed ?? 100) / 100).toFixed(1);
+    }
+    
     // Update crit chance value
     if (document.getElementById('critChanceValue')) {
         document.getElementById('critChanceValue').textContent = (player.crit_chance_percent || 0).toString() + '%';
@@ -777,12 +799,36 @@ function updateHealthBar() {
     }
 }
 
+// Play what happened since the last update: first any blows the players struck, then the
+// monster phase step by step, each monster's blows landing in time with its moves.
+// Returns true if there is anything to animate.
+function playRound(messages, steps, entities) {
+    // Pair each monster attack step with its blow message, in order
+    const unpaired = messages.slice();
+    const paired = new Map();  // message -> attack step
+    const attackSteps = steps.filter(s => s.kind === 'attack');
+    for (const step of attackSteps) {
+        const i = unpaired.findIndex(m => m.attacker_id === step.entity_id &&
+            m.target_pos && m.target_pos[0] === step.to[0] && m.target_pos[1] === step.to[1]);
+        if (i >= 0) paired.set(unpaired.splice(i, 1)[0], step);
+    }
+
+    // Players' blows (your swing) play first; the monsters answer after them
+    let playing = window.HitEffects.add(unpaired, entities);
+    if (steps.length === 0) return playing;
+    const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
+    const timing = new Map(scheduled.map(a => [a.step, a]));
+    window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
+    return true;
+}
+
 // Handle game state updates
 async function handleGameStateUpdate(newGameState) {
     try {
         // A new map (next level or a restart): where we fell on the old one means nothing here
         if (gameState && newGameState.map_version !== gameState.map_version) {
             lastOwnPosition = null;
+            window.MonsterSteps.clear();
         }
         gameState = newGameState;
     
@@ -829,14 +875,11 @@ async function handleGameStateUpdate(newGameState) {
     }
     
     // Process all messages from server (combat, level events, system)
-    if (gameState.messages && gameState.messages.length > 0) {
-        if (window.GameConsole) {
-            window.GameConsole.processMessages(gameState.messages);
-        }
-        // Play any blows in them: lunge, flash, spark, damage number
-        if (window.HitEffects.add(gameState.messages, gameState.entities)) {
-            startAnimationLoop();
-        }
+    if (gameState.messages && gameState.messages.length > 0 && window.GameConsole) {
+        window.GameConsole.processMessages(gameState.messages);
+    }
+    if (playRound(gameState.messages || [], gameState.monster_steps || [], gameState.entities)) {
+        startAnimationLoop();
     }
     
     // "You died" screen: shown while we're dead, gone when we're back
@@ -1068,6 +1111,15 @@ let keysPressed = new Set();
 let movementInterval = null;
 const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
 
+// A move pressed while monsters are still stepping, sent as soon as they finish
+let queuedAction = null;
+let queuedSend = null;
+
+function isOnScreen(x, y) {
+    return !lastViewport || (x >= lastViewport.minX && x <= lastViewport.maxX &&
+        y >= lastViewport.minY && y <= lastViewport.maxY);
+}
+
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
 // the turn on the server, so there's no point sending them.
 function isBlockedMove(action) {
@@ -1114,6 +1166,26 @@ function sendMovementCommand() {
     
     if (action && isBlockedMove(action)) {
         keysPressed.clear();
+        return;
+    }
+    
+    // Let the monsters on screen finish their steps first, then send it straight away,
+    // even if the key was let go meanwhile
+    const wait = window.MonsterSteps.busyFor(isOnScreen);
+    if (action && wait > 0) {
+        queuedAction = action;
+        if (!queuedSend) {
+            queuedSend = setTimeout(() => {
+                queuedSend = null;
+                const queued = queuedAction;
+                queuedAction = null;
+                if (!queued || !ws || ws.readyState !== WebSocket.OPEN) return;
+                if (!gameState || !gameState.is_my_turn || isBlockedMove(queued)) return;
+                ws.send(JSON.stringify({ action: queued, confirm_stairs: null, confirm_restart: null }));
+                stopMovementInterval();
+                keysPressed.clear();
+            }, wait);
+        }
         return;
     }
     
