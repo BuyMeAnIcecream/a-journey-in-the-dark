@@ -12,6 +12,9 @@
 // its own start time, to land in step with its moves (see monster_steps.js).
 //
 // Picking up gold (a Loot message) floats a gold "+N" and a coin up from the square.
+//
+// A level up (a LevelUp message) makes the dwarf hop like a lifted figurine, rings the
+// square with light, and floats "LEVEL UP" up from it.
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -22,6 +25,11 @@
     const PUFF_MS = 450;
     const POP_MS = 1000;         // "+N" when gold is picked up
     const GOLD = '#ffd23f';
+    const LEVEL_MS = 1500;       // the whole level-up celebration
+    const LEVEL_HOP_MS = 420;    // the dwarf's hop at the start of it
+    const LEVEL_HOP_PX = 9;
+    const LEVEL_RING_MS = 650;
+    const LEVEL_COLOR = '#b9a3ff';
 
     const LUNGE_PX = 8;
     const LUNGE_TILT = 0.21;     // radians, about 12 degrees
@@ -32,6 +40,8 @@
     let blows = [];
     // Each gold pickup: { pos: {x, y}, amount, start }
     let pops = [];
+    // Each level up: { entityId, pos: {x, y}, level, start }
+    let ups = [];
 
     function now() {
         return performance.now();
@@ -88,6 +98,27 @@
         return added;
     }
 
+    // Queue a celebration for each level up in this update's messages, starting at `start`
+    // (after the blow that earned it). Several level ups at once for one dwarf play once.
+    // Returns true if any.
+    function addLevelUps(messages, start = now()) {
+        let added = false;
+        const seen = new Set();
+        for (const m of messages || []) {
+            if (m.message_type !== 'LevelUp' || !m.target_id || !m.target_pos) continue;
+            if (seen.has(m.target_id)) {
+                // Two levels in one go: just show the higher one
+                const up = ups.find(u => u.entityId === m.target_id && u.start === start);
+                if (up) up.level = Math.max(up.level, m.damage);
+                continue;
+            }
+            seen.add(m.target_id);
+            ups.push({ entityId: m.target_id, pos: { x: m.target_pos[0], y: m.target_pos[1] }, level: m.damage, start });
+            added = true;
+        }
+        return added;
+    }
+
     function contactTime(b) {
         return b.start + LUNGE_MS * CONTACT;
     }
@@ -99,7 +130,8 @@
     function active(t = now()) {
         blows = blows.filter(b => t < endTime(b));
         pops = pops.filter(p => t < p.start + POP_MS);
-        return blows.length > 0 || pops.length > 0;
+        ups = ups.filter(u => t < u.start + LEVEL_MS);
+        return blows.length > 0 || pops.length > 0 || ups.length > 0;
     }
 
     // How to draw one character right now: offset in pixels, tilt in radians (around its
@@ -129,10 +161,16 @@
                 }
             }
         }
+        // A level up lifts the dwarf off the board like a figurine and sets it back down
+        for (const up of ups) {
+            if (up.entityId !== entityId) continue;
+            const u = (t - up.start) / LEVEL_HOP_MS;
+            if (u > 0 && u < 1) p.dy -= LEVEL_HOP_PX * Math.sin(Math.PI * u);
+        }
         return p;
     }
 
-    // Sparks and dust, drawn over the characters on the game canvas.
+    // Sparks, dust and the level-up ring, drawn over the characters on the game canvas.
     // toScreen(x, y) gives a map square's top-left corner on the canvas.
     function drawOverlays(ctx, toScreen, tile, t = now()) {
         for (const b of blows) {
@@ -176,10 +214,11 @@
 
             ctx.restore();
         }
+        drawLevelUps(ctx, toScreen, tile, t);
     }
 
-    // Damage numbers and gold pickups. Drawn on the UI canvas, which sits above the lighting,
-    // so the dark never dims them.
+    // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
+    // the lighting, so the dark never dims them.
     function drawText(ctx, toScreen, tile, t = now()) {
         const scale = ctx.getTransform().a || 1;
         const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer
@@ -206,6 +245,22 @@
             ctx.textBaseline = 'bottom';
             outlined(b.crit ? `${b.damage}!` : `${b.damage}`, snap(x + tile / 2), snap(y + 4 - rise),
                 b.crit ? '#ffd23f' : '#ffffff');
+            ctx.restore();
+        }
+
+        // "LEVEL UP" rising from the top of the square (its ring and motes are in drawOverlays)
+        for (const up of ups) {
+            const u0 = t - up.start;
+            if (u0 < 0 || u0 >= LEVEL_MS) continue;
+            const { x, y } = toScreen(up.pos.x, up.pos.y);
+            const u = u0 / LEVEL_MS;
+            const rise = 18 * Math.sin(Math.min(1, u * 1.6) * Math.PI / 2);
+            ctx.save();
+            ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+            ctx.font = 'bold 12px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            outlined('LEVEL UP', snap(x + tile / 2), snap(y + 2 - rise), LEVEL_COLOR);
             ctx.restore();
         }
 
@@ -238,6 +293,41 @@
         }
     }
 
+    // Level up: a ring of light spreading from the dwarf's feet and motes drifting up (the
+    // "LEVEL UP" words are drawn by drawText)
+    function drawLevelUps(ctx, toScreen, tile, t) {
+        for (const up of ups) {
+            const u0 = t - up.start;
+            if (u0 < 0 || u0 >= LEVEL_MS) continue;
+            const { x, y } = toScreen(up.pos.x, up.pos.y);
+            const cx = x + tile / 2;
+            const feet = y + tile - 3;
+            ctx.save();
+
+            if (u0 < LEVEL_RING_MS) {
+                const u = u0 / LEVEL_RING_MS;
+                ctx.globalAlpha = 1 - u;
+                ctx.strokeStyle = LEVEL_COLOR;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.ellipse(cx, feet, 4 + u * 16, (4 + u * 16) * 0.4, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Motes: little squares rising around the dwarf
+            const um = u0 / LEVEL_MS;
+            ctx.globalAlpha = 1 - um;
+            ctx.fillStyle = LEVEL_COLOR;
+            for (let i = 0; i < 6; i++) {
+                const side = (i % 2 ? 1 : -1) * (5 + (i * 7) % 9);
+                const lift = (u0 / 1000) * (18 + i * 4) + i * 3;
+                ctx.fillRect(Math.round(cx + side), Math.round(feet - 6 - lift), 2, 2);
+            }
+
+            ctx.restore();
+        }
+    }
+
     // A white copy of a sprite, for the hit flash (one small canvas, reused)
     const flashCanvas = document.createElement('canvas');
     function whiteSprite(sheet, sx, sy, size, alpha) {
@@ -252,5 +342,5 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, addLoot, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
+    window.HitEffects = { add, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
 })();

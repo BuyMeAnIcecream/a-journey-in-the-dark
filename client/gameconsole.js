@@ -45,6 +45,9 @@ function addMessage(message) {
         case 'Loot':
             className = 'loot';
             break;
+        case 'LevelUp':
+            className = 'levelup';
+            break;
         default:
             className = '';
     }
