@@ -47,9 +47,11 @@
     }
 
     // Lay out this phase's steps from `startAt`. Replaces anything still playing: the new
-    // steps start from where the last ones ended. Returns, for each attack step in order,
+    // steps start from where the last ones ended. With `withinMs`, each monster's actions are
+    // sped up to end within that long, so they finish before the next phase arrives (exploring,
+    // a phase comes with every step you take). Returns, for each attack step in order,
     // { step, start, from } so its blow can be played at the right moment.
-    function play(steps, startAt = now()) {
+    function play(steps, startAt = now(), withinMs = null) {
         tracks = new Map();
         const attacks = [];
         for (const step of steps || []) {
@@ -64,9 +66,25 @@
             const end = start + (step.kind === 'move' ? t.hop : ATTACK_MS);
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
-            track.push({ kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy });
-            if (step.kind === 'attack') attacks.push({ step, start, from });
+            track.push({ kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy, step });
         }
+        for (const track of tracks.values()) {
+            const length = track[track.length - 1].end - startAt;
+            if (withinMs == null || length <= withinMs) continue;
+            const k = withinMs / length;
+            for (const s of track) {
+                s.start = startAt + (s.start - startAt) * k;
+                s.end = startAt + (s.end - startAt) * k;
+            }
+        }
+        for (const track of tracks.values()) {
+            for (const s of track) {
+                if (s.kind === 'attack') attacks.push({ step: s.step, start: s.start, from: s.from });
+            }
+        }
+        // In the order the server sent them, as the caller pairs them with blows
+        const order = new Map((steps || []).map((s, i) => [s, i]));
+        attacks.sort((a, b) => order.get(a.step) - order.get(b.step));
         return attacks;
     }
 
