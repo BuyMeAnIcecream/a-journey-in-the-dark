@@ -42,6 +42,8 @@ The player dwarves are the game's own art, in `assets/dwarves.png`. Each player 
 python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png
 ```
 
+The script also redraws all the dwarves with one shared 16-color palette, which gives them the flat bands of color of pixel art. Change the count with `--colors`, or pass `--colors 0` to keep every shade.
+
 Everything else still uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles, which the game's own art will replace over time. Its license does not allow redistribution, so those images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each missing object as a colored square.
 
 ## Editing content

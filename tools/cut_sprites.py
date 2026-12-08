@@ -4,10 +4,13 @@
 The input is one image with characters in a row on a flat magenta (#FF00FF) background,
 like the art in art/. Each character is cut out, the magenta is made transparent (pixels
 half-blended with it become the outline color), and all of them are scaled the same
-amount into square cells with their feet on the bottom edge. The output is one row of
-SIZE x SIZE cells, in the same order as the input.
+amount into square cells with their feet on the bottom edge. Last, every sprite is
+redrawn with one small shared palette (COLORS colors), which gives the flat bands of
+color pixel art has instead of the in-between shades that shrinking leaves. The output
+is one row of SIZE x SIZE cells, in the same order as the input.
 
     python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png
+    python3 tools/cut_sprites.py art/dwarves-source.webp /tmp/dwarves.png --colors 0  # keep every shade
     python3 tools/cut_sprites.py art/dwarves-source.webp /tmp/dwarves-64.png --size 64
 """
 import argparse
@@ -59,6 +62,22 @@ def shrink(cell, size):
     return small
 
 
+def reduce_colors(sheet, colors):
+    """Redraw the visible pixels with one palette of at most `colors` colors, no dithering.
+
+    The palette is picked from every sprite at once, so the same leather or steel gets the
+    same colors on each figure."""
+    alpha = sheet.getchannel('A')
+    visible = [p[:3] for p, a in zip(sheet.getdata(), alpha.getdata()) if a]
+    sample = Image.new('RGB', (len(visible), 1))
+    sample.putdata(visible)
+    palette = sample.quantize(colors, method=Image.Quantize.MEDIANCUT, kmeans=4)
+    flat = sheet.convert('RGB').quantize(palette=palette, dither=Image.Dither.NONE)
+    out = flat.convert('RGBA')
+    out.putalpha(alpha)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('input')
@@ -66,6 +85,8 @@ def main():
     parser.add_argument('--size', type=int, default=32, help='cell size in pixels (default 32)')
     parser.add_argument('--min-width', type=int, default=40,
                         help='narrower column runs are treated as specks, not figures')
+    parser.add_argument('--colors', type=int, default=16,
+                        help='size of the shared palette (default 16; 0 keeps every shade)')
     args = parser.parse_args()
 
     im = Image.open(args.input).convert('RGBA')
@@ -83,8 +104,11 @@ def main():
         cell = Image.new('RGBA', (side, side), (0, 0, 0, 0))
         cell.paste(f, ((side - f.width) // 2, side - f.height))
         sheet.alpha_composite(shrink(cell, args.size), (i * args.size, 0))
+    if args.colors:
+        sheet = reduce_colors(sheet, args.colors)
     sheet.save(args.output)
-    print(f'{len(figures)} sprites, {args.size}x{args.size} each -> {args.output}')
+    palette = f', {args.colors} colors' if args.colors else ''
+    print(f'{len(figures)} sprites, {args.size}x{args.size} each{palette} -> {args.output}')
 
 
 if __name__ == '__main__':
