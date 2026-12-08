@@ -158,5 +158,16 @@
         ctx.restore();
     }
 
-    window.ShopMenu = { isOpen, open, close, update, handleKey, draw };
+    // What the key hint under the game should say: null while the menu is closed, otherwise
+    // whether the picked item can be bought and, if not, how much gold is missing.
+    function hint(state, myId) {
+        if (!isOpen()) return null;
+        const shop = findShop(state);
+        const item = shop && shop.items[selected];
+        if (!item) return null;
+        const gold = myGold(state, myId);
+        return { canBuy: gold >= item.price, missing: Math.max(0, item.price - gold) };
+    }
+
+    window.ShopMenu = { isOpen, open, close, update, handleKey, draw, hint };
 })();
