@@ -36,6 +36,16 @@ pub struct Entity {
     /// Gold this player has picked up. Starts at 0 on every new dungeon.
     #[serde(default)]
     pub gold: u32,
+    /// A dwarf's level, from 1. Monsters stay at 1.
+    #[serde(default = "first_level")]
+    pub level: u32,
+    /// XP earned toward the next level; it starts over at 0 on every level up.
+    #[serde(default)]
+    pub xp: u32,
+}
+
+fn first_level() -> u32 {
+    1
 }
 
 /// Energy one action costs; speed and energy are both counted in hundredths of an action.
@@ -49,7 +59,7 @@ fn default_speed() -> u32 {
 
 /// Half full, so anything with speed 0.5 or more acts on its first round and a skipped or
 /// extra action lands mid-cycle rather than on first contact.
-fn starting_energy() -> u32 {
+pub fn starting_energy() -> u32 {
     ENERGY_PER_ACTION / 2
 }
 
@@ -96,6 +106,8 @@ impl Entity {
             speed: default_speed(),
             energy: starting_energy(),
             gold: 0,
+            level: 1,
+            xp: 0,
         }
     }
 

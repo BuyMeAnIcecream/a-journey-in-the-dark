@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Chance that a new dungeon has a shop: 0 or 1 of them, on the first level only. Stairs don't
-/// lead to a second level yet, so for now every dungeon is the first level.
+/// Chance that a new level has a shop: 0 or 1 of them.
 pub const SHOP_CHANCE: f64 = 0.5;
 
 /// How many items a shop offers to choose from.

@@ -6,6 +6,7 @@ pub enum MessageType {
     LevelEvent,
     System,
     Loot,
+    LevelUp,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -107,6 +108,23 @@ impl GameMessage {
             attacker: None,
             target: Some(player),
             damage: Some(amount),
+            target_health_after: None,
+            target_died: None,
+            is_crit: None,
+            attacker_id: None,
+            target_id: Some(player_id),
+            target_pos: Some(pos),
+        }
+    }
+
+    /// `player` reached `level` at `pos`. target_id lets the client celebrate over them.
+    pub fn level_up(player: String, player_id: String, level: u32, pos: [usize; 2]) -> Self {
+        Self {
+            message_type: MessageType::LevelUp,
+            text: format!("{} reached level {}!", player, level),
+            attacker: None,
+            target: Some(player),
+            damage: Some(level),
             target_health_after: None,
             target_died: None,
             is_crit: None,

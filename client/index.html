@@ -227,6 +227,36 @@
             font-weight: bold;
         }
         
+        #console .message.levelup {
+            color: #b9a3ff;
+            font-weight: bold;
+        }
+
+        /* Your dwarf level and an XP bar toward the next one */
+        #healthBar .level-value {
+            color: #b9a3ff;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        #healthBar .xp-bar {
+            margin-top: 6px;
+            height: 6px;
+            background: #222;
+            border: 1px solid #444;
+            overflow: hidden;
+        }
+        #healthBar .xp-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(to right, #7a5cff, #b9a3ff);
+            transition: width 0.3s ease;
+        }
+        #healthBar .xp-text {
+            margin-top: 3px;
+            font-size: 11px;
+            color: #888;
+        }
+
         #console .message.loot,
         .gold-value {
             color: #ffd23f;
@@ -427,6 +457,249 @@
             color: #ffd23f;
             text-shadow: 1px 1px 0 #000;
         }
+
+        /* Standing on the stairs: a small prompt at the bottom of the game view */
+        #stairsPrompt {
+            position: absolute;
+            left: 50%;
+            bottom: 12px;
+            z-index: 15;
+            transform: translate(-50%, 8px);
+            padding: 7px 12px;
+            border: 1px solid #5a4a2a;
+            background: rgba(10, 8, 6, 0.88);
+            box-shadow: 0 0 14px rgba(255, 170, 60, 0.18);
+            width: max-content;
+            max-width: 280px;
+            text-align: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        #stairsPrompt.shown {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+        #stairsPrompt .where {
+            font-size: 11px;
+            color: #c9b48a;
+            margin-bottom: 4px;
+        }
+        #stairsPrompt .keys {
+            font-size: 12px;
+            color: #e8e0d0;
+        }
+        #stairsPrompt kbd, #victoryScreen kbd {
+            display: inline-block;
+            min-width: 14px;
+            padding: 0 4px;
+            margin-right: 4px;
+            border: 1px solid #8a7a5a;
+            border-bottom-width: 2px;
+            background: #1e1a14;
+            color: #ffd23f;
+            font: inherit;
+            font-size: 11px;
+        }
+        #stairsPrompt .stay {
+            color: #8a8478;
+            margin-left: 10px;
+        }
+
+        /* The boss's health, across the top of the game view once he's in sight */
+        #bossBar {
+            position: absolute;
+            top: 10px;
+            left: 30px;
+            right: 30px;
+            z-index: 15;
+            pointer-events: none;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+        #bossBar.shown {
+            opacity: 1;
+        }
+        #bossBar .name {
+            font-size: 11px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            color: #ff6a4a;
+            text-shadow: 1px 1px 0 #000, 0 0 8px rgba(255, 40, 20, 0.6);
+            margin-bottom: 3px;
+        }
+        #bossBar .track {
+            height: 6px;
+            border: 1px solid #000;
+            background: #2a0d0d;
+            box-shadow: 0 0 0 1px #6a2020;
+        }
+        #bossBar .fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(#e83a2a, #9a1a12);
+            transition: width 0.3s ease;
+        }
+
+        /* Between levels: the view goes dark, the level's card shows, then the new level fades in */
+        #levelCard {
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 16px;
+            text-align: center;
+            pointer-events: none;
+            background: #000;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.7s ease, visibility 0s linear 0.7s;
+        }
+        #levelCard.dark {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.45s ease;
+        }
+        #levelCard.instant {
+            transition: none;
+        }
+        /* A torch somewhere behind the words */
+        #levelCard::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at 50% 52%, rgba(255, 150, 60, 0.16) 0%, rgba(255, 120, 40, 0.05) 32%, transparent 60%);
+            animation: torch 2.4s ease-in-out infinite alternate;
+        }
+        @keyframes torch {
+            0% { opacity: 0.75; }
+            35% { opacity: 1; }
+            60% { opacity: 0.85; }
+            100% { opacity: 1; }
+        }
+        #levelCard > * {
+            position: relative;
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 0.6s ease, transform 0.6s ease;
+        }
+        #levelCard.words > * {
+            opacity: 1;
+            transform: none;
+        }
+        #levelCard.words .rule { transition-delay: 0.1s; }
+        #levelCard.words .name { transition-delay: 0.25s; }
+        #levelCard.words .leader { transition-delay: 0.55s; }
+        #levelCard .depth {
+            font-size: 11px;
+            letter-spacing: 5px;
+            color: #b89b5e;
+        }
+        #levelCard .rule {
+            width: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, #b89b5e, transparent);
+            transition: width 0.9s ease, opacity 0.6s ease;
+        }
+        #levelCard.words .rule {
+            width: 160px;
+        }
+        #levelCard .name {
+            font-size: 24px;
+            font-weight: bold;
+            color: #f0e6d2;
+            text-shadow: 0 0 14px rgba(255, 160, 70, 0.35), 2px 2px 0 #000;
+        }
+        #levelCard .leader {
+            margin-top: 6px;
+            font-size: 12px;
+            color: #9a9284;
+        }
+
+        /* The party won */
+        #victoryScreen {
+            position: absolute;
+            inset: 0;
+            z-index: 25;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 16px;
+            text-align: center;
+            background: radial-gradient(ellipse at center, rgba(30, 22, 0, 0.6) 0%, rgba(20, 14, 0, 0.82) 55%, rgba(5, 4, 0, 0.95) 100%);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 1s ease, visibility 0s linear 1s;
+        }
+        #victoryScreen.shown {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 1s ease;
+        }
+        #victoryScreen .title {
+            font-size: 38px;
+            font-weight: bold;
+            letter-spacing: 6px;
+            color: #ffd23f;
+            text-shadow: 0 0 16px rgba(255, 200, 60, 0.7), 3px 3px 0 #000;
+            transform: scale(1.25);
+            transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        #victoryScreen.shown .title {
+            transform: scale(1);
+        }
+        #victoryQuote {
+            font-size: 13px;
+            font-style: italic;
+            color: #e8dcc0;
+            text-shadow: 1px 1px 0 #000;
+        }
+        #victoryCause {
+            font-size: 12px;
+            color: #b8b0a0;
+            text-shadow: 1px 1px 0 #000;
+        }
+        #victoryParty {
+            font-size: 12px;
+            text-shadow: 1px 1px 0 #000;
+        }
+        #victoryStats {
+            display: flex;
+            gap: 12px;
+            font-size: 12px;
+            color: #b8b0a0;
+            text-shadow: 1px 1px 0 #000;
+        }
+        #victoryStats b {
+            color: #fff;
+            font-size: 15px;
+        }
+        #playAgain {
+            margin-top: 8px;
+            padding: 7px 16px;
+            font: inherit;
+            font-size: 13px;
+            font-weight: bold;
+            color: #1a1406;
+            background: #ffd23f;
+            border: none;
+            border-bottom: 3px solid #b08a1a;
+            cursor: pointer;
+        }
+        #playAgain:hover {
+            background: #ffe070;
+        }
+        #victoryScreen .or {
+            font-size: 11px;
+            color: #8a8478;
+        }
     </style>
 </head>
 <body>
@@ -467,6 +740,12 @@
                 </div>
             </div>
             <div class="stat">
+                <div class="stat-label">Level</div>
+                <div class="stat-value level-value" id="levelValue">-</div>
+                <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
+                <div class="xp-text" id="xpText"></div>
+            </div>
+            <div class="stat">
                 <div class="stat-label">Gold</div>
                 <div class="stat-value gold-value"><span class="coin"></span><span id="goldValue">0</span></div>
             </div>
@@ -505,6 +784,18 @@
                 <div id="deathStats"></div>
                 <div id="deathNext"></div>
             </div>
+            <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
+            <div id="stairsPrompt"><div class="where"></div><div class="keys"><kbd>Enter</kbd>Descend<span class="stay"><kbd>Esc</kbd>Stay</span></div></div>
+            <div id="victoryScreen">
+                <div class="title">VICTORY</div>
+                <div id="victoryQuote">Heavy is the head that wears the crown.</div>
+                <div id="victoryCause"></div>
+                <div id="victoryParty"></div>
+                <div id="victoryStats"></div>
+                <button id="playAgain">Play again</button>
+                <div class="or">or press <kbd>Enter</kbd></div>
+            </div>
+            <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div></div>
         </div>
     </div>
     <div id="status">Connecting...</div>
@@ -518,6 +809,7 @@
     <script src="/client/monster_steps.js"></script>
     <script src="/client/death_screen.js"></script>
     <script src="/client/shop_menu.js"></script>
+    <script src="/client/level_flow.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>

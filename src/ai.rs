@@ -340,7 +340,7 @@ mod tests {
     }
 
     fn registry() -> GameObjectRegistry {
-        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new() })
+        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default() })
     }
 
     #[test]
