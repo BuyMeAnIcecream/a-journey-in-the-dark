@@ -1,12 +1,92 @@
 [[game_objects]]
 id = "wall_dirt_top"
-name = "Dirt Wall (Top)"
+name = "Wall"
 object_type = "tile"
 walkable = false
 sprite_sheet = "dungeon.png"
 [[game_objects.sprites]]
 x = 0
 y = 0
+
+[[game_objects.sprites]]
+x = 8
+y = 1
+
+[[game_objects.sprites]]
+x = 9
+y = 1
+
+
+[[game_objects]]
+id = "wall_face"
+name = "Wall face"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "dungeon.png"
+[[game_objects.sprites]]
+x = 0
+y = 1
+
+[[game_objects.sprites]]
+x = 1
+y = 1
+
+[[game_objects.sprites]]
+x = 2
+y = 1
+
+[[game_objects.sprites]]
+x = 3
+y = 1
+
+
+[[game_objects]]
+id = "wall_rim_north"
+name = "Wall rim, north"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "dungeon.png"
+[[game_objects.sprites]]
+x = 4
+y = 1
+
+
+[[game_objects]]
+id = "wall_rim_west"
+name = "Wall rim, west"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "dungeon.png"
+[[game_objects.sprites]]
+x = 5
+y = 1
+
+
+[[game_objects]]
+id = "wall_rim_east"
+name = "Wall rim, east"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "dungeon.png"
+[[game_objects.sprites]]
+x = 6
+y = 1
+
+
+[[game_objects]]
+id = "wall_shadow"
+name = "Wall shadow"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "dungeon.png"
+[[game_objects.sprites]]
+x = 7
+y = 1
 
 
 [[game_objects]]
