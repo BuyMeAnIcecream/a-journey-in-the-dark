@@ -37,7 +37,7 @@ Speed is deterministic, with no dice roll. Players can learn a monster's rhythm 
 
 ## Co-op
 
-Players stay at speed 1.0, one action each per round, so the player phase is unchanged.
+Players stay at speed 1.0, one action each per round, so the player phase is unchanged. Only dwarves in a fight (a monster within `AGGRO_RANGE`) take part in a round; the rest walk freely, and their steps tick the monsters only while nobody is fighting (see the README).
 
 When haste or slow effects arrive, the same energy rule extends to players. A player with energy left gets another action in the same player phase, and the phase ends when every player is out of energy.
 

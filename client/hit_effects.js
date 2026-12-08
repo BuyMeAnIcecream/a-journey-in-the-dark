@@ -71,6 +71,9 @@
     // Each item effect: { kind, pos: {x, y}, targetId, text, color, big, hurt, died, start, row }
     // (row: how many other words were already rising from that square, to stack above them)
     let effects = [];
+    // Called with (message, when it lands as a performance.now() time) for each blow queued,
+    // so a sound can land with it
+    let onBlow = null;
 
     function now() {
         return performance.now();
@@ -100,8 +103,7 @@
             const scheduled = scheduleFor(m);
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
-            const blowStart = scheduled ? scheduled.start : start;
-            blows.push({
+            const blow = {
                 attackerId: m.attacker_id,
                 targetId: m.target_id,
                 dir,
@@ -111,10 +113,12 @@
                 died: m.target_died === true,
                 spilled: m.effect === 'spilled',
                 floatText: m.float_text || null,
-                start: blowStart,
-            });
-            // When it lands, so what it set off can follow it (addEffects)
-            m._contact = blowStart + LUNGE_MS * CONTACT;
+                start: scheduled ? scheduled.start : start,
+            };
+            blows.push(blow);
+            // When it lands, so what it set off can follow it (addEffects), and its sound with it
+            m._contact = contactTime(blow);
+            if (onBlow) onBlow(m, m._contact);
             added = true;
             if (!scheduled) start += STAGGER_MS;
         }
@@ -521,5 +525,9 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
+    function setOnBlow(fn) {
+        onBlow = fn;
+    }
+
+    window.HitEffects = { add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();
