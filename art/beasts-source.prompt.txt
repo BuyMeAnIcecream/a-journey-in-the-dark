@@ -1,0 +1,12 @@
+Gemini app, a fresh chat ("Pixel Art Sprites"), with a small reference attached: assets/dwarves.png and assets/orcs.png side by side on magenta at 6x. For the giant rat and the troll that the balance-sim branch adds.
+Downloaded through the image's menu (JPEG, 2720x1530): 42.5-pixel blocks, so 64x36 art pixels. Both fit their cells as drawn.
+
+The full request (below) failed several times in a row, in the main "Roguelike Pixel Art" chat and in fresh ones, with Gemini's "I'm having a hard time fulfilling your request" or "I encountered an error". A shorter one in a fresh chat failed once too, and then went through when asked again ("Yes, please try the giant rat and troll sprites again."), on Nano Banana 2.1. Gemini called it a temporary hiccup.
+
+The shorter request that worked:
+
+Pixel art sprites for a dungeon game, in exactly the style of the attached dwarves and orcs: few big flat pixels, light bodies, no outline. Draw two monsters side by side on flat magenta (#FF00FF), each in a 32 by 32 pixel cell, facing left, standing on the bottom: 1. a giant rat, low and long, dusty brown fur, pink ears and long tail. 2. a big hunched troll filling its cell, pale grey stony skin, tusks, long arms, a wooden club. No text.
+
+The full request it replaced:
+
+Two more monsters for the same game, in exactly the style and palette of the attached sprites: few big flat pixels, light bodies against the dark, small stern faces, no outline, never a checker pattern. One row of 2 cells, each exactly 32 by 32 art pixels, so the whole picture is 64 by 32 big pixels on flat magenta (#FF00FF). Each stands on the bottom of its cell, three-quarter view facing left like the orcs. No text, no shadows. 1. a giant rat, low and long, about 20 pixels long and 12 tall, dusty brown fur (#8C7866, shade #6B5A50), pink ears, feet and long tail (#D49473), a small red eye. 2. a troll, huge and hunched, filling the cell, about 30 pixels tall: pale grey stony skin (#9C9AB2, shade #6E6A80), a small head with a tusked underbite, very long arms, a ragged leather loincloth, a big wooden club held low.

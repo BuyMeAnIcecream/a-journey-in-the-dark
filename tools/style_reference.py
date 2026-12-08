@@ -15,7 +15,7 @@ from PIL import Image
 import palette
 
 ROOT = Path(__file__).resolve().parent.parent
-SHEETS = ['dwarves.png', 'orcs.png', 'dungeon.png', 'objects.png', 'flames.png', 'item_icons.png', 'shop.png']
+SHEETS = ['dwarves.png', 'orcs.png', 'dungeon.png', 'objects.png', 'flames.png', 'item_icons.png', 'shop.png', 'beasts.png']
 CELL, SCALE, GAP, COLUMNS = 32, 8, 16, 8
 MAGENTA = (255, 0, 255, 255)
 

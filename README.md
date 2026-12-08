@@ -63,6 +63,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 |---|---|---|---|
 | `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
 | `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
+| `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale` |
 | `dungeon.png` | the wall, eight floors, the stairs | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
