@@ -49,7 +49,7 @@ fn default_speed() -> u32 {
 
 /// Half full, so anything with speed 0.5 or more acts on its first round and a skipped or
 /// extra action lands mid-cycle rather than on first contact.
-fn starting_energy() -> u32 {
+pub fn starting_energy() -> u32 {
     ENERGY_PER_ACTION / 2
 }
 

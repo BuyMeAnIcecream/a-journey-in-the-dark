@@ -125,7 +125,21 @@ pub struct GameUpdate {
     pub messages: Vec<GameMessage>,  // Game messages (combat, level events, system)
     pub stairs_position: Option<(usize, usize)>,  // Position of stairs (goal)
     pub on_stairs: bool,  // Whether the current player is on stairs
-    pub level_complete: bool,  // Whether level is complete (all players confirmed)
+    /// Which level the party is on (from 1), the last one, and the current one's name
+    pub level: u32,
+    pub final_level: u32,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub level_name: Option<String>,
+    /// Who took the party down to this level, for the card between levels
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub descended_by: Option<String>,
+    /// This level's boss, by name; its entity has the ID "boss"
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub boss_name: Option<String>,
+    /// The party won; the victory screen shows `run`
+    pub victory: bool,
+    #[serde(default)]
+    pub run: crate::game_state::RunStats,
     pub all_players_dead: bool,  // Whether all players are dead
     pub restart_confirmed: bool,  // Whether all players confirmed restart
     pub turn_phase: String,  // Current turn phase: "player" or "ai"
@@ -262,7 +276,13 @@ pub fn game_state_to_update(
         messages: Vec::new(),
         stairs_position: game.stairs_position,
         on_stairs,
-        level_complete: false,
+        level: game.level,
+        final_level: game.final_level(),
+        level_name: game.level_name(),
+        descended_by: game.descended_by.clone(),
+        boss_name: game.boss_name(),
+        victory: game.victory,
+        run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
         restart_confirmed: false,
         turn_phase: match game.turn_phase {
@@ -333,7 +353,10 @@ pub async fn generate_map_endpoint(
     };
     
     let mut game_state = if let Some(level) = level_config {
-        GameState::new_with_level(tile_registry, object_registry, Some(level))
+        // A game starts on level 1, so preview the chosen level as if it were the first
+        let mut level = level.clone();
+        level.level_number = 1;
+        GameState::new_with_levels(tile_registry, object_registry, vec![level])
     } else {
         log_debug("[MAP API] Using default map generation (8-12 rooms)");
         GameState::new_with_registry(tile_registry, object_registry)
@@ -356,7 +379,7 @@ pub async fn generate_map_endpoint(
 /// Send the current state to every client. `for_player` is the player whose command caused
 /// the update (None for server-side events such as a disconnect or a restart).
 fn broadcast_state(game: &mut GameState, tx: &Tx, for_player: Option<&str>, messages: Vec<GameMessage>) {
-    broadcast_update(game, tx, for_player, messages, false, false);
+    broadcast_update(game, tx, for_player, messages, false);
 }
 
 /// Broadcast an update. The map goes along only if it changed since the last broadcast
@@ -366,13 +389,11 @@ fn broadcast_update(
     tx: &Tx,
     for_player: Option<&str>,
     messages: Vec<GameMessage>,
-    level_complete: bool,
     restart_confirmed: bool,
 ) {
     let include_map = game.map_version != game.map_version_broadcast;
     let mut update = game_state_to_update(game, for_player, include_map);
     update.messages = messages;
-    update.level_complete = level_complete;
     update.restart_confirmed = restart_confirmed;
     update.all_players_dead = game.are_all_players_dead();
     // Each monster phase is played once, by the broadcast right after it
@@ -390,10 +411,10 @@ fn full_state_json(game: &GameState, player_id: &str) -> Option<String> {
     serde_json::to_string(&update).ok()
 }
 
-/// How long the "YOU DIED" screen stays up before a party wipe restarts the level.
+/// How long the "YOU DIED" screen stays up before a party wipe starts the run over.
 const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(5);  // long enough to read the death screen
 
-/// If every player is dead, restart the level after a short pause and tell everyone.
+/// If every player is dead, start the run over from level 1 after a short pause and tell everyone.
 fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx) {
     if !game.are_all_players_dead() || game.restart_pending {
         return;
@@ -405,8 +426,8 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
         tokio::time::sleep(RESTART_DELAY).await;
         let mut game = state.lock().unwrap();
         if game.restart_pending {
-            game.restart_level();
-            let msg = GameMessage::level_event("Everyone fell. A new dungeon awaits...".to_string());
+            game.new_run();
+            let msg = GameMessage::level_event("Everyone fell. The journey starts over from level 1.".to_string());
             broadcast_state(&mut game, &tx, None, vec![msg]);
         }
     });
@@ -442,9 +463,10 @@ impl AppState {
     fn room(&self, code: &str, capacity: usize) -> Arc<Room> {
         let mut rooms = self.rooms.lock().unwrap();
         rooms.entry(code.to_string()).or_insert_with(|| {
-            let mut game = GameState::new_with_registry(
+            let mut game = GameState::new_with_levels(
                 crate::tile_registry::TileRegistry::load_from_config(&self.config),
                 crate::game_object::GameObjectRegistry::load_from_config(&self.config),
+                self.config.levels.clone(),
             );
             game.capacity = capacity;
             eprintln!("[ROOM] Created room {} for {} player(s)", code, capacity);
@@ -685,8 +707,8 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                             continue;
                         }
                         
-                        let (combat_messages, level_complete, restart_confirmed) = game.handle_command(&cmd, &player_id_clone);
-                        broadcast_update(&mut game, &tx_for_recv, Some(&player_id_clone), combat_messages, level_complete, restart_confirmed);
+                        let (combat_messages, restart_confirmed) = game.handle_command(&cmd, &player_id_clone);
+                        broadcast_update(&mut game, &tx_for_recv, Some(&player_id_clone), combat_messages, restart_confirmed);
                         
                         // If that turn killed the last living player, restart after a short pause
                         schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
