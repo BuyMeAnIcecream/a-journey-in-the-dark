@@ -99,7 +99,7 @@ tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
-├── gen_art.py         asks Gemini's image model for art, with the style guide in front
+├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites
 ```

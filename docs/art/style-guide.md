@@ -1,8 +1,8 @@
 # Art style guide
 
 This is the look of the game's own art. The block under "The prompt block" is sent at the
-top of every image request: `tools/gen_art.py` reads it from this file, and in the Gemini
-app you paste it above your own prompt. Change the look here, in one place.
+top of every image request: paste it above your own prompt in the Gemini app.
+(`tools/gen_art.py`, the API route we don't use, reads it from this file too.) Change the look here, in one place.
 
 The style is the one we landed on in the dwarf sprite chat: the second dwarf lineup
 (`assets/dwarves.png`) and the item icons (`assets/item_icons.png`). Look at those two
