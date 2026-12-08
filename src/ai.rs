@@ -97,8 +97,8 @@ fn take_ai_action(
     let mut min_distance = 6; // 5 + 1 to check if within range
     
     for (px, py) in &player_positions {
-        let dx = if ai_x > *px { ai_x - *px } else { *px - ai_x };
-        let dy = if ai_y > *py { ai_y - *py } else { *py - ai_y };
+        let dx = ai_x.abs_diff(*px);
+        let dy = ai_y.abs_diff(*py);
         let distance = dx.max(dy); // Chebyshev distance (max of dx, dy)
         
         if distance <= 5 && distance < min_distance {
@@ -336,7 +336,9 @@ mod tests {
 
     fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {
         // attack 5, no spread or crits, 100 HP
-        Entity::new(id.to_string(), x, y, id.to_string(), 5, 0, 0, 0, 100, 100, controller)
+        let mut e = Entity::new(id.to_string(), x, y, id.to_string(), 100, controller);
+        e.attack = 5;
+        e
     }
 
     fn registry() -> GameObjectRegistry {

@@ -16,7 +16,8 @@ pub struct Dungeon {
     pub height: usize,
     pub tiles: Vec<Vec<Tile>>,
     pub rooms: Vec<Room>,
-    /// Floor squares something solid stands on (an unsold shop), which nobody can walk onto
+    /// Floor squares something solid stands on (a closed chest, an unsold shop), which nobody
+    /// can walk onto. Players bump into them to use them; monsters go around.
     pub blocked: std::collections::HashSet<(usize, usize)>,
 }
 
@@ -37,7 +38,7 @@ impl Dungeon {
         Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new() }
     }
 
-    fn generate_rooms(tiles: &mut Vec<Vec<Tile>>, width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Vec<Room> {
+    fn generate_rooms(tiles: &mut [Vec<Tile>], width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Vec<Room> {
         let mut rng = rand::thread_rng();
         // Generate rooms based on level config
         let num_rooms = rng.gen_range(min_rooms..=max_rooms) as usize;
@@ -82,32 +83,13 @@ impl Dungeon {
                 height: room_height,
             };
             
-            // Check for overlaps - allow rooms to be closer (minimum 1 tile gap for corridors)
-            let min_gap = 1; // Minimum gap between rooms (reduced for tighter layouts)
-            let mut overlaps = false;
-            for existing_room in &rooms {
-                // Check if rooms are too close (with minimum gap)
-                let gap_x = if x + room_width + min_gap < existing_room.x {
-                    false // Room is to the left with enough gap
-                } else if existing_room.x + existing_room.width + min_gap < x {
-                    false // Room is to the right with enough gap
-                } else {
-                    true // Rooms overlap horizontally or too close
-                };
-                
-                let gap_y = if y + room_height + min_gap < existing_room.y {
-                    false // Room is above with enough gap
-                } else if existing_room.y + existing_room.height + min_gap < y {
-                    false // Room is below with enough gap
-                } else {
-                    true // Rooms overlap vertically or too close
-                };
-                
-                if gap_x && gap_y {
-                    overlaps = true;
-                    break;
-                }
-            }
+            // Rooms keep at least a 1-square gap between them, for corridors
+            let min_gap = 1;
+            let overlaps = rooms.iter().any(|other| {
+                let close_x = x + room_width + min_gap >= other.x && other.x + other.width + min_gap >= x;
+                let close_y = y + room_height + min_gap >= other.y && other.y + other.height + min_gap >= y;
+                close_x && close_y
+            });
 
             if !overlaps {
                 // Carve out oval/elliptical room using all walkable tiles from registry
@@ -185,8 +167,8 @@ impl Dungeon {
                     let center2_y = rooms[j].y + rooms[j].height / 2;
                     
                     // Use Manhattan distance (L1) for path length estimation
-                    let dx = if center1_x > center2_x { center1_x - center2_x } else { center2_x - center1_x };
-                    let dy = if center1_y > center2_y { center1_y - center2_y } else { center2_y - center1_y };
+                    let dx = center1_x.abs_diff(center2_x);
+                    let dy = center1_y.abs_diff(center2_y);
                     let distance = dx + dy;
                     
                     distances.push((i, j, distance));
@@ -230,8 +212,8 @@ impl Dungeon {
                     let center2_y = room2.y + room2.height / 2;
                     
                     // L-shaped corridor (choose direction that minimizes path)
-                    let dx = if center2_x > center1_x { center2_x - center1_x } else { center1_x - center2_x };
-                    let dy = if center2_y > center1_y { center2_y - center1_y } else { center1_y - center2_y };
+                    let dx = center2_x.abs_diff(center1_x);
+                    let dy = center2_y.abs_diff(center1_y);
                     
                     // Choose direction that creates shorter path
                     if dx < dy {
@@ -300,6 +282,15 @@ impl Dungeon {
         }
         
         rooms
+    }
+
+    /// Where players start: the first floor square, reading row by row from the top left.
+    /// The map generator keeps monsters off it and puts the stairs as far from it as it can.
+    pub fn start(&self) -> (usize, usize) {
+        (0..self.height)
+            .flat_map(|y| (0..self.width).map(move |x| (x, y)))
+            .find(|&(x, y)| self.tiles[y][x].walkable)
+            .unwrap_or((1, 1))
     }
 
     pub fn is_walkable(&self, x: usize, y: usize) -> bool {

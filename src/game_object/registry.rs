@@ -28,20 +28,19 @@ impl GameObjectRegistry {
         self.objects.values().collect()
     }
     
-    /// Get all monster characters (characters with monster=true)
+    /// A random object of `object_type` ("consumable", "chest", "shop"), or None if the
+    /// config has none.
+    pub fn random_of_type(&self, object_type: &str) -> Option<&GameObject> {
+        use rand::seq::SliceRandom;
+        let matching: Vec<&GameObject> = self.objects.values().filter(|o| o.object_type == object_type).collect();
+        matching.choose(&mut rand::thread_rng()).copied()
+    }
+
+    /// Every character with `monster = true`.
     pub fn get_monster_characters(&self) -> Vec<&GameObject> {
         self.objects
             .values()
-            .filter(|obj| {
-                obj.object_type == "character" && {
-                    // Check if monster is true (top-level field or in properties map)
-                    obj.monster.unwrap_or(false) ||
-                    obj.properties.get("monster")
-                        .map(|s| s == "true")
-                        .unwrap_or(false)
-                }
-            })
+            .filter(|obj| obj.object_type == "character" && obj.monster.unwrap_or(false))
             .collect()
     }
 }
-

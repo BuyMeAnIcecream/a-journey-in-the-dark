@@ -151,17 +151,21 @@ impl GameMessage {
     }
 }
 
-// Legacy alias for backward compatibility during transition
-pub type CombatMessage = GameMessage;
-
-#[derive(Deserialize)]
-pub struct PlayerCommand {
-    pub action: String,
-    #[serde(default)]
-    pub confirm_stairs: Option<bool>,  // Optional confirmation for stairs
-    #[serde(default)]
-    pub confirm_restart: Option<bool>,  // Optional confirmation for restart after death
-    #[serde(default)]
-    pub slot: Option<usize>,  // For "buy": which of the shop's items
+/// What a client can ask for, as JSON with its name in "action": `{"action":"move_up"}`,
+/// `{"action":"buy","slot":1}`. Anything else doesn't parse and is ignored.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PlayerCommand {
+    MoveUp,
+    MoveDown,
+    MoveLeft,
+    MoveRight,
+    /// Buy item `slot` from the shop next to you
+    Buy { slot: usize },
+    /// Take the whole party down the stairs you stand on
+    ConfirmStairs,
+    /// After a win: start a new run
+    PlayAgain,
+    /// Send me the full state, map included (I'm missing the current map)
+    Resync,
 }
-

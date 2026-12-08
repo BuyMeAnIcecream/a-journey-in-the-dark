@@ -139,6 +139,14 @@ impl GameObjectSchema {
                 label: Some("XP for killing it".to_string()),
             },
             FieldSchema {
+                name: "potion_drop_percent".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Potion drop chance % (25 if empty)".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

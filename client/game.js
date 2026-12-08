@@ -1,4 +1,5 @@
-// Game client JavaScript - separated from HTML for better organization
+// The game client: the connection to the server, input, the HUD and drawing the game view.
+// Feature-sized parts live in their own files (level_flow.js, shop_menu.js, ...), loaded first.
 
 const TILE_SIZE = 32;
 const SPRITE_SHEET_TILE_SIZE = 32;
@@ -27,13 +28,13 @@ function sharpContext(canvas) {
 let gameState = null;
 let ws = null;
 let spriteSheets = {};
-let spriteSheetLoaded = false;
 let statusDiv = null;
 let myPlayerId = null;  // Store this client's own player ID
 let lastOwnPosition = null;  // Where our character last stood alive (the camera stays there after we fall)
-let lastViewport = null;  // The squares the last frame showed: { minX, maxX, minY, maxY }
+let lastViewport = null;  // The squares the last frame showed, and where: see viewAround()
 
-// Outline colors that tell you apart from your teammates (the player list uses the same ones)
+// Colors that tell you apart from your teammates, in the glow, the player list and the
+// level card (level_flow.js uses playerColor)
 const MY_COLOR = '#00ff00';
 const TEAMMATE_COLOR = '#3d9bff';
 const MONSTER_COLOR = '#ff0000';
@@ -92,6 +93,7 @@ function glowFor(entity) {
 function playerColor(entityId) {
     return entityId === myPlayerId ? MY_COLOR : TEAMMATE_COLOR;
 }
+
 let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let webglLighting = null;  // WebGL lighting overlay
@@ -175,7 +177,6 @@ async function loadGameConfig() {
             }
         }
         
-        console.log('[Client] Loaded game config, sprite lookup entries:', spriteLookup.size);
     } catch (error) {
         console.error('[Client] Failed to load game config:', error);
     }
@@ -214,539 +215,253 @@ function getSpriteInfo(objectId, isOpen = false) {
     return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET };
 }
 
-// Load default sprite sheet
+// Load the config (for sprite lookups) and the tile sheet, then draw what we have
 async function loadDefaultSpriteSheet() {
     await loadGameConfig();
-    return loadSpriteSheet(DEFAULT_SPRITE_SHEET)
-        .then(() => {
-            spriteSheetLoaded = true;
-            render(); // Always render, even without gameState (shows placeholder)
-        })
-        .catch(() => {
-            spriteSheetLoaded = true;  // Still allow rendering with fallback
-            render(); // Always render, even without gameState (shows placeholder)
-        });
+    await loadSpriteSheet(DEFAULT_SPRITE_SHEET).catch(() => {});  // without it, squares
+    render();
 }
 
-// Render the game
+// ---- Drawing ----
+//
+// render() draws one frame: the map, then what lies on the floor, then the characters, then
+// the lighting and the UI on top. Each layer has its own function below; they all place
+// things with toScreen(), from the view render() worked out for this frame.
+
+// The square the camera centres on: your dwarf while you're alive. Once you fall it stays,
+// live, on the square where you fell (the death screen is see-through, so you watch your
+// party fight on). If you joined while dead, a living teammate. Null with nobody to watch.
+function cameraSquare() {
+    const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
+    if (me) {
+        lastOwnPosition = { x: me.x, y: me.y };
+        return lastOwnPosition;
+    }
+    if (lastOwnPosition) return lastOwnPosition;
+    const someone = gameState.entities.find(e => e.controller === 'Player' && e.current_health > 0);
+    return someone ? { x: someone.x, y: someone.y } : null;
+}
+
+// The squares in view around `center`, kept inside the map. Near an edge the view stops at
+// the edge and the offsets keep `center` where it would have been on the canvas.
+function viewAround(center) {
+    const half = Math.floor(VIEWPORT_SIZE / 2);
+    const idealMinX = center.x - half;
+    const idealMinY = center.y - half;
+    const minX = Math.max(0, idealMinX);
+    const minY = Math.max(0, idealMinY);
+    return {
+        minX,
+        minY,
+        maxX: Math.min(gameState.width - 1, center.x + half),
+        maxY: Math.min(gameState.height - 1, center.y + half),
+        offsetX: (minX - idealMinX) * TILE_SIZE,
+        offsetY: (minY - idealMinY) * TILE_SIZE,
+    };
+}
+
+// Where map square (x, y) is drawn this frame, in game pixels (fractions work, for hops)
+function toScreen(x, y) {
+    return {
+        x: (x - lastViewport.minX) * TILE_SIZE + lastViewport.offsetX,
+        y: (y - lastViewport.minY) * TILE_SIZE + lastViewport.offsetY,
+    };
+}
+
+function inView(x, y) {
+    return x >= lastViewport.minX && x <= lastViewport.maxX && y >= lastViewport.minY && y <= lastViewport.maxY;
+}
+
+// The sheet and the spot on it for a sprite, or null if its sheet hasn't loaded
+function spriteSource(info) {
+    const sheet = getSpriteSheet(info.sprite_sheet);
+    if (!sheet || !sheet.complete) return null;
+    return { sheet, sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE, sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE };
+}
+
+// Draw a sprite on map square (x, y). If its sheet hasn't loaded, fill the square with
+// `fallback` instead (or draw nothing without one). `brightness` dims it; `glow` puts a soft
+// halo of that colour around its shape, stronger with more `passes`.
+function drawSprite(ctx, info, x, y, { fallback = null, brightness = 1, glow = null, passes = 1 } = {}) {
+    const at = toScreen(x, y);
+    const src = spriteSource(info);
+    if (!src) {
+        if (fallback) {
+            ctx.fillStyle = fallback;
+            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+        }
+        return;
+    }
+    ctx.save();
+    if (brightness !== 1) ctx.filter = `brightness(${brightness})`;
+    if (glow) {
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = GLOW_BLUR * screenScale();
+    }
+    for (let pass = 0; pass < passes; pass++) {
+        ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+            at.x, at.y, TILE_SIZE, TILE_SIZE);
+    }
+    ctx.restore();
+}
+
 function render() {
     // Fading to black between levels: keep the old picture until the screen is dark
     if (window.LevelFlow.holdingFrame()) return;
-    const canvas = document.getElementById('gameContainer');
-    if (!canvas) {
-        console.error('Canvas element not found!');
-        return;
-    }
-    
-    if (!gameState) {
-        // Draw a simple test pattern even without gameState
-        const ctx = sharpContext(canvas);
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
-        ctx.fillStyle = '#ff0000';
-        ctx.fillRect(50, 50, 100, 100);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '20px Arial';
-        ctx.fillText('No gameState', 50, 150);
-        return;
-    }
-    
-    // Find player position for camera (follow the current player this client controls)
-    let playerX = 0;
-    let playerY = 0;
-    let playerFound = false;
-    
-    // Use our stored player ID, not the broadcast one
-    const playerIdToFollow = myPlayerId || gameState.current_player_id;
-    
-    if (gameState.entities && playerIdToFollow) {
-        // Find the current player entity (the one this client controls)
-        const currentPlayer = gameState.entities.find(
-            e => e.id === playerIdToFollow && 
-                 e.controller === 'Player' && 
-                 e.current_health > 0
-        );
-        
-        if (currentPlayer) {
-            playerX = currentPlayer.x;
-            playerY = currentPlayer.y;
-            playerFound = true;
-        }
-    }
-    
-    // While you're alive the camera follows you. Once you fall it stays, live, on the
-    // square where you fell (the death screen is see-through), even if your party fights on.
-    if (playerFound) {
-        lastOwnPosition = { x: playerX, y: playerY };
-    } else if (lastOwnPosition) {
-        playerX = lastOwnPosition.x;
-        playerY = lastOwnPosition.y;
-        playerFound = true;
-    } else if (gameState.entities) {
-        // Joined (or reloaded) while dead: watch a living player instead
-        const someone = gameState.entities.find(e => e.controller === 'Player' && e.current_health > 0);
-        if (someone) {
-            playerX = someone.x;
-            playerY = someone.y;
-            playerFound = true;
-        }
-    }
-    
-    // Camera viewport: 10x10 tiles centered on player
-    const HALF_VIEWPORT = Math.floor(VIEWPORT_SIZE / 2);
-    
-    // Calculate ideal viewport (before clamping)
-    const idealViewportMinX = playerX - HALF_VIEWPORT;
-    const idealViewportMinY = playerY - HALF_VIEWPORT;
-    
-    // Calculate viewport bounds (centered on player)
-    let viewportMinX = playerX - HALF_VIEWPORT;
-    let viewportMaxX = playerX + HALF_VIEWPORT;
-    let viewportMinY = playerY - HALF_VIEWPORT;
-    let viewportMaxY = playerY + HALF_VIEWPORT;
-    
-    // Clamp viewport to map boundaries
-    viewportMinX = Math.max(0, viewportMinX);
-    viewportMaxX = Math.min(gameState.width - 1, viewportMaxX);
-    viewportMinY = Math.max(0, viewportMinY);
-    viewportMaxY = Math.min(gameState.height - 1, viewportMaxY);
-    lastViewport = { minX: viewportMinX, maxX: viewportMaxX, minY: viewportMinY, maxY: viewportMaxY };
-    
-    // Calculate offset to center the viewport on canvas
-    const offsetX = (viewportMinX - idealViewportMinX) * TILE_SIZE;
-    const offsetY = (viewportMinY - idealViewportMinY) * TILE_SIZE;
-    
-    // Always 10x10 squares, at the screen's resolution (see sharpContext)
-    const ctx = sharpContext(canvas);
-    const scale = screenScale();
-
-    // Also size the lighting overlay. It stays at game pixels: a smooth gradient, no text.
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    if (lightingCanvas) {
-        lightingCanvas.width = VIEW_PX;
-        lightingCanvas.height = VIEW_PX;
-        if (webglLighting) {
-            webglLighting.resize();
-        }
-    }
-    
-    // Clear canvas with transparent background to ensure proper transparency
-    ctx.clearRect(0, 0, VIEW_PX, VIEW_PX);
-    
-    // Fill with black background for visibility
+    const ctx = sharpContext(document.getElementById('gameContainer'));
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
-    
-    // Draw map tiles within viewport
-    for (let y = viewportMinY; y <= viewportMaxY; y++) {
-        for (let x = viewportMinX; x <= viewportMaxX; x++) {
-            // Safety check for map bounds
-            if (!gameState.map || !gameState.map[y] || gameState.map[y][x] === undefined) {
-                // Draw fallback tile
-                const viewportX = x - viewportMinX;
-                const viewportY = y - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                ctx.fillStyle = '#222222';
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
+    if (!gameState) return;
+
+    const camera = cameraSquare();
+    lastViewport = viewAround(camera || { x: 0, y: 0 });
+
+    // The lighting canvas stays at game pixels: a smooth gradient, no text. Sizing it also
+    // clears it.
+    const lightingCanvas = document.getElementById('lightingOverlay');
+    lightingCanvas.width = VIEW_PX;
+    lightingCanvas.height = VIEW_PX;
+    if (webglLighting) webglLighting.resize();
+
+    drawTiles(ctx);
+    // On the floor, from the bottom up: stairs, chests, shops (under the item a purchase
+    // drops onto them), then items (a chest's potion shows on the chest)
+    if (gameState.stairs_position) {
+        const [x, y] = gameState.stairs_position;
+        if (inView(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
+    }
+    drawChests(ctx);
+    drawShops(ctx);
+    drawItems(ctx);
+    drawCharacters(ctx);
+    // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
+    window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
+
+    if (webglLighting && camera) {
+        const v = lastViewport;
+        webglLighting.render(camera.x, camera.y, v.minX, v.minY, v.offsetX, v.offsetY, TILE_SIZE);
+    }
+    updateControlsHint();
+    drawUi();
+}
+
+// The map's squares. Without the tile sheet, floor and wall show as grey squares.
+function drawTiles(ctx) {
+    const v = lastViewport;
+    for (let y = v.minY; y <= v.maxY; y++) {
+        for (let x = v.minX; x <= v.maxX; x++) {
+            const tile = gameState.map[y] && gameState.map[y][x];
+            const at = toScreen(x, y);
+            const src = tile && spriteSource(getTileSpriteInfo(tile));
+            if (src) {
+                ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                    at.x, at.y, TILE_SIZE, TILE_SIZE);
                 continue;
             }
-            
-            const tile = gameState.map[y][x];
-            
-            // Calculate position relative to viewport, with offset to center on canvas
-            const viewportX = x - viewportMinX;
-            const viewportY = y - viewportMinY;
-            const destX = viewportX * TILE_SIZE + offsetX;
-            const destY = viewportY * TILE_SIZE + offsetY;
-            
-            // Safety check for canvas bounds
-            if (destX < 0 || destX >= VIEW_PX || destY < 0 || destY >= VIEW_PX) {
-                continue;
-            }
-            
-            if (!tile) {
-                // Fallback: draw dark gray tile if tile is missing
-                ctx.fillStyle = '#222222';
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                continue;
-            }
-            
-            // Get sprite info from tile_id (new format) or fallback to sprite_x/sprite_y (old format)
-            let spriteInfo;
-            if (tile.tile_id) {
-                spriteInfo = getTileSpriteInfo(tile);
-            } else if (tile.sprite_x !== undefined && tile.sprite_y !== undefined) {
-                // Fallback for old format
-                spriteInfo = {
-                    sprite_x: tile.sprite_x,
-                    sprite_y: tile.sprite_y,
-                    sprite_sheet: DEFAULT_SPRITE_SHEET
-                };
-            } else {
-                spriteInfo = getSpriteInfo('wall_dirt_top');
-            }
-            const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-            const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-            
-            // Check if sprite sheet is loaded
-            const tileSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-            if (tileSpriteSheet && tileSpriteSheet.complete) {
-                // Ensure transparency is preserved for tiles
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(
-                    tileSpriteSheet,
-                    srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                    destX, destY, TILE_SIZE, TILE_SIZE
-                );
-            } else {
-                // Fallback: draw colored rectangle based on walkable (more visible)
-                ctx.fillStyle = tile.walkable ? '#555555' : '#222222';
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                // Add a border to make tiles more visible
-                ctx.strokeStyle = tile.walkable ? '#777777' : '#444444';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
-            }
+            const floor = tile && tile.walkable;
+            ctx.fillStyle = floor ? '#555555' : '#222222';
+            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+            ctx.strokeStyle = floor ? '#777777' : '#444444';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
         }
     }
-    
-    // Draw stairs on the floor, under items and characters, but only if within viewport
-    if (gameState.stairs_position && Array.isArray(gameState.stairs_position) && gameState.stairs_position.length === 2) {
-        const stairsX = gameState.stairs_position[0];
-        const stairsY = gameState.stairs_position[1];
-        
-        // Check if stairs are within viewport
-        if (stairsX >= viewportMinX && stairsX <= viewportMaxX &&
-            stairsY >= viewportMinY && stairsY <= viewportMaxY) {
-            
-            // Calculate position relative to viewport, with offset to center on canvas
-            const viewportX = stairsX - viewportMinX;
-            const viewportY = stairsY - viewportMinY;
-            const destX = viewportX * TILE_SIZE + offsetX;
-            const destY = viewportY * TILE_SIZE + offsetY;
-            
-            // Get stairs sprite from config (we'll need to load it from the stairs object)
-            // For now, use a default sprite sheet and coordinates
-            const stairsSpriteSheet = getSpriteSheet('tiles.png');
-            if (stairsSpriteSheet && stairsSpriteSheet.complete) {
-                // Stairs sprite coordinates from config (x=7, y=16)
-                const stairsSpriteX = 7 * SPRITE_SHEET_TILE_SIZE;
-                const stairsSpriteY = 16 * SPRITE_SHEET_TILE_SIZE;
-                
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(
-                    stairsSpriteSheet,
-                    stairsSpriteX, stairsSpriteY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                    destX, destY, TILE_SIZE, TILE_SIZE
-                );
-                
-                // Also draw a bright border to make stairs more visible for debugging
-                ctx.strokeStyle = '#00ffff';
-                ctx.lineWidth = 3;
-                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
-            } else {
-                // Fallback: draw a bright yellow rectangle for stairs (very visible)
-                ctx.fillStyle = '#ffff00';
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                ctx.strokeStyle = '#ff0000';
-                ctx.lineWidth = 3;
-                ctx.strokeRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                // Draw "S" text on it
-                ctx.fillStyle = '#000000';
-                ctx.font = 'bold 24px Arial';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('S', destX + TILE_SIZE / 2, destY + TILE_SIZE / 2);
-            }
-        }
+}
+
+// An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
+function drawChests(ctx) {
+    for (const chest of gameState.chests) {
+        if (!inView(chest.x, chest.y)) continue;
+        drawSprite(ctx, getSpriteInfo(chest.object_id, chest.is_open), chest.x, chest.y, chest.is_open
+            ? { fallback: '#8b4513', brightness: OPEN_CHEST_BRIGHTNESS }
+            : { fallback: '#654321' });
     }
-    
-    // Draw closed chests first (behind entities, so they block movement visually)
-    if (gameState.chests && Array.isArray(gameState.chests)) {
-        for (const chest of gameState.chests) {
-            const isOpen = chest.is_open === true || chest.is_open === "true";
-            if (isOpen) {
-                continue; // Skip open chests - they'll be drawn separately
-            }
-            
-            const chestX = chest.x;
-            const chestY = chest.y;
-            
-            // Check if chest is within viewport
-            if (chestX >= viewportMinX && chestX <= viewportMaxX &&
-                chestY >= viewportMinY && chestY <= viewportMaxY) {
-                
-                // Calculate position relative to viewport, with offset to center on canvas
-                const viewportX = chestX - viewportMinX;
-                const viewportY = chestY - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                
-                // Get sprite info from object_id (closed state)
-                const spriteInfo = getSpriteInfo(chest.object_id, false);
-                const chestSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-                
-                if (chestSpriteSheet && chestSpriteSheet.complete) {
-                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                    
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.imageSmoothingEnabled = false;
-                    
-                    ctx.drawImage(
-                        chestSpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
-                    );
-                } else {
-                    // Fallback to colored rectangle if sprite not available
-                    ctx.fillStyle = '#654321'; // Dark brown for closed chests
-                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-    }
-    
-    // Draw open chests before entities (so they appear behind characters but are still visible)
-    if (gameState.chests && Array.isArray(gameState.chests)) {
-        for (const chest of gameState.chests) {
-            const isOpen = chest.is_open === true || chest.is_open === "true";
-            if (!isOpen) {
-                continue; // Skip closed chests - they were already drawn
-            }
-            
-            const chestX = chest.x;
-            const chestY = chest.y;
-            
-            // Check if chest is within viewport
-            if (chestX >= viewportMinX && chestX <= viewportMaxX &&
-                chestY >= viewportMinY && chestY <= viewportMaxY) {
-                
-                // Calculate position relative to viewport, with offset to center on canvas
-                const viewportX = chestX - viewportMinX;
-                const viewportY = chestY - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                
-                // Get sprite info from object_id (open state)
-                const spriteInfo = getSpriteInfo(chest.object_id, true);
-                const chestSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-                
-                if (chestSpriteSheet && chestSpriteSheet.complete) {
-                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                    
-                    ctx.save();
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.imageSmoothingEnabled = false;
-                    ctx.filter = `brightness(${OPEN_CHEST_BRIGHTNESS})`;
-                    ctx.drawImage(
-                        chestSpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        destX, destY, TILE_SIZE, TILE_SIZE
-                    );
-                    ctx.restore();
-                } else {
-                    // Fallback to colored rectangle if sprite not available
-                    ctx.fillStyle = '#8b4513'; // Light brown for open chests
-                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-    }
-    
-    // Vending machines, under the item a purchase drops onto them. A spent one is dimmed like
-    // an opened chest.
+}
+
+// A spent vending machine is dimmed like an opened chest
+function drawShops(ctx) {
     for (const shop of gameState.shops || []) {
-        if (shop.x < viewportMinX || shop.x > viewportMaxX || shop.y < viewportMinY || shop.y > viewportMaxY) continue;
-        const destX = (shop.x - viewportMinX) * TILE_SIZE + offsetX;
-        const destY = (shop.y - viewportMinY) * TILE_SIZE + offsetY;
-        const spriteInfo = getSpriteInfo(shop.object_id);
-        const sheet = getSpriteSheet(spriteInfo.sprite_sheet);
-        if (!sheet || !sheet.complete) continue;
+        if (!inView(shop.x, shop.y)) continue;
+        drawSprite(ctx, getSpriteInfo(shop.object_id), shop.x, shop.y,
+            { brightness: shop.sold ? OPEN_CHEST_BRIGHTNESS : 1 });
+    }
+}
+
+// Potions and gold, with a warm glow. Gold piles pick their sprite by size: a coin, a small
+// stack, a big stack.
+function drawItems(ctx) {
+    for (const item of gameState.consumables) {
+        if (!inView(item.x, item.y)) continue;
+        drawSprite(ctx, getVariantSpriteInfo(item.object_id, item.variant), item.x, item.y,
+            { fallback: '#00ffff', glow: ITEM_GLOW, passes: ITEM_GLOW_PASSES });
+    }
+}
+
+// Every living player and monster, on top of everything on the floor. Each stands on its
+// feet, so a hit can tip it like a figurine.
+function drawCharacters(ctx) {
+    const v = lastViewport;
+    for (const entity of gameState.entities) {
+        // A monster still playing its steps is drawn where its steps have got to, not where
+        // the server says it ended up (MonsterSteps)
+        const step = window.MonsterSteps.pose(entity.id);
+        const ex = step ? step.x : entity.x;
+        const ey = step ? step.y : entity.y;
+        // Mid-hop it may be partly in view
+        if (ex <= v.minX - 1 || ex >= v.maxX + 1 || ey <= v.minY - 1 || ey >= v.maxY + 1) continue;
+
+        const at = toScreen(ex, ey);
+        const src = spriteSource(getVariantSpriteInfo(entity.object_id, entity.variant));
+        if (!src) {
+            ctx.fillStyle = entity.controller === 'Player' ? playerColor(entity.id) : MONSTER_COLOR;
+            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+            continue;
+        }
+
         ctx.save();
-        ctx.imageSmoothingEnabled = false;
-        if (shop.sold) ctx.filter = `brightness(${OPEN_CHEST_BRIGHTNESS})`;
-        ctx.drawImage(
-            sheet,
-            spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE, spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE,
-            SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-            destX, destY, TILE_SIZE, TILE_SIZE
-        );
+        // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
+        const pose = window.HitEffects.pose(entity.id);
+        const lift = step ? step.lift : bopOffset(entity);
+        ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
+        ctx.rotate(pose.angle);
+        // Sprites face left, so flip the ones facing right
+        const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+        if (facingRight) ctx.scale(-1, 1);
+        const x = -TILE_SIZE / 2;
+        const y = -TILE_SIZE;
+
+        // The canvas shadow follows the sprite's shape, which gives the glow. Each pass with
+        // the shadow on adds to it; the sprite itself is the same every time.
+        const glow = glowFor(entity);
+        ctx.shadowColor = glow.color;
+        ctx.shadowBlur = GLOW_BLUR * screenScale();
+        for (let pass = 0; pass < glow.passes; pass++) {
+            ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE, x, y, TILE_SIZE, TILE_SIZE);
+        }
+        // Flash white when hit
+        if (pose.flash > 0) {
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+            const white = window.HitEffects.whiteSprite(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, 0.85 * pose.flash);
+            ctx.drawImage(white, x, y, TILE_SIZE, TILE_SIZE);
+        }
         ctx.restore();
     }
-    
-    // Draw consumables on top of chests (a chest's potion appears on the chest's own square),
-    // but under characters
-    if (gameState.consumables && Array.isArray(gameState.consumables)) {
-        for (const consumable of gameState.consumables) {
-            const consumableX = consumable.x;
-            const consumableY = consumable.y;
-            
-            // Check if consumable is within viewport
-            if (consumableX >= viewportMinX && consumableX <= viewportMaxX &&
-                consumableY >= viewportMinY && consumableY <= viewportMaxY) {
-                
-                // Calculate position relative to viewport, with offset to center on canvas
-                const viewportX = consumableX - viewportMinX;
-                const viewportY = consumableY - viewportMinY;
-                const destX = viewportX * TILE_SIZE + offsetX;
-                const destY = viewportY * TILE_SIZE + offsetY;
-                
-                // Get sprite sheet for this consumable
-                // Get sprite info from object_id
-                // Gold piles pick their sprite by size: a coin, a small stack, a big stack
-                const spriteInfo = getVariantSpriteInfo(consumable.object_id, consumable.variant);
-                const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-                
-                if (consumableSpriteSheet && consumableSpriteSheet.complete) {
-                    const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                    const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                    
-                    ctx.save();
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.imageSmoothingEnabled = false;
-                    ctx.shadowColor = ITEM_GLOW;
-                    ctx.shadowBlur = GLOW_BLUR * scale;
-                    for (let pass = 0; pass < ITEM_GLOW_PASSES; pass++) {
-                        ctx.drawImage(
-                            consumableSpriteSheet,
-                            srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                            destX, destY, TILE_SIZE, TILE_SIZE
-                        );
-                    }
-                    ctx.restore();
-                } else {
-                    // Fallback to colored rectangle if sprite not available
-                    ctx.fillStyle = '#00ffff'; // Cyan for consumables
-                    ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-    }
-    
-    // Draw all entities (player + AI) on top of everything on the floor: stairs, items and chests
-    if (gameState.entities) {
-        for (const entity of gameState.entities) {
-            // A monster still playing its steps is drawn where its steps have got to, not
-            // where the server says it ended up (MonsterSteps)
-            const step = window.MonsterSteps.pose(entity.id);
-            const ex = step ? step.x : entity.x;
-            const ey = step ? step.y : entity.y;
-            const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+}
 
-            // Check if entity is within viewport (mid-hop it may be partly in)
-            if (ex <= viewportMinX - 1 || ex >= viewportMaxX + 1 ||
-                ey <= viewportMinY - 1 || ey >= viewportMaxY + 1) {
-                continue; // Skip entities outside viewport
-            }
-            
-            // Calculate position relative to viewport, with offset to center on canvas
-            const viewportX = ex - viewportMinX;
-            const viewportY = ey - viewportMinY;
-            const destX = viewportX * TILE_SIZE + offsetX;
-            const destY = viewportY * TILE_SIZE + offsetY;
-            
-            // Get sprite sheet for this entity: its own variant of the object's sprites
-            const spriteInfo = getVariantSpriteInfo(entity.object_id, entity.variant);
-            const entitySpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
-            
-            if (entitySpriteSheet && entitySpriteSheet.complete) {
-                const srcX = spriteInfo.sprite_x * SPRITE_SHEET_TILE_SIZE;
-                const srcY = spriteInfo.sprite_y * SPRITE_SHEET_TILE_SIZE;
-                
-                // Save canvas state
-                ctx.save();
-                
-                // Ensure transparency is preserved
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.imageSmoothingEnabled = false; // Pixel art should not be smoothed
-                
-                // Draw around the character's feet, so a hit can tip it like a figurine.
-                // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it.
-                const pose = window.HitEffects.pose(entity.id);
-                const lift = step ? step.lift : bopOffset(entity);
-                ctx.translate(destX + TILE_SIZE / 2 + pose.dx, destY + TILE_SIZE - lift + pose.dy);
-                ctx.rotate(pose.angle);
-                // Sprite naturally faces LEFT, so we flip when facing RIGHT
-                if (facingRight === true) {
-                    ctx.scale(-1, 1);
-                }
-                const x = -TILE_SIZE / 2;
-                const y = -TILE_SIZE;
-
-                // The canvas shadow follows the sprite's shape, which gives the glow. Each pass
-                // with the shadow on adds to it; the sprite itself is the same every time.
-                const glow = glowFor(entity);
-                ctx.shadowColor = glow.color;
-                ctx.shadowBlur = GLOW_BLUR * scale;
-                for (let pass = 0; pass < glow.passes; pass++) {
-                    ctx.drawImage(
-                        entitySpriteSheet,
-                        srcX, srcY, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                        x, y, TILE_SIZE, TILE_SIZE
-                    );
-                }
-
-                // Flash white when hit
-                if (pose.flash > 0) {
-                    ctx.shadowBlur = 0;
-                    ctx.shadowColor = 'transparent';
-                    const white = window.HitEffects.whiteSprite(entitySpriteSheet, srcX, srcY, SPRITE_SHEET_TILE_SIZE, 0.85 * pose.flash);
-                    ctx.drawImage(white, x, y, TILE_SIZE, TILE_SIZE);
-                }
-
-                // Restore canvas state (also turns the shadow off)
-                ctx.restore();
-            } else {
-                // Fallback to colored rectangle if sprite not available
-                if (entity.controller === 'Player') {
-                    ctx.fillStyle = playerColor(entity.id);
-                } else {
-                    ctx.fillStyle = MONSTER_COLOR;
-                }
-                ctx.fillRect(destX, destY, TILE_SIZE, TILE_SIZE);
-            }
-        }
-    }
-    
-    // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
-    window.HitEffects.drawOverlays(ctx, (x, y) => ({
-        x: (x - viewportMinX) * TILE_SIZE + offsetX,
-        y: (y - viewportMinY) * TILE_SIZE + offsetY,
-    }), TILE_SIZE);
-
-    // Apply WebGL lighting overlay (after all Canvas 2D rendering)
-    if (webglLighting && playerFound) {
-        webglLighting.render(playerX, playerY, viewportMinX, viewportMinY, offsetX, offsetY, TILE_SIZE);
-    }
-    
-    updateControlsHint();
-    
-    // The UI canvas, above the lighting so the dark never hides it: the shop menu, then
-    // damage numbers and gold pickups
-    const uiCanvas = document.getElementById('uiOverlay');
-    if (uiCanvas) {
-        const uiCtx = sharpContext(uiCanvas);
-        window.ShopMenu.draw(uiCtx, gameState, myPlayerId, (x, y) => ({
-            x: (x - viewportMinX) * TILE_SIZE + offsetX,
-            y: (y - viewportMinY) * TILE_SIZE + offsetY,
-        }), TILE_SIZE, (objectId) => {
-            const info = getSpriteInfo(objectId);
-            return {
-                sheet: getSpriteSheet(info.sprite_sheet),
-                sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
-                sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
-            };
-        });
-        window.HitEffects.drawText(uiCtx, (x, y) => ({
-            x: (x - viewportMinX) * TILE_SIZE + offsetX,
-            y: (y - viewportMinY) * TILE_SIZE + offsetY,
-        }), TILE_SIZE);
-    }
+// The UI canvas, above the lighting so the dark never hides it: the shop menu, then damage
+// numbers and gold pickups
+function drawUi() {
+    const uiCtx = sharpContext(document.getElementById('uiOverlay'));
+    window.ShopMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
+        const info = getSpriteInfo(objectId);
+        return {
+            sheet: getSpriteSheet(info.sprite_sheet),
+            sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
+            sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
+        };
+    });
+    window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
 // Update player list
@@ -756,9 +471,6 @@ function updatePlayerList() {
         return;
     }
     
-    // Use our stored player ID, not the broadcast one
-    const currentPlayerId = myPlayerId || gameState.current_player_id;
-    
     if (gameState.players.length === 0) {
         playerListDiv.innerHTML = '<div style="color: #888;">No players</div>';
         return;
@@ -766,7 +478,7 @@ function updatePlayerList() {
     
     let html = '';
     for (const player of gameState.players) {
-        const isCurrentPlayer = currentPlayerId && player.id === currentPlayerId;
+        const isCurrentPlayer = player.id === myPlayerId;
         const color = !player.is_alive ? '#888' : (isCurrentPlayer ? MY_COLOR : TEAMMATE_COLOR);
         const style = isCurrentPlayer ? 'font-weight: bold;' : '';
         const status = player.is_alive ? '●' : '✕';
@@ -795,17 +507,7 @@ function updateHealthBar() {
         return;
     }
     
-    // Find the current player entity (the one this client controls)
-    // Use our stored player ID, not the broadcast one
-    const playerIdToFind = myPlayerId || gameState.current_player_id;
-    let player = null;
-    if (playerIdToFind) {
-        player = gameState.entities.find(
-            e => e.id === playerIdToFind && 
-                 e.controller === 'Player' && 
-                 e.current_health > 0
-        );
-    }
+    const player = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
     
     if (!player) {
         // We're dead (dead entities aren't sent) or not in the game yet
@@ -919,7 +621,7 @@ function updateStatus() {
     const where = `${level} · Turn ${gameState.current_turn}`;
     if (gameState.victory) {
         statusDiv.textContent = `${level} · Victory!`;
-    } else if (gameState.is_my_turn) {
+    } else if (isMyTurn()) {
         statusDiv.textContent = `${where} - Your turn!`;
     } else if (gameState.turn_phase === 'ai') {
         statusDiv.textContent = `${where} - AI phase...`;
@@ -929,149 +631,79 @@ function updateStatus() {
 }
 
 // Handle game state updates
-async function handleGameStateUpdate(newGameState) {
-    try {
-        // A new map (next level or a restart): where we fell on the old one means nothing here
-        if (gameState && newGameState.map_version !== gameState.map_version) {
-            lastOwnPosition = null;
-            window.MonsterSteps.clear();
+// It's our turn if we're alive, it's the players' phase and we haven't acted yet. Worked out
+// here because one update goes to every player in the room.
+function isMyTurn() {
+    const me = gameState && (gameState.players || []).find(p => p.id === myPlayerId);
+    return !!me && gameState.turn_phase === 'player' && !me.has_acted_this_turn && me.is_alive;
+}
+
+// The sprite sheets this update needs. The map only changes with map_version, so its
+// sheets are only looked up once per map.
+let mapSheets = { version: null, names: new Set() };
+function spriteSheetsFor(state) {
+    if (mapSheets.version !== state.map_version) {
+        const names = new Set();
+        for (const row of state.map) {
+            for (const tile of row) names.add(getSpriteInfo(tile.tile_id).sprite_sheet);
         }
-        gameState = newGameState;
-    
-    // Store our player ID from the first update (if not already stored)
-    if (!myPlayerId && gameState.current_player_id) {
-        myPlayerId = gameState.current_player_id;
+        mapSheets = { version: state.map_version, names };
     }
-    
-    // Calculate is_my_turn based on our own player data (not the broadcast value)
-    // This ensures each client gets the correct value
-    const myPlayer = gameState.players && myPlayerId 
-        ? gameState.players.find(p => p.id === myPlayerId)
-        : null;
-    
-    const calculatedIsMyTurn = myPlayer && 
-        gameState.turn_phase === 'player' && 
-        !myPlayer.has_acted_this_turn && 
-        myPlayer.is_alive;
-    
-    // Override the broadcast is_my_turn with our calculated value
-    gameState.is_my_turn = calculatedIsMyTurn || false;
-    
-    // Update health bar
+    const names = new Set(mapSheets.names);
+    names.add(getSpriteInfo('stairs').sprite_sheet);
+    for (const e of state.entities) names.add(getVariantSpriteInfo(e.object_id, e.variant).sprite_sheet);
+    for (const c of state.consumables) names.add(getSpriteInfo(c.object_id).sprite_sheet);
+    for (const c of state.chests) names.add(getSpriteInfo(c.object_id, c.is_open).sprite_sheet);
+    for (const shop of state.shops || []) {
+        names.add(getSpriteInfo(shop.object_id).sprite_sheet);
+        for (const item of shop.items) names.add(getSpriteInfo(item.object_id).sprite_sheet);
+    }
+    return names;
+}
+
+async function handleGameStateUpdate(newGameState) {
+    // A new map (next level or a restart): where we fell on the old one means nothing here
+    if (gameState && newGameState.map_version !== gameState.map_version) {
+        lastOwnPosition = null;
+        window.MonsterSteps.clear();
+    }
+    gameState = newGameState;
+
     updateHealthBar();
-    
-    // Update player list
     updatePlayerList();
-    
     updateStatus();
-    
-    // Stop movement if it's not the player's turn
-    if (!gameState.is_my_turn) {
+    if (!isMyTurn()) {
         stopMovementInterval();
         keysPressed.clear();
     }
-    
-    // Process all messages from server (combat, level events, system)
-    if (gameState.messages && gameState.messages.length > 0 && window.GameConsole) {
-        window.GameConsole.processMessages(gameState.messages);
-    }
-    if (playRound(gameState.messages || [], gameState.monster_steps || [], gameState.entities)) {
+
+    // Combat, level events and the like go to the log, and the blows and steps play out
+    if (gameState.messages.length > 0) window.GameConsole.processMessages(gameState.messages);
+    if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities)) {
         startAnimationLoop();
     }
-    
+
     // "You died" screen: shown while we're dead, gone when we're back
     window.DeathScreen.update(gameState, myPlayerId);
     // The shop menu closes once its shop is spent or we've left it
     window.ShopMenu.update(gameState, myPlayerId);
-    
     // The stairs prompt, the card between levels, the boss's health and the victory screen
     window.LevelFlow.update(gameState, myPlayerId);
-    
-    // Check if restart was confirmed (level was restarted)
-    if (gameState.restart_confirmed) {
-        window.restartConfirmationShown = false;
-        return;
-    }
-    
-    // All players dead - the run starts over from level 1 on its own (no confirmation needed)
-    
-    // Ensure default sprite sheet is loaded first
-    if (!spriteSheetLoaded) {
-        try {
-            await loadSpriteSheet(DEFAULT_SPRITE_SHEET);
-            spriteSheetLoaded = true;
-        } catch (e) {
-            console.error('Failed to load default sprite sheet:', e);
-            spriteSheetLoaded = true; // Still allow rendering with fallback
-        }
-    }
-    
-    // Load sprite sheets based on sprite lookup (from config)
-    const spriteSheetPromises = [];
-    const spriteSheetsToLoad = new Set();
-    
-    // Collect all sprite sheets needed
-    if (gameState.entities) {
-        for (const entity of gameState.entities) {
-            const spriteInfo = getVariantSpriteInfo(entity.object_id, entity.variant);
-            spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
-        }
-    }
-    if (gameState.consumables) {
-        for (const consumable of gameState.consumables) {
-            const spriteInfo = getSpriteInfo(consumable.object_id);
-            spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
-        }
-    }
-    if (gameState.chests) {
-        for (const chest of gameState.chests) {
-            const spriteInfo = getSpriteInfo(chest.object_id, chest.is_open);
-            spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
-        }
-    }
-    for (const shop of gameState.shops || []) {
-        spriteSheetsToLoad.add(getSpriteInfo(shop.object_id).sprite_sheet);
-        for (const item of shop.items) spriteSheetsToLoad.add(getSpriteInfo(item.object_id).sprite_sheet);
-    }
-    if (gameState.map) {
-        for (const row of gameState.map) {
-            for (const tile of row) {
-                if (tile && tile.tile_id) {
-                    const spriteInfo = getSpriteInfo(tile.tile_id);
-                    spriteSheetsToLoad.add(spriteInfo.sprite_sheet);
-                }
-            }
-        }
-    }
-    
-    // Load all needed sprite sheets
-    for (const sheetName of spriteSheetsToLoad) {
-        spriteSheetPromises.push(
-            loadSpriteSheet(sheetName)
-                .catch((e) => console.error(`Could not load sprite sheet "${sheetName}":`, e))
-        );
-    }
-    
-    // Wait for all sprite sheets to load before rendering
-    await Promise.all(spriteSheetPromises);
-    
-    updateStatus();
-    
-    // Update health bar
-    updateHealthBar();
-    
+
+    // Draw once every sheet this update shows has loaded (a missing one draws as squares)
+    await Promise.all([...spriteSheetsFor(gameState)].map(name =>
+        loadSpriteSheet(name).catch(e => console.error(`Could not load sprite sheet "${name}":`, e))));
     render();
-    console.log('[CLIENT] handleGameStateUpdate completed successfully');
-    } catch (error) {
-        console.error('[CLIENT] Error in handleGameStateUpdate:', error);
-        console.error('[CLIENT] Error stack:', error.stack);
-        throw error;
-    }
+}
+
+// Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'buy', slot: 1 }
+function sendCommand(command) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command));
 }
 
 // Initialize WebSocket connection to this page's game (room)
-let reconnectEnabled = true;
-let serverId = null;  // which run of the server this page first connected to  // false once the server said we can't (or shouldn't) be in this game
+let reconnectEnabled = true;  // false once the server said we can't (or shouldn't) be in this game
+let serverId = null;  // which run of the server this page first connected to
 
 function connect() {
     if (!statusDiv) {
@@ -1133,9 +765,7 @@ function connect() {
                     newGameState.map = gameState.map;
                 } else {
                     // We missed the new map somehow: ask for the full state and keep drawing the old one
-                    if (socket.readyState === WebSocket.OPEN) {
-                        socket.send(JSON.stringify({ action: 'resync' }));
-                    }
+                    sendCommand({ action: 'resync' });
                     if (!gameState || !gameState.map) return;
                     newGameState.map = gameState.map;
                     newGameState.map_version = gameState.map_version;
@@ -1169,6 +799,9 @@ function connect() {
 }
 
 // Handle keyboard input with continuous movement
+// The square each move goes to, from where you stand
+const STEPS = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] };
+
 const keyMap = {
     'ArrowUp': 'move_up',
     'ArrowDown': 'move_down',
@@ -1189,8 +822,7 @@ let queuedAction = null;
 let queuedSend = null;
 
 function isOnScreen(x, y) {
-    return !lastViewport || (x >= lastViewport.minX && x <= lastViewport.maxX &&
-        y >= lastViewport.minY && y <= lastViewport.maxY);
+    return !lastViewport || inView(x, y);
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
@@ -1199,7 +831,7 @@ function isBlockedMove(action) {
     if (!gameState || !gameState.map || !myPlayerId) return false;
     const me = gameState.entities.find(e => e.id === myPlayerId);
     if (!me) return false;
-    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const [dx, dy] = STEPS[action] || [0, 0];
     const x = me.x + dx, y = me.y + dy;
     if (y < 0 || y >= gameState.height || x < 0 || x >= gameState.width) return true;
     if (!gameState.map[y][x].walkable) return true;
@@ -1233,7 +865,7 @@ function shopInTheWay(action) {
     if (!gameState || !myPlayerId) return null;
     const me = gameState.entities.find(e => e.id === myPlayerId);
     if (!me) return null;
-    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const [dx, dy] = STEPS[action] || [0, 0];
     return (gameState.shops || []).find(s => !s.sold && s.x === me.x + dx && s.y === me.y + dy) || null;
 }
 
@@ -1242,11 +874,7 @@ function sendMovementCommand() {
     if (window.LevelFlow.busy()) return;  // the card between levels is up
     if (keysPressed.size === 0) return;
     
-    // Check if it's the player's turn
-    if (gameState && !gameState.is_my_turn) {
-        // Not player's turn, don't send movement
-        return;
-    }
+    if (!isMyTurn()) return;
     
     // Get the first pressed key (prioritize arrow keys over WASD if both are pressed)
     let action = null;
@@ -1294,9 +922,8 @@ function sendMovementCommand() {
                 queuedSend = null;
                 const queued = queuedAction;
                 queuedAction = null;
-                if (!queued || !ws || ws.readyState !== WebSocket.OPEN) return;
-                if (!gameState || !gameState.is_my_turn || isBlockedMove(queued)) return;
-                ws.send(JSON.stringify({ action: queued, confirm_stairs: null, confirm_restart: null }));
+                if (!queued || !isMyTurn() || isBlockedMove(queued)) return;
+                sendCommand({ action: queued });
                 stopMovementInterval();
                 keysPressed.clear();
             }, wait);
@@ -1305,9 +932,8 @@ function sendMovementCommand() {
     }
     
     if (action) {
-        ws.send(JSON.stringify({ action, confirm_stairs: null, confirm_restart: null }));
-        // Stop movement interval after sending command - wait for server response
-        // The interval will restart if it's still our turn
+        sendCommand({ action });
+        // Wait for the server's answer; holding the key moves again once it's our turn
         stopMovementInterval();
         keysPressed.clear();
     }
@@ -1316,18 +942,14 @@ function sendMovementCommand() {
 function startMovementInterval() {
     if (movementInterval) return; // Already running
     
-    // Check if it's still our turn before starting
-    if (gameState && !gameState.is_my_turn) {
-        return; // Not our turn, don't start
-    }
+    if (!isMyTurn()) return;
     
     // Send first command immediately
     sendMovementCommand();
     
     // Then send commands at regular intervals (only if still our turn)
     movementInterval = setInterval(() => {
-        // Check again before each command
-        if (gameState && !gameState.is_my_turn) {
+        if (!isMyTurn()) {
             stopMovementInterval();
             keysPressed.clear();
             return;
@@ -1360,11 +982,7 @@ function setupInputHandlers() {
         if (keysFromMenu.has(e.key) && !window.ShopMenu.isOpen()) return;
         // While the shop menu is open, it has the controls and the game waits
         if (window.ShopMenu.isOpen()) keysFromMenu.add(e.key);
-        if (window.ShopMenu.handleKey(e, gameState, myPlayerId, (slot) => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ action: 'buy', slot, confirm_stairs: null, confirm_restart: null }));
-            }
-        })) {
+        if (window.ShopMenu.handleKey(e, gameState, myPlayerId, (slot) => sendCommand({ action: 'buy', slot }))) {
             e.preventDefault();
             render();
             return;
@@ -1375,11 +993,7 @@ function setupInputHandlers() {
         // Only handle movement keys
         if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
         
-        // Check if it's the player's turn
-        if (gameState && !gameState.is_my_turn) {
-            // Not player's turn, ignore input
-            return;
-        }
+        if (!isMyTurn()) return;
         
         keysPressed.add(e.key);
         
@@ -1404,38 +1018,25 @@ function setupInputHandlers() {
 function init() {
     statusDiv = document.getElementById('status');
     
-    // Initialize console
-    if (window.GameConsole) {
-        window.GameConsole.init();
-    }
-    
-    // Initial render to show placeholder
+    window.GameConsole.init();
     render();
     updateControlsHint();
     
     // Initialize WebGL lighting overlay (on separate canvas)
     const lightingCanvas = document.getElementById('lightingOverlay');
-    if (lightingCanvas) {
-        // Match the main canvas size
-        lightingCanvas.width = VIEW_PX;
-        lightingCanvas.height = VIEW_PX;
-        try {
-            webglLighting = new WebGLLighting(lightingCanvas);
-            console.log('[Client] WebGL lighting initialized');
-        } catch (error) {
-            console.warn('[Client] WebGL lighting not available:', error);
-        }
+    lightingCanvas.width = VIEW_PX;
+    lightingCanvas.height = VIEW_PX;
+    try {
+        webglLighting = new WebGLLighting(lightingCanvas);
+    } catch (error) {
+        console.warn('[Client] WebGL lighting not available:', error);
     }
     
     // Load default sprite sheet and start connection
     loadDefaultSpriteSheet();
     setupInputHandlers();
     window.Session.setupInvite();
-    window.LevelFlow.init((command) => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ confirm_stairs: null, confirm_restart: null, ...command }));
-        }
-    });
+    window.LevelFlow.init(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);
     // Join the game in the URL, or ask whether to play solo or with a friend
@@ -1447,10 +1048,5 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
     init();
-}
-
-// Export for use in HTML (if needed)
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { render, loadDefaultSpriteSheet, loadSpriteSheet, getSpriteSheet, init, connect };
 }
 

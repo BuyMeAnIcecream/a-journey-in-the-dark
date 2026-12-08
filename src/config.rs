@@ -66,10 +66,4 @@ impl GameConfig {
         Ok(config)
     }
 
-    pub fn save(&self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let content = toml::to_string(self)?;
-        fs::write(path, content)?;
-        Ok(())
-    }
-
 }

@@ -15,54 +15,21 @@ A Python GUI tool for viewing and editing game objects (tiles, characters, items
 - **Add/Delete** game objects
 - **Save changes** to `game_config.toml` file
 
-## Installation
+## Running it
 
-### Quick Setup (Recommended)
-
-Run the setup script:
-```bash
-cd tools
-./setup.sh
-```
-
-### Manual Setup
-
-1. Install Python dependencies:
-```bash
-pip3 install -r requirements.txt
-```
-
-Or install manually:
-```bash
-pip3 install toml Pillow
-```
-
-**Note**: On macOS, you may need to use `python3` and `pip3` instead of `python` and `pip`.
-
-## Usage
-
-Run the editor:
-```bash
-python3 game_object_editor.py
-```
-
-Or make it executable and run directly:
-```bash
-chmod +x game_object_editor.py
-./game_object_editor.py
-```
-
-Or use the convenience script:
+From the project folder:
 ```bash
 ./run_editor.sh
 ```
 
+It picks a Python 3 with a working Tk, makes a virtual environment in `tools/venv`, installs
+`requirements.txt` into it and opens the editor.
+
 ## How It Works
 
 1. The tool reads `game_config.toml` from the project root
-2. If the config doesn't exist, it creates a default one
-3. All changes are saved back to `game_config.toml`
-4. The Rust server automatically loads this config on startup
+2. All changes are saved back to `game_config.toml` (comments in the file are not kept)
+3. The Rust server loads this config on startup
 
 ## Game Object Properties
 

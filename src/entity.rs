@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::game_object::GameObject;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum EntityController {
@@ -20,7 +21,7 @@ pub struct Entity {
     pub max_health: u32,
     pub current_health: u32,
     pub controller: EntityController,
-    pub facing_right: bool,  // true = facing right, false = facing left
+    pub facing_right: bool,
     #[serde(default)]
     pub name: Option<String>,  // Display name for players (a dwarf name); monsters use their GameObject name
     /// Which of the GameObject's sprites this entity is drawn with (players each get their own dwarf)
@@ -74,34 +75,24 @@ pub fn speed_from_config(speed: Option<f32>) -> u32 {
 }
 
 impl Entity {
-    pub fn new(
-        id: String,
-        x: usize,
-        y: usize,
-        object_id: String,
-        attack: i32,
-        defense: i32,
-        attack_spread_percent: u32,
-        crit_chance_percent: u32,
-        crit_damage_percent: u32,
-        max_health: u32,
-        controller: EntityController,
-    ) -> Self {
+    /// A bare entity with `health` and no attack, defense, spread or crits. `from_object`
+    /// gives it the stats from its GameObject; tests set the ones they need.
+    pub fn new(id: String, x: usize, y: usize, object_id: String, health: u32, controller: EntityController) -> Self {
         Self {
             id,
             x,
             y,
             object_id,
-            attack,
-            defense,
-            attack_spread_percent,
-            crit_chance_percent,
-            crit_damage_percent,
-            max_health,
-            current_health: max_health,
+            attack: 0,
+            defense: 0,
+            attack_spread_percent: 0,
+            crit_chance_percent: 0,
+            crit_damage_percent: 100,
+            max_health: health,
+            current_health: health,
             controller,
             variant: 0,
-            facing_right: true,  // Default: facing right
+            facing_right: true,
             name: None,
             speed: default_speed(),
             energy: starting_energy(),
@@ -109,6 +100,22 @@ impl Entity {
             level: 1,
             xp: 0,
         }
+    }
+
+    /// A new entity with full health and the stats of its GameObject `obj`. Stats the object
+    /// leaves out get defaults. Monsters take their speed from it too; players always act
+    /// once a round for now (see docs/design/speed.md).
+    pub fn from_object(obj: &GameObject, id: String, x: usize, y: usize, controller: EntityController) -> Self {
+        let mut e = Self::new(id, x, y, obj.id.clone(), obj.health.unwrap_or(50), controller);
+        e.attack = obj.attack.unwrap_or(5);
+        e.defense = obj.defense.unwrap_or(0);
+        e.attack_spread_percent = obj.attack_spread_percent.unwrap_or(20);
+        e.crit_chance_percent = obj.crit_chance_percent.unwrap_or(0);
+        e.crit_damage_percent = obj.crit_damage_percent.unwrap_or(150);
+        if controller == EntityController::AI {
+            e.speed = speed_from_config(obj.speed);
+        }
+        e
     }
 
     /// Start a new round for this entity: add its speed to its energy and return how many
@@ -143,7 +150,7 @@ mod tests {
     use super::*;
 
     fn with_speed(speed: f32) -> Entity {
-        let mut e = Entity::new("e".into(), 0, 0, "e".into(), 1, 0, 0, 0, 100, 10, EntityController::AI);
+        let mut e = Entity::new("e".into(), 0, 0, "e".into(), 10, EntityController::AI);
         e.speed = speed_from_config(Some(speed));
         e
     }

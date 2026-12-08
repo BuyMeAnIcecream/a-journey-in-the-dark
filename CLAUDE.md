@@ -1,5 +1,57 @@
 # Notes for Claude
 
+## Before you call a change done
+
+- `cargo test` passes and `cargo build` has no warnings. Don't add `cargo clippy` warnings
+  in code you touch (there are older ones; fixing them in passing is welcome).
+- A new game rule gets a test in `src/game_state.rs`, named as a sentence about what the
+  player sees (`walking_into_a_wall_does_not_use_the_turn`). Start from the helpers there:
+  `game()` loads the real `game_config.toml`, `park_below_wall` puts a player somewhere quiet.
+- A change you can see in the browser: run the game and look at it, solo and with two tabs.
+- Update `README.md` when you add a feature, a file, or a setting in `game_config.toml`.
+
+## How the game is split
+
+- The server decides everything. The client sends commands and draws what comes back; it
+  never works out a game rule itself (damage, who moves, what is walkable).
+- Commands are the `PlayerCommand` enum in `src/message.rs`, sent as
+  `{"action":"move_up"}` or `{"action":"buy","slot":1}`. A new one is a new variant there and
+  a `sendCommand(...)` call on the client. Anything that doesn't parse is ignored.
+- One update (`GameUpdate` in `src/api.rs`) goes to every client in a room, so it never holds
+  a value that differs per player. The client knows its own ID from the welcome message and
+  works the rest out (`isMyTurn()` in `game.js`, `standingOnStairs` in `level_flow.js`).
+- Content lives in `game_config.toml`: stats, sprites, drop chances, prices. Don't put a
+  sprite coordinate or a balance number in Rust or JS; add a field to `GameObject` (and to
+  `game_object_schema.json`, which the editor reads) instead.
+- The editor rewrites `game_config.toml` and drops its comments. Explain settings in the
+  README or the code, not only in a comment in the toml.
+
+## Words
+
+- The dungeon has **depths** (1 to 3); a dwarf has **levels** (from XP). Player-facing text
+  must say "depth" for the first. Code still calls depths `level` in places (`GameState::level`,
+  `LevelConfig`); in new code name it `depth`.
+- Players are dwarves, `EntityController::Player`; monsters are `EntityController::AI`.
+
+## Writing code here
+
+- Before writing a helper, look for one. In particular: `Entity::from_object` builds a
+  character from its config object, `Dungeon::start` is where players start,
+  `GameObjectRegistry::random_of_type` picks a random potion/chest/shop, `dungeon.blocked`
+  holds solid squares (closed chests, unsold shops) that everyone but their user walks around,
+  and on the client `toScreen`, `inView` and `drawSprite` place and draw things in the view.
+- Comments say why, in plain words, from the player's point of view, like the doc comments on
+  `GameState`'s methods. Don't write comments that repeat the line under them ("// Check bounds").
+- Delete code you replace. No "Deprecated - no longer used" fields, no "for now" empty
+  blocks, no debug borders or `console.log` left in. Git has the old version.
+- Keep functions small enough to read in one screen. `handle_command` hands each command to
+  its own function (`player_step`, `buy`, `confirm_stairs`), and `render()` draws one layer per
+  function; add new behaviour the same way rather than growing them.
+- Server logs go to stderr with a tag (`eprintln!("[WS] ...")`). Don't write log files.
+- A client feature is its own file: an IIFE that sets `window.Name` and has
+  `update(gameState, myPlayerId)` and `draw(...)` (see `level_flow.js`, `shop_menu.js`). Load it
+  in `client/index.html` before `game.js`. Don't copy constants from `game.js`; share them.
+
 ## Client canvases: always at screen resolution
 
 The game view is 320×320 game pixels, but every 2D canvas is backed at the screen's own

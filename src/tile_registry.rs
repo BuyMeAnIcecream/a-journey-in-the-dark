@@ -24,7 +24,7 @@ impl TileRegistry {
     }
 
     pub fn get_tile(&self, id: &str) -> Option<Tile> {
-        self.objects.get(id).map(|obj| Tile::from(obj))
+        self.objects.get(id).map(Tile::from)
     }
 
     #[allow(dead_code)]
@@ -37,7 +37,7 @@ impl TileRegistry {
         self.objects
             .values()
             .filter(|obj| obj.walkable && obj.object_type == "tile")
-            .map(|obj| Tile::from(obj))
+            .map(Tile::from)
             .collect()
     }
     
@@ -46,7 +46,7 @@ impl TileRegistry {
         self.objects
             .values()
             .filter(|obj| !obj.walkable && obj.object_type == "tile")
-            .map(|obj| Tile::from(obj))
+            .map(Tile::from)
             .collect()
     }
 

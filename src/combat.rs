@@ -1,15 +1,22 @@
 use crate::entity::{Entity, EntityController};
 use crate::consumable::Consumable;
 use crate::game_object::GameObjectRegistry;
-use crate::message::{GameMessage, CombatMessage};
+use crate::message::GameMessage;
 
+/// The chance a monster leaves a potion when it dies, when its object has no
+/// `potion_drop_percent`.
+pub const DEFAULT_POTION_DROP_PERCENT: u32 = 25;
+
+/// Entity `attacker_idx` hits `target_idx`: its attack, give or take its spread, maybe a
+/// critical hit, less the target's defense (at least 1). A monster that dies drops its loot.
+/// Returns the message for the log, or None if either index is out of range.
 pub fn attack_entity(
     entities: &mut [Entity],
     attacker_idx: usize,
     target_idx: usize,
     object_registry: &GameObjectRegistry,
     consumables: &mut Vec<Consumable>,
-) -> Option<CombatMessage> {
+) -> Option<GameMessage> {
     if attacker_idx >= entities.len() || target_idx >= entities.len() {
         return None;
     }
@@ -70,31 +77,16 @@ pub fn attack_entity(
     let was_monster = target.controller == EntityController::AI;
     let target_object_id = target.object_id.clone();
     
-    // If target died and it was a monster, check for potion drop (25% chance)
+    // A dead monster leaves its gold, and maybe a potion
     if target_died && was_monster {
-        use rand::Rng;
-        let mut rng = rand::thread_rng();
-        if rng.gen_range(0..100) < 25 {
-            // 25% chance to drop a potion
-            // Find a health potion template
-            let potion_templates: Vec<&crate::game_object::GameObject> = object_registry.get_all_objects()
-                .into_iter()
-                .filter(|obj| obj.object_type == "consumable")
-                .collect();
-            
-            if !potion_templates.is_empty() {
-                // Use first available potion template (or random if multiple)
-                let potion_template = potion_templates[rng.gen_range(0..potion_templates.len())];
-                
-                // Create consumable at the monster's death location
-                let consumable = Consumable::new(target_x, target_y, potion_template.id.clone());
-                
-                consumables.push(consumable);
+        let chance = object_registry.get_object(&target_object_id)
+            .and_then(|o| o.potion_drop_percent)
+            .unwrap_or(DEFAULT_POTION_DROP_PERCENT);
+        if rng.gen_range(0..100) < chance {
+            if let Some(potion) = object_registry.random_of_type("consumable") {
+                consumables.push(Consumable::new(target_x, target_y, potion.id.clone()));
             }
         }
-    }
-    
-    if target_died && was_monster {
         if let Some(pile) = drop_gold(object_registry, &target_object_id, target_x, target_y) {
             consumables.push(pile);
         }
@@ -152,6 +144,6 @@ pub fn drop_gold(
     if amount == 0 {
         return None;
     }
-    let gold = object_registry.get_all_objects().into_iter().find(|obj| obj.object_type == "gold")?;
+    let gold = object_registry.random_of_type("gold")?;
     Some(Consumable::gold(x, y, gold.id.clone(), amount))
 }

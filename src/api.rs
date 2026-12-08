@@ -6,21 +6,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
-use std::fs::OpenOptions;
-use std::io::Write;
 
-fn log_debug(msg: &str) {
-    eprintln!("{}", msg);
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("server_debug.log")
-    {
-        let _ = writeln!(file, "{}", msg);
-    }
-}
-
-use crate::game_state::{GameState, JoinError, JoinOutcome};
+use crate::game_state::{GameState, JoinError, JoinOutcome, TurnPhase};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::entity::EntityController;
 use crate::consumable::Consumable;
@@ -78,8 +65,7 @@ pub struct ConsumableData {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ChestData {
     pub id: String,
-    pub object_id: String,  // Reference to GameObject (contains interactable data) - client looks up sprites from this
-    pub open_object_id: Option<String>,  // Deprecated - no longer used
+    pub object_id: String,  // Reference to GameObject - client looks up sprites from this
     pub x: usize,
     pub y: usize,
     pub is_open: bool,  // Current state: false = closed (sprites[0]), true = open (sprites[1])
@@ -113,7 +99,10 @@ fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+/// The game as every client in a room sees it. The same update goes to all of them, so
+/// nothing in it is about one particular player: each client knows its own ID from the
+/// welcome message and works out the rest (whose turn, who is on the stairs) itself.
+#[derive(Serialize, Debug, Clone)]
 pub struct GameUpdate {
     /// The tiles. Only sent when a client needs them: on joining, after a new map is
     /// generated, or on request. Clients keep the last map they got for `map_version`.
@@ -127,12 +116,10 @@ pub struct GameUpdate {
     #[serde(default)]
     pub shops: Vec<crate::shop::Shop>,
     pub players: Vec<PlayerData>,  // List of all players
-    pub current_player_id: Option<String>,  // ID of the current player (for highlighting)
     pub width: usize,
     pub height: usize,
     pub messages: Vec<GameMessage>,  // Game messages (combat, level events, system)
     pub stairs_position: Option<(usize, usize)>,  // Position of stairs (goal)
-    pub on_stairs: bool,  // Whether the current player is on stairs
     /// Which level the party is on (from 1), the last one, and the current one's name
     pub level: u32,
     pub final_level: u32,
@@ -148,23 +135,19 @@ pub struct GameUpdate {
     pub victory: bool,
     #[serde(default)]
     pub run: crate::game_state::RunStats,
-    pub all_players_dead: bool,  // Whether all players are dead
-    pub restart_confirmed: bool,  // Whether all players confirmed restart
-    pub turn_phase: String,  // Current turn phase: "player" or "ai"
-    pub current_turn: u32,  // Current turn number
-    pub is_my_turn: bool,  // Whether it's the current player's turn (they haven't acted yet)
+    /// Everyone fell; the run starts over after RESTART_DELAY
+    pub all_players_dead: bool,
+    /// "player" or "ai". Each client works out whether it is its own turn from `players`.
+    pub turn_phase: TurnPhase,
+    pub current_turn: u32,
     /// The monster actions behind this update, in the order they happened, for clients to
     /// play one by one. Only in the broadcast that follows a monster phase.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub monster_steps: Vec<crate::ai::MonsterStep>,
 }
 
-/// Convert GameState to GameUpdate for a specific player
-pub fn game_state_to_update(
-    game: &GameState,
-    player_id: Option<&str>,
-    include_map: bool,
-) -> GameUpdate {
+/// The update for everyone in `game`'s room, with the tiles if `include_map`.
+pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
     // Convert entities to EntityData
     let entities: Vec<EntityData> = game.entities.iter()
         .filter(|e| e.is_alive())  // Only send alive entities
@@ -215,23 +198,13 @@ pub fn game_state_to_update(
         .map(|chest| {
             ChestData {
                 id: chest.id.clone(),
-                object_id: chest.object_id.clone(),  // Chest object ID (contains interactable data)
-                open_object_id: None,  // Deprecated - no longer used
+                object_id: chest.object_id.clone(),
                 x: chest.x,
                 y: chest.y,
-                is_open: chest.is_open,  // Current state: false = closed (sprites[0]), true = open (sprites[1])
+                is_open: chest.is_open,
             }
         })
         .collect();
-    
-    // Check if current player is on stairs
-    let on_stairs = if let Some(pid) = player_id {
-        game.stairs_position.map_or(false, |(sx, sy)| {
-            game.entities.iter().any(|e| e.id == pid && e.x == sx && e.y == sy)
-        })
-    } else {
-        false
-    };
     
     // Build players list
     let players: Vec<PlayerData> = game.entities.iter()
@@ -251,15 +224,6 @@ pub fn game_state_to_update(
             }
         })
         .collect();
-    
-    // Determine if it's the current player's turn
-    let is_my_turn = if let Some(pid) = player_id {
-        game.turn_phase == crate::game_state::TurnPhase::PlayerPhase &&
-        !game.players_acted_this_turn.contains(pid) &&
-        game.entities.iter().any(|e| e.id == pid && e.controller == EntityController::Player && e.is_alive())
-    } else {
-        false
-    };
     
     // Convert tiles to lightweight format (without sprites array), only if asked
     let map: Option<Vec<Vec<TileData>>> = include_map.then(|| game.dungeon.tiles.iter()
@@ -282,12 +246,10 @@ pub fn game_state_to_update(
         chests,
         shops: game.shops.clone(),
         players,
-        current_player_id: player_id.map(|s| s.to_string()),
         width: game.dungeon.width,
         height: game.dungeon.height,
         messages: Vec::new(),
         stairs_position: game.stairs_position,
-        on_stairs,
         level: game.level,
         final_level: game.final_level(),
         level_name: game.level_name(),
@@ -296,13 +258,8 @@ pub fn game_state_to_update(
         victory: game.victory,
         run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
-        restart_confirmed: false,
-        turn_phase: match game.turn_phase {
-            crate::game_state::TurnPhase::PlayerPhase => "player".to_string(),
-            crate::game_state::TurnPhase::AIPhase => "ai".to_string(),
-        },
+        turn_phase: game.turn_phase,
         current_turn: game.current_turn,
-        is_my_turn,
         monster_steps: Vec::new(),
     }
 }
@@ -342,72 +299,25 @@ pub async fn generate_map_endpoint(
     let tile_registry = crate::tile_registry::TileRegistry::load_from_config(&config);
     let object_registry = crate::game_object::GameObjectRegistry::load_from_config(&config);
     
-    // Get level config if level parameter is provided
-    let level_config = if let Some(level_str) = params.get("level") {
-        if let Ok(level_num) = level_str.parse::<u32>() {
-            log_debug(&format!("[MAP API] Looking for level {} in {} levels", level_num, config.levels.len()));
-            let found = config.levels.iter().find(|l| l.level_number == level_num);
-            if let Some(level) = found {
-                log_debug(&format!("[MAP API] Found level {}: min_rooms={}, max_rooms={}", 
-                    level.level_number, level.min_rooms, level.max_rooms));
-            } else {
-                log_debug(&format!("[MAP API] Level {} not found! Available levels: {:?}", 
-                    level_num, config.levels.iter().map(|l| l.level_number).collect::<Vec<_>>()));
-            }
-            found
-        } else {
-            log_debug(&format!("[MAP API] Invalid level number: {}", level_str));
-            None
-        }
-    } else {
-        log_debug("[MAP API] No level parameter provided, using defaults");
-        None
-    };
-    
-    let mut game_state = if let Some(level) = level_config {
-        // A game starts on level 1, so preview the chosen level as if it were the first
-        let mut level = level.clone();
-        level.level_number = 1;
-        GameState::new_with_levels(tile_registry, object_registry, vec![level])
-    } else {
-        log_debug("[MAP API] Using default map generation (8-12 rooms)");
-        GameState::new_with_registry(tile_registry, object_registry)
-    };
-    
-    // Add a preview player for the map editor
-    let preview_player_id = "preview_player".to_string();
-    game_state.add_player(preview_player_id.clone());
-    
-    let mut update = game_state_to_update(&game_state, Some(&preview_player_id), true);
-    
-    // Check if preview player is on stairs
-    update.on_stairs = game_state.stairs_position.map_or(false, |(sx, sy)| {
-        game_state.entities.iter().any(|e| e.id == preview_player_id && e.x == sx && e.y == sy)
-    });
-    
+    // Preview the chosen level (or default settings) as if it were the first: a game starts there
+    let levels: Vec<crate::config::LevelConfig> = params.get("level")
+        .and_then(|l| l.parse::<u32>().ok())
+        .and_then(|n| config.levels.iter().find(|l| l.level_number == n))
+        .map(|level| vec![crate::config::LevelConfig { level_number: 1, ..level.clone() }])
+        .unwrap_or_default();
+    let mut game_state = GameState::new_with_levels(tile_registry, object_registry, levels);
+    // A preview player shows where the party would start
+    game_state.add_player("preview_player".to_string());
+    let update = game_state_to_update(&game_state, true);
     Ok(Json(update))
 }
 
-/// Send the current state to every client. `for_player` is the player whose command caused
-/// the update (None for server-side events such as a disconnect or a restart).
-fn broadcast_state(game: &mut GameState, tx: &Tx, for_player: Option<&str>, messages: Vec<GameMessage>) {
-    broadcast_update(game, tx, for_player, messages, false);
-}
-
-/// Broadcast an update. The map goes along only if it changed since the last broadcast
-/// (a new level); otherwise clients keep the one they have.
-fn broadcast_update(
-    game: &mut GameState,
-    tx: &Tx,
-    for_player: Option<&str>,
-    messages: Vec<GameMessage>,
-    restart_confirmed: bool,
-) {
+/// Send the current state and `messages` to every client in the room. The map goes along
+/// only if it changed since the last broadcast (a new depth); otherwise clients keep theirs.
+fn broadcast_state(game: &mut GameState, tx: &Tx, messages: Vec<GameMessage>) {
     let include_map = game.map_version != game.map_version_broadcast;
-    let mut update = game_state_to_update(game, for_player, include_map);
+    let mut update = game_state_to_update(game, include_map);
     update.messages = messages;
-    update.restart_confirmed = restart_confirmed;
-    update.all_players_dead = game.are_all_players_dead();
     // Each monster phase is played once, by the broadcast right after it
     update.monster_steps = std::mem::take(&mut game.monster_steps);
     if let Ok(json) = serde_json::to_string(&update) {
@@ -417,10 +327,8 @@ fn broadcast_update(
 }
 
 /// The full state, map included, for one client (on joining, or when it asks to resync).
-fn full_state_json(game: &GameState, player_id: &str) -> Option<String> {
-    let mut update = game_state_to_update(game, Some(player_id), true);
-    update.all_players_dead = game.are_all_players_dead();
-    serde_json::to_string(&update).ok()
+fn full_state_json(game: &GameState) -> Option<String> {
+    serde_json::to_string(&game_state_to_update(game, true)).ok()
 }
 
 /// How long the "YOU DIED" screen stays up before a party wipe starts the run over.
@@ -440,12 +348,11 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
         if game.restart_pending {
             game.new_run();
             let msg = GameMessage::level_event("Everyone fell. The journey starts over from depth 1.".to_string());
-            broadcast_state(&mut game, &tx, None, vec![msg]);
+            broadcast_state(&mut game, &tx, vec![msg]);
         }
     });
 }
 
-/// One game: its state and the channel its updates go out on.
 /// Random id for this run of the server. A page that reconnects and sees a different one
 /// knows the server was restarted, likely with new code, and reloads itself.
 pub fn server_id() -> &'static str {
@@ -453,6 +360,7 @@ pub fn server_id() -> &'static str {
     ID.get_or_init(random_token)
 }
 
+/// One game: its state and the channel its updates go out on.
 pub struct Room {
     pub state: SharedState,
     pub tx: Tx,
@@ -491,7 +399,7 @@ impl AppState {
     /// Forget a room once nobody is in it any more.
     fn drop_room_if_empty(&self, code: &str) {
         let mut rooms = self.rooms.lock().unwrap();
-        let empty = rooms.get(code).map_or(false, |room| room.state.lock().unwrap().player_count() == 0);
+        let empty = rooms.get(code).is_some_and(|room| room.state.lock().unwrap().player_count() == 0);
         if empty {
             rooms.remove(code);
             eprintln!("[ROOM] Closed room {}", code);
@@ -540,7 +448,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
         };
         eprintln!("[WS] {} ({}) disconnected from room {}", player_id, name, code);
         messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
-        broadcast_state(&mut game, &room.tx, None, messages);
+        broadcast_state(&mut game, &room.tx, messages);
     }
 
     let app = app.clone();
@@ -554,7 +462,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
             if let Some((name, mut messages)) = game.expire_if_away(&player_id, epoch) {
                 eprintln!("[WS] {} ({}) left room {}", player_id, name, code);
                 messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
-                broadcast_state(&mut game, &room.tx, None, messages);
+                broadcast_state(&mut game, &room.tx, messages);
                 schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
             }
         }
@@ -609,7 +517,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     "room": code, "capacity": game.capacity, "player_id": player_id, "rejoined": rejoined,
                     "server": server_id(),
                 }));
-                let initial = full_state_json(&game, &player_id).unwrap_or_default();
+                let initial = full_state_json(&game).unwrap_or_default();
                 Some((player_id, epoch, rejoined, welcome, initial))
             }
             Err(JoinError::Full) => None,
@@ -632,7 +540,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
         let mut game = state.lock().unwrap();
         if let Some(name) = game.entities.iter().find(|e| e.id == player_id).map(|e| e.display_name(&game.object_registry)) {
             let text = if rejoined { format!("{} is back.", name) } else { format!("{} joined the game.", name) };
-            broadcast_state(&mut game, &tx, None, vec![GameMessage::level_event(text)]);
+            broadcast_state(&mut game, &tx, vec![GameMessage::level_event(text)]);
         }
     }
 
@@ -641,7 +549,6 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
 
     // Send task: forward broadcast updates to this client and ping it regularly.
     let state_for_send = state.clone();
-    let player_id_for_send = player_id.clone();
     let mut send_task = tokio::spawn(async move {
         let mut ping = tokio::time::interval(PING_INTERVAL);
         ping.tick().await;  // the first tick fires immediately
@@ -658,7 +565,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         let full = {
                             let game = state_for_send.lock().unwrap();
-                            full_state_json(&game, &player_id_for_send)
+                            full_state_json(&game)
                         };
                         if let Some(full) = full {
                             if sender.send(Message::Text(full)).await.is_err() {
@@ -706,30 +613,27 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
             };
             match next {
                 Some(Ok(Message::Text(text))) => {
-                    if text == r#"{"action":"ping"}"# {
-                        continue;
-                    }
-                    if let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) {
-                        let mut game = state_for_recv.lock().unwrap();
-                        
+                    // Anything that isn't a command is ignored
+                    let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) else { continue };
+                    let mut game = state_for_recv.lock().unwrap();
+                    match cmd {
                         // The client is missing the current map: send it the full state
-                        if cmd.action == "resync" {
-                            if let Some(full) = full_state_json(&game, &player_id_clone) {
+                        PlayerCommand::Resync => {
+                            if let Some(full) = full_state_json(&game) {
                                 let _ = direct_tx.send(full);
                             }
-                            continue;
                         }
-                        
-                        let (combat_messages, restart_confirmed) = game.handle_command(&cmd, &player_id_clone);
-                        broadcast_update(&mut game, &tx_for_recv, Some(&player_id_clone), combat_messages, restart_confirmed);
-                        
-                        // If that turn killed the last living player, restart after a short pause
-                        schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
+                        _ => {
+                            let messages = game.handle_command(&cmd, &player_id_clone);
+                            broadcast_state(&mut game, &tx_for_recv, messages);
+                            // If that turn killed the last living player, restart after a short pause
+                            schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
+                        }
                     }
                 }
                 Some(Ok(Message::Close(_))) | None => break,
                 Some(Err(e)) => {
-                    log_debug(&format!("[WS] Error receiving message from {}: {:?}", player_id_clone, e));
+                    eprintln!("[WS] Error receiving message from {}: {:?}", player_id_clone, e);
                     break;
                 }
                 Some(Ok(_)) => {} // Ping, Pong, Binary: just proof the client is alive
@@ -745,150 +649,16 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     connection_closed(&app, &code, &room, &player_id, epoch);
 }
 
-pub fn create_default_config() -> crate::config::GameConfig {
-    use crate::game_object::{GameObject, SpriteCoord};
-    
-    let mut objects = Vec::new();
-    
-    // Wall tiles (non-walkable)
-    let mut wall_dirt_top = GameObject::new(
-        "wall_dirt_top".to_string(),
-        "Dirt Wall (Top)".to_string(),
-        "tile".to_string(),
-        false,
-        0, 0,
-    );
-    wall_dirt_top.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(wall_dirt_top);
-    
-    let mut wall_dirt_side = GameObject::new(
-        "wall_dirt_side".to_string(),
-        "Dirt Wall (Side)".to_string(),
-        "tile".to_string(),
-        false,
-        1, 0,
-    );
-    wall_dirt_side.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(wall_dirt_side);
-    
-    let mut wall_stone_top = GameObject::new(
-        "wall_stone_top".to_string(),
-        "Stone Wall (Top)".to_string(),
-        "tile".to_string(),
-        false,
-        0, 1,
-    );
-    wall_stone_top.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(wall_stone_top);
-    
-    // Floor tiles (walkable) - with multiple sprite variations for randomization
-    let mut floor_dark = GameObject::new(
-        "floor_dark".to_string(),
-        "Dark Floor".to_string(),
-        "tile".to_string(),
-        true,
-        0, 6,
-    )
-    .with_sprites(vec![
-        SpriteCoord { x: 0, y: 6 },  // 7.a - blank floor (dark grey)
-    ]);
-    floor_dark.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(floor_dark);
-    
-    let mut floor_stone = GameObject::new(
-        "floor_stone".to_string(),
-        "Stone Floor".to_string(),
-        "tile".to_string(),
-        true,
-        1, 6,
-    )
-    .with_sprites(vec![
-        SpriteCoord { x: 1, y: 6 },  // 7.b - floor stone 1
-        SpriteCoord { x: 2, y: 6 },  // 7.c - floor stone 2
-        SpriteCoord { x: 3, y: 6 },  // 7.d - floor stone 3
-    ]);
-    floor_stone.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(floor_stone);
-    
-    // Stairs (goal object - not a tile!)
-    let mut stairs = GameObject::new(
-        "stairs".to_string(),
-        "Stairs Down".to_string(),
-        "goal".to_string(),  // New type: "goal" instead of "tile"
-        true,  // Walkable (players can step on it)
-        0, 7,  // Default sprite - should be set via editor
-    );
-    stairs.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(stairs);
-    
-    // Character/Player
-    let mut player = GameObject::new(
-        "player".to_string(),
-        "Player Character".to_string(),
-        "character".to_string(),
-        true,  // Characters can move
-        0, 0,  // Default sprite - should be set via editor
-    )
-    .with_health(100);
-    player.sprite_sheet = Some("rogues.png".to_string());
-    player.attack = Some(10);
-    objects.push(player);
-    
-    // Orc monster
-    let mut orc = GameObject::new(
-        "orc".to_string(),
-        "Orc".to_string(),
-        "character".to_string(),
-        true,
-        0, 0,  // Default sprite - should be set via editor
-    )
-    .with_health(50);
-    orc.sprite_sheet = Some("rogues.png".to_string());
-    orc.attack = Some(5);
-    orc.monster = Some(true);
-    objects.push(orc);
-    
-    // Stairs (goal)
-    let mut stairs = GameObject::new(
-        "stairs".to_string(),
-        "Stairs Down".to_string(),
-        "goal".to_string(),
-        true,
-        7, 16,  // Stairs sprite coordinates
-    );
-    stairs.sprite_sheet = Some("tiles.png".to_string());
-    objects.push(stairs);
-    
-    // Health potion (consumable)
-    let mut health_potion = GameObject::new(
-        "health_potion".to_string(),
-        "Health Potion".to_string(),
-        "consumable".to_string(),
-        true,
-        0, 0,  // Default sprite - should be set via editor
-    );
-    health_potion.sprite_sheet = Some("tiles.png".to_string());
-    health_potion.healing_power = Some(20);
-    objects.push(health_potion);
-    
-    crate::config::GameConfig { 
-        game_objects: objects,
-        levels: Vec::new(),
-        progression: Default::default(),
-    }
-}
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn game() -> GameState {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        GameState::new_with_registry(
+        GameState::new_with_levels(
             crate::tile_registry::TileRegistry::load_from_config(&config),
             crate::game_object::GameObjectRegistry::load_from_config(&config),
+            Vec::new(),
         )
     }
 
@@ -909,13 +679,13 @@ mod tests {
         let (tx, mut rx) = broadcast::channel(4);
         g.monster_steps = vec![step("orc_1")];
 
-        broadcast_state(&mut g, &tx, None, Vec::new());
+        broadcast_state(&mut g, &tx, Vec::new());
         let first: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
         assert_eq!(first["monster_steps"][0]["entity_id"], "orc_1");
         assert_eq!(first["monster_steps"][0]["kind"], "move");
         assert!(g.monster_steps.is_empty());
 
-        broadcast_state(&mut g, &tx, None, Vec::new());
+        broadcast_state(&mut g, &tx, Vec::new());
         let second: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
         assert!(second.get("monster_steps").is_none(), "nothing to replay: the field is left out");
     }
