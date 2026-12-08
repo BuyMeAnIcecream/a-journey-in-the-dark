@@ -3,7 +3,7 @@ id = "wall_dirt_top"
 name = "Dirt Wall (Top)"
 object_type = "tile"
 walkable = false
-sprite_sheet = "tiles.png"
+sprite_sheet = "dungeon.png"
 [[game_objects.sprites]]
 x = 0
 y = 0
@@ -14,39 +14,39 @@ id = "floor_stone"
 name = "Stone Floor"
 object_type = "tile"
 walkable = true
-sprite_sheet = "tiles.png"
+sprite_sheet = "dungeon.png"
 monster = false
 [[game_objects.sprites]]
-x = 3
-y = 9
-
-[[game_objects.sprites]]
-x = 0
-y = 6
+x = 1
+y = 0
 
 [[game_objects.sprites]]
 x = 2
-y = 6
-
-[[game_objects.sprites]]
-x = 1
-y = 6
+y = 0
 
 [[game_objects.sprites]]
 x = 3
-y = 6
+y = 0
 
 [[game_objects.sprites]]
-x = 3
-y = 7
+x = 4
+y = 0
 
 [[game_objects.sprites]]
-x = 2
-y = 7
+x = 5
+y = 0
 
 [[game_objects.sprites]]
-x = 1
-y = 7
+x = 6
+y = 0
+
+[[game_objects.sprites]]
+x = 7
+y = 0
+
+[[game_objects.sprites]]
+x = 8
+y = 0
 
 
 [[game_objects]]
@@ -86,7 +86,7 @@ name = "Orc"
 object_type = "character"
 walkable = false
 health = 40
-sprite_sheet = "monsters.png"
+sprite_sheet = "orcs.png"
 monster = true
 attack = 10
 defense = 5
@@ -99,11 +99,11 @@ gold_min = 2
 gold_max = 5
 xp = 3
 [[game_objects.sprites]]
-x = 3
+x = 0
 y = 0
 
 [[game_objects.sprites]]
-x = 0
+x = 1
 y = 0
 
 
@@ -115,7 +115,7 @@ walkable = false
 health = 20
 attack = 5
 monster = true
-sprite_sheet = "monsters.png"
+sprite_sheet = "orcs.png"
 defense = 3
 healing_power = 0
 attack_spread_percent = 20
@@ -130,11 +130,11 @@ x = 2
 y = 0
 
 [[game_objects.sprites]]
-x = 5
+x = 3
 y = 0
 
 [[game_objects.sprites]]
-x = 7
+x = 4
 y = 0
 
 
@@ -146,7 +146,7 @@ walkable = false
 health = 80
 attack = 12
 monster = true
-sprite_sheet = "monsters.png"
+sprite_sheet = "orcs.png"
 defense = 4
 healing_power = 0
 attack_spread_percent = 20
@@ -155,7 +155,7 @@ crit_damage_percent = 200
 speed = 0.9
 xp = 10
 [[game_objects.sprites]]
-x = 4
+x = 5
 y = 0
 
 
@@ -210,10 +210,10 @@ id = "stairs"
 name = "Stairs Down"
 object_type = "goal"
 walkable = true
-sprite_sheet = "tiles.png"
+sprite_sheet = "dungeon.png"
 [[game_objects.sprites]]
-x = 7
-y = 16
+x = 9
+y = 0
 
 
 [[game_objects]]
@@ -224,10 +224,10 @@ walkable = false
 monster = false
 healing_power = 20
 price = 5
-sprite_sheet = "items.png"
+sprite_sheet = "objects.png"
 [[game_objects.sprites]]
-x = 2
-y = 20
+x = 0
+y = 0
 
 
 [[game_objects]]
@@ -236,18 +236,18 @@ name = "Gold"
 object_type = "gold"
 walkable = true
 monster = false
-sprite_sheet = "items.png"
-[[game_objects.sprites]]
-x = 0
-y = 24
-
+sprite_sheet = "objects.png"
 [[game_objects.sprites]]
 x = 1
-y = 24
+y = 0
 
 [[game_objects.sprites]]
 x = 2
-y = 24
+y = 0
+
+[[game_objects.sprites]]
+x = 3
+y = 0
 
 
 [[game_objects]]
@@ -269,14 +269,14 @@ object_type = "chest"
 walkable = false
 monster = false
 healing_power = 0
-sprite_sheet = "tiles.png"
+sprite_sheet = "objects.png"
 [[game_objects.sprites]]
-x = 0
-y = 17
+x = 4
+y = 0
 
 [[game_objects.sprites]]
-x = 1
-y = 17
+x = 5
+y = 0
 
 
 # Items: picked up by stepping on them, kept for the run, and copies stack.
@@ -640,30 +640,30 @@ name = "Fire"
 object_type = "effect"
 walkable = true
 monster = false
-sprite_sheet = "animated-tiles.png"
+sprite_sheet = "flames.png"
 [[game_objects.sprites]]
 x = 0
-y = 8
+y = 0
 
 [[game_objects.sprites]]
 x = 1
-y = 8
+y = 0
 
 [[game_objects.sprites]]
 x = 2
-y = 8
+y = 0
 
 [[game_objects.sprites]]
 x = 3
-y = 8
+y = 0
 
 [[game_objects.sprites]]
 x = 4
-y = 8
+y = 0
 
 [[game_objects.sprites]]
 x = 5
-y = 8
+y = 0
 
 
 [[game_objects]]
@@ -672,30 +672,30 @@ name = "Burning"
 object_type = "effect"
 walkable = true
 monster = false
-sprite_sheet = "animated-tiles.png"
+sprite_sheet = "flames.png"
 [[game_objects.sprites]]
-x = 0
-y = 9
+x = 6
+y = 0
 
 [[game_objects.sprites]]
-x = 1
-y = 9
+x = 7
+y = 0
 
 [[game_objects.sprites]]
-x = 2
-y = 9
+x = 8
+y = 0
 
 [[game_objects.sprites]]
-x = 3
-y = 9
+x = 9
+y = 0
 
 [[game_objects.sprites]]
-x = 4
-y = 9
+x = 10
+y = 0
 
 [[game_objects.sprites]]
-x = 5
-y = 9
+x = 11
+y = 0
 
 
 # How dwarves level up. A kill gives every living dwarf the monster's xp. Level 1 to 2 takes

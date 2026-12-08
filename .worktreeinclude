@@ -1,16 +1,5 @@
 # Files git ignores that a new worktree still needs. Claude Code copies these
 # into each worktree it creates (a file must be listed here AND gitignored).
 
-# The 32rogues sprite sheets: licensed, so never committed, but the game needs them.
-assets/32rogues-palette.png
-assets/animals.png
-assets/animated-tiles.png
-assets/autotiles.png
-assets/items-palette-swaps.png
-assets/items.png
-assets/monsters.png
-assets/rogues.png
-assets/tiles.png
-
 # Keep dependency versions identical to the main checkout.
 Cargo.lock

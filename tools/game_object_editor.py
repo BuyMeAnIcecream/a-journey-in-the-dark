@@ -28,7 +28,7 @@ class GameObjectEditor:
         self.project_root = Path(__file__).parent.parent
         self.config_path = self.project_root / "game_config.toml"
         self.assets_dir = self.project_root / "assets"
-        self.current_sprite_sheet = "tiles.png"  # Default sprite sheet
+        self.current_sprite_sheet = "dungeon.png"  # Default sprite sheet
         self.sprite_sheet_path = self.assets_dir / self.current_sprite_sheet
         
         # Data
@@ -2276,7 +2276,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = tile_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = tile_obj.get("sprite_sheet", "dungeon.png")
                 
                 # Load sprite sheet if not already loaded
                 if sprite_sheet not in sprite_sheets:
@@ -2351,7 +2351,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = char_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = char_obj.get("sprite_sheet", "dungeon.png")
                 
                 sheet_path = self.assets_dir / sprite_sheet
                 if sheet_path.exists():
@@ -2405,7 +2405,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = stairs_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = stairs_obj.get("sprite_sheet", "dungeon.png")
                 
                 sheet_path = self.assets_dir / sprite_sheet
                 if sheet_path.exists():
@@ -2601,7 +2601,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = tile_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = tile_obj.get("sprite_sheet", "dungeon.png")
                 
                 # Load sprite sheet if not already loaded
                 if sprite_sheet not in sprite_sheets:
@@ -2676,7 +2676,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = char_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = char_obj.get("sprite_sheet", "dungeon.png")
                 
                 sheet_path = self.assets_dir / sprite_sheet
                 if sheet_path.exists():
@@ -2728,7 +2728,7 @@ class GameObjectEditor:
                 sprite = sprites[0] if sprites else {"x": 0, "y": 0}
                 sprite_x = sprite.get("x", 0)
                 sprite_y = sprite.get("y", 0)
-                sprite_sheet = stairs_obj.get("sprite_sheet", "tiles.png")
+                sprite_sheet = stairs_obj.get("sprite_sheet", "dungeon.png")
                 
                 sheet_path = self.assets_dir / sprite_sheet
                 if sheet_path.exists():

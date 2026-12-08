@@ -1,0 +1,5 @@
+Gemini app, chat "Roguelike Pixel Art", right after style test 3 (art/style-test-3.prompt.txt), typed by the user:
+
+ok, give me variations of this dwarf pls
+
+Chosen as the style anchor: light bodies, few flat colors, a dwarf readable by kit and silhouette. Drawn on a 48x48 grid per cell, so it is a reference, not a sheet the game uses directly.

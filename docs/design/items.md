@@ -99,12 +99,13 @@ Every item has its own icon in `assets/item_icons.png`: one row of 32×32 cells,
 the items appear in `game_config.toml` (match box at x = 0, snowflake at x = 16).
 
 The icons were drawn with Gemini (nano banana) as one sheet, `art/items-source.jpeg`, in
-the same flat, no-outline pixel style as the vending machine. `tools/cut_items.py` turns it
-into the game's sheet: it reads each art pixel back off its 24-pixel grid, drops the magenta
-background and doubles each icon into its cell. To redo an icon, regenerate the source sheet
-in the same layout (6 columns, magenta background) and run the tool again. The whole process is in [docs/art/README.md](../art/README.md).
+the same flat, no-outline style as the rest of the game's art. `tools/cut_items.py` turns it
+into the game's sheet: it reads each art pixel back off its grid, drops the
+magenta background and centers each icon in its cell. To redo an icon, regenerate the
+source sheet in the same layout (6 columns, magenta background) and run the tool again. The
+whole process is in [docs/art/README.md](../art/README.md).
 
-Burning tiles use the "fire" frames of `animated-tiles.png`.
+Burning tiles and burning characters use the two six-frame animations in `assets/flames.png`.
 
 ## Later
 

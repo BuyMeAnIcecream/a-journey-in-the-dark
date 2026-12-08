@@ -1,0 +1,8 @@
+Gemini app, chat "Roguelike Pixel Art", with art/style-reference.png attached.
+Downloaded at full size (JPEG, 5632x704): each tile came out about 23x25 art pixels; tools/cut_tiles.py reads each on a 32x32 grid.
+
+Now the dungeon tiles, in the same style and palette as the attached sprites, seen straight from above. One row of 10 square tiles, each exactly 32 by 32 art pixels and filled edge to edge, with a magenta gap of 8 pixels between them (#FF00FF), so the whole picture is 392 by 32 big pixels. Floors are near black #0E0C12, calm, with only a few faint flat stones in #1A1620 or #26212D in the middle and nothing at the edges, so floors sit side by side without a seam. No text, no outline. In order:
+1. a dungeon wall seen from above: warm stone #6B5A50 with a few big flat blocks of #8C7866 and #4A3E3A, seamless side by side.
+2. plain floor, nothing but #0E0C12.
+3 to 9. seven floors, each with a different small arrangement of one to three faint stones or a short crack in the middle.
+10. stairs going down: a square opening with four steps stepping down into darkness, the top step #8C7866, each lower step darker, the tile's edges floor.

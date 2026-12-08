@@ -43,23 +43,21 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 
 The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
 
-The player dwarves are the game's own art, in `assets/dwarves.png`. Each player in a game gets a different one. The sheet is cut from the lineup in `art/dwarves-source.webp`:
+All of the game's art is its own. Each sheet in `assets/` is cut from a generated source image in `art/`, which sits next to the prompt that made it:
 
-```bash
-python3 tools/cut_sprites.py art/dwarves-source.webp assets/dwarves.png --grid 128x32 --colors 0
-```
+| Sheet | What's on it | Source | Cut with |
+|---|---|---|---|
+| `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
+| `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
+| `dungeon.png` | the wall, eight floors, the stairs | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
+| `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
+| `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
+| `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
+| `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
 
-The source is pixel art drawn on a 128×32 grid and scaled up, so `--grid` reads one color from each of those blocks and keeps the pixels exactly as drawn, with no shrinking. `--colors 0` keeps every color; the script otherwise redraws the dwarves with a shared 16-color palette (change the count with `--colors`), which suits painted sources that were shrunk down.
+Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, and `--fit INDEX:WxH` sets one figure's size by hand.
 
-The item icons, `assets/item_icons.png`, are cut from the generated sheet in `art/items-source.jpeg`, one 32×32 cell per item in the order of `game_config.toml`:
-
-```bash
-python3 tools/cut_items.py art/items-source.jpeg assets/item_icons.png
-```
-
-The vending machine, `assets/shop.png`, is drawn pixel by pixel in code. Change `tools/draw_shop.py` and run it again to redraw it.
-
-Everything else still uses the [32rogues](https://sethbb.itch.io/32rogues) tileset by Seth Boyles, which the game's own art will replace over time. Its license does not allow redistribution, so those images are not in this repo. Download the pack and copy its `.png` files into `assets/`. Without them the game still runs and draws each missing object as a colored square.
+The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Only the giant rat and the troll still use it (`monsters.png`), until their own sprites are ready; without the pack they draw as coloured squares. Never send it to an image model.
 
 ### Balancing
 
