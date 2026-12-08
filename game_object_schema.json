@@ -141,6 +141,16 @@
       "label": "Gold dropped (max)"
     },
     {
+      "name": "xp",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "XP for killing it"
+    },
+    {
       "name": "healing_power",
       "field_type": "Option<u32>",
       "optional": true,

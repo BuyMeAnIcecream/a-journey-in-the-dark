@@ -51,6 +51,14 @@ pub struct EntityData {
     /// Gold carried (players), shown in the Status panel
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub gold: u32,
+    /// A dwarf's level, the XP they have toward the next one, and how much that takes.
+    /// Left out for monsters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xp: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xp_next: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -161,6 +169,7 @@ pub fn game_state_to_update(
     let entities: Vec<EntityData> = game.entities.iter()
         .filter(|e| e.is_alive())  // Only send alive entities
         .map(|entity| {
+            let is_player = entity.controller == EntityController::Player;
             EntityData {
                 id: entity.id.clone(),
                 object_id: entity.object_id.clone(),
@@ -177,6 +186,9 @@ pub fn game_state_to_update(
                 speed: entity.speed,
                 variant: entity.variant,
                 gold: entity.gold,
+                level: is_player.then_some(entity.level),
+                xp: is_player.then_some(entity.xp),
+                xp_next: is_player.then(|| game.progression.xp_to_next(entity.level)),
             }
         })
         .collect();
@@ -468,6 +480,7 @@ impl AppState {
                 crate::game_object::GameObjectRegistry::load_from_config(&self.config),
                 self.config.levels.clone(),
             );
+            game.progression = self.config.progression.clone();
             game.capacity = capacity;
             eprintln!("[ROOM] Created room {} for {} player(s)", code, capacity);
             let (tx, _rx) = broadcast::channel(100);
@@ -861,6 +874,7 @@ pub fn create_default_config() -> crate::config::GameConfig {
     crate::config::GameConfig { 
         game_objects: objects,
         levels: Vec::new(),
+        progression: Default::default(),
     }
 }
 

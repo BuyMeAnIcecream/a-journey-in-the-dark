@@ -97,6 +97,7 @@ crit_damage_percent = 200
 speed = 0.8
 gold_min = 2
 gold_max = 5
+xp = 3
 [[game_objects.sprites]]
 x = 3
 y = 0
@@ -123,6 +124,7 @@ crit_damage_percent = 200
 speed = 1.1
 gold_min = 1
 gold_max = 2
+xp = 1
 [[game_objects.sprites]]
 x = 2
 y = 0
@@ -151,6 +153,7 @@ attack_spread_percent = 20
 crit_chance_percent = 10
 crit_damage_percent = 200
 speed = 0.9
+xp = 10
 [[game_objects.sprites]]
 x = 4
 y = 0
@@ -229,6 +232,17 @@ y = 17
 x = 1
 y = 17
 
+
+# How dwarves level up. A kill gives every living dwarf the monster's xp. Level 1 to 2 takes
+# xp_first_level, and each level after takes xp_growth times the one before (5, 8, 12, 17, 26...).
+# Each level gives +health_per_level max health and +attack_per_level attack, then heals
+# heal_percent of the new max health.
+[progression]
+xp_first_level = 5
+xp_growth = 1.5
+health_per_level = 10
+attack_per_level = 1
+heal_percent = 30
 
 [[levels]]
 level_number = 1
