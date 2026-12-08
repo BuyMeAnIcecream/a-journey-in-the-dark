@@ -373,8 +373,9 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
         f.kills.push(Kill { entity_id: f.entities[t].id.clone(), object_id });
     }
 
+    // A killer who has fallen since (a burn they lit outlived them) sets off nothing
     let Some(k) = killer else { return };
-    if !f.entities[k].is_alive() && f.entities[k].controller == EntityController::AI {
+    if !f.entities[k].is_alive() {
         return;
     }
 
@@ -385,9 +386,7 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
         let add = (h.total().max(0.0) as u32).min(cap.saturating_sub(killer.trophy_health));
         killer.trophy_health += add;
         killer.max_health += add;
-        if killer.is_alive() {
-            killer.current_health += add;
-        }
+        killer.current_health += add;
     }
 
     // Prospector's pan: a nugget on a free tile next to the monster
@@ -646,6 +645,26 @@ mod tests {
         let (_, kills) = w.fight(tick_statuses);
         assert_eq!(kills, vec![Kill { entity_id: "o".into(), object_id: "orc".into() }]);
         assert_eq!(w.get("dwarf").max_health, 101, "the trophy belt counts a burn kill");
+    }
+
+    #[test]
+    fn a_burn_that_outlives_the_dwarf_who_lit_it_sets_off_none_of_their_items() {
+        let objects = vec![
+            item("match", Effect::IgniteOnHit, 100.0, |s| { s.damage = Some(5); s.rounds = Some(3); }),
+            item("belt", Effect::MaxHpOnKill, 1.0, |s| s.cap = Some(20)),
+            item("powder", Effect::ExplodeOnKill, 100.0, |s| s.damage = Some(8)),
+        ];
+        let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 15), orc("p", 4, 2, 30)]);
+        w.give("dwarf", "match", 1);
+        w.give("dwarf", "belt", 1);
+        w.give("dwarf", "powder", 1);
+        w.fight(|f| melee(f, 0, 1));  // 15 -> 5, burning
+        w.entities[0].current_health = 0;  // the dwarf falls
+        let (messages, kills) = w.fight(tick_statuses);
+        assert_eq!(kills.len(), 1, "the kill still counts for the party");
+        assert_eq!(w.get("dwarf").max_health, 100, "no trophy for the fallen");
+        assert!(effects(&messages, "explosion").is_empty());
+        assert_eq!(w.get("p").current_health, 30);
     }
 
     #[test]

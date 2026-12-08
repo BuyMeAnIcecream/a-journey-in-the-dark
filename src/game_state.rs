@@ -8,7 +8,7 @@ use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
 use crate::combat::{self, Fight, Kill};
-use crate::ai::{process_ai_turns, MonsterStep};
+use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
 use crate::items::{self, Effect, FireTile};
 use crate::config::{LevelConfig, Progression};
 use crate::map_generator::BOSS_ID;
@@ -69,6 +69,9 @@ pub struct GameState {
     pub restart_confirmations: std::collections::HashSet<String>,  // Players who confirmed they want to restart after death
     pub turn_phase: TurnPhase,  // Current phase of the turn
     pub players_acted_this_turn: std::collections::HashSet<String>,  // Players who have taken their turn this round
+    /// Steps taken by dwarves out of any fight since the last monster phase. While nobody is
+    /// in a fight, the monsters get a round once this reaches the number of active dwarves.
+    pub free_moves: usize,
     pub current_turn: u32,  // Current turn number
     pub restart_pending: bool,  // A party wipe was detected and a restart is scheduled
     pub map_version: u32,  // Bumped whenever a new map is generated; clients only get the map when it changes
@@ -146,6 +149,7 @@ impl GameState {
             restart_confirmations: std::collections::HashSet::new(),
             turn_phase: TurnPhase::PlayerPhase,
             players_acted_this_turn: std::collections::HashSet::new(),
+            free_moves: 0,
             current_turn: 1,
             restart_pending: false,
             map_version: 1,
@@ -232,16 +236,15 @@ impl GameState {
             return (messages, restart_confirmed);
         }
         
-        // For movement commands, check if it's the player's turn and they haven't acted yet
-        // Check if it's the player's turn and they haven't acted yet
         if self.turn_phase != TurnPhase::PlayerPhase {
             // Not player phase, ignore movement commands
             return (messages, restart_confirmed);
         }
         
-        // Check if this player has already taken their turn
-        if self.players_acted_this_turn.contains(player_id) {
-            // Player already acted this turn, ignore command
+        // A dwarf in a fight takes one action per round and then waits for the monsters.
+        // Out of a fight they walk freely (see `in_fight`).
+        let fighting = self.in_fight(player_id);
+        if fighting && self.players_acted_this_turn.contains(player_id) {
             return (messages, restart_confirmed);
         }
         
@@ -267,6 +270,12 @@ impl GameState {
             let new_x = (entity.x as i32 + dx) as usize;
             let new_y = (entity.y as i32 + dy) as usize;
             
+            // A dwarf who already took their fight move this round (and stepped out of range
+            // with it) can't step back into a fight before the round is over
+            if self.players_acted_this_turn.contains(player_id) && self.monster_within_range(new_x, new_y) {
+                return (messages, restart_confirmed);
+            }
+            
             // Check bounds
             if new_x < self.dungeon.width && new_y < self.dungeon.height {
                 // Check if there's a closed chest at target position (highest priority)
@@ -285,7 +294,9 @@ impl GameState {
                         potions.choose(&mut rand::thread_rng()).copied()
                     });
                     if let Some(loot) = loot {
+                        let dropped_from = self.consumables.len();
                         self.consumables.push(Consumable::new(new_x, new_y, loot.id.clone()));
+                        self.spread_drops(dropped_from);
                         messages.push(GameMessage::level_event("Chest opened!".to_string()));
                     }
                     acted = true;
@@ -299,9 +310,11 @@ impl GameState {
                     e.controller == EntityController::AI
                 }) {
                     // Attack instead of moving
+                    let dropped_from = self.consumables.len();
                     let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
                     combat::melee(&mut fight, idx, target_idx);
                     let (fight_messages, kills) = fight.finish();
+                    self.spread_drops(dropped_from);
                     messages.extend(fight_messages);
                     messages.extend(self.count_kills(kills));
                     acted = true;
@@ -400,46 +413,96 @@ impl GameState {
             }
             
             if acted {
-                // Mark this player as having acted this turn, then run the monsters if everyone has
-                self.players_acted_this_turn.insert(player_id.to_string());
-                messages.extend(self.advance_turn_if_ready());
+                if fighting || self.in_fight(player_id) {
+                    // A fight move, or a step that walked into one: it's this dwarf's action for
+                    // the round, and the monsters act once every dwarf in a fight has had theirs
+                    self.players_acted_this_turn.insert(player_id.to_string());
+                    messages.extend(self.advance_turn_if_ready());
+                } else {
+                    messages.extend(self.free_move());
+                }
             }
         }
         
         (messages, restart_confirmed)
     }
     
-    /// If every living player has acted this turn, let the monsters act and start the next turn.
-    /// Called after a player acts and after a player leaves, so a departure can't strand the others.
-    pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
-        let mut messages = Vec::new();
-        // Players who are away (connection dropped) don't hold up the turn
-        let alive_players: Vec<String> = self.entities.iter()
+    /// Whether this dwarf is in a fight: alive, with a living monster within AGGRO_RANGE (the
+    /// range at which monsters start chasing). Dwarves in a fight take turns: one action each,
+    /// then the monsters act. Everyone else walks freely.
+    pub fn in_fight(&self, player_id: &str) -> bool {
+        let Some(p) = self.entities.iter()
+            .find(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())
+        else {
+            return false;
+        };
+        self.monster_within_range(p.x, p.y)
+    }
+
+    /// Whether a living monster is within AGGRO_RANGE of (x, y)
+    fn monster_within_range(&self, x: usize, y: usize) -> bool {
+        self.entities.iter().any(|m| {
+            m.controller == EntityController::AI && m.is_alive()
+                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= AGGRO_RANGE
+        })
+    }
+
+    /// Living dwarves who are connected: the ones whose moves the game waits on or counts.
+    fn active_players(&self) -> Vec<String> {
+        self.entities.iter()
             .filter(|e| e.controller == EntityController::Player && e.is_alive() && !self.away.contains(&e.id))
             .map(|e| e.id.clone())
-            .collect();
-        
-        let all_players_acted = !alive_players.is_empty() &&
-            alive_players.iter().all(|pid| self.players_acted_this_turn.contains(pid));
-        
-        if all_players_acted {
-            self.turn_phase = TurnPhase::AIPhase;
-            let standing = self.living_players();
-            let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
-            // Burns and bleeds tick before the monsters move, so one may die before it swings
-            combat::tick_statuses(&mut fight);
-            let steps = process_ai_turns(&mut fight);
-            combat::end_round(&mut fight);
-            let (fight_messages, kills) = fight.finish();
-            self.run.falls += (standing - self.living_players()) as u32;
-            messages.extend(fight_messages);
-            messages.extend(self.count_kills(kills));
-            self.monster_steps.extend(steps);
-            self.turn_phase = TurnPhase::PlayerPhase;
-            self.players_acted_this_turn.clear();
-            self.current_turn += 1;
-            self.run.turns += 1;
+            .collect()
+    }
+
+    /// A dwarf out of any fight took a step. It doesn't wait for anyone. So the monsters far
+    /// away still wander, they get a round once the free steps add up to one per active dwarf,
+    /// unless a fight somewhere is already driving the rounds. Solo, that's every step.
+    fn free_move(&mut self) -> Vec<GameMessage> {
+        self.free_moves += 1;
+        let active = self.active_players();
+        let someone_fighting = active.iter().any(|p| self.in_fight(p));
+        if !someone_fighting && self.free_moves >= active.len() {
+            return self.monster_phase();
         }
+        Vec::new()
+    }
+
+    /// If every dwarf in a fight has acted this round, let the monsters act and start the next
+    /// round. Dwarves out of a fight and dwarves who are away (connection dropped) don't hold it
+    /// up. Called after a dwarf acts and after one leaves, so a departure can't strand the others.
+    pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
+        if self.players_acted_this_turn.is_empty() {
+            return Vec::new();
+        }
+        let waiting_on_someone = self.active_players().iter()
+            .any(|p| self.in_fight(p) && !self.players_acted_this_turn.contains(p));
+        if waiting_on_someone {
+            return Vec::new();
+        }
+        self.monster_phase()
+    }
+
+    /// The monsters act, and the next round starts.
+    fn monster_phase(&mut self) -> Vec<GameMessage> {
+        self.turn_phase = TurnPhase::AIPhase;
+        let standing = self.living_players();
+        let dropped_from = self.consumables.len();
+        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        // Burns and bleeds tick before the monsters move, so one may die before it swings
+        combat::tick_statuses(&mut fight);
+        let steps = process_ai_turns(&mut fight);
+        combat::end_round(&mut fight);
+        let (mut messages, kills) = fight.finish();
+        self.spread_drops(dropped_from);
+        self.run.falls += (standing - self.living_players()) as u32;
+        messages.extend(self.count_kills(kills));
+        self.monster_steps.extend(steps);
+        self.turn_phase = TurnPhase::PlayerPhase;
+        self.players_acted_this_turn.clear();
+        self.free_moves = 0;
+        self.current_turn += 1;
+        self.run.turns += 1;
         messages
     }
 
@@ -585,6 +648,7 @@ impl GameState {
         self.restart_confirmations.clear();
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.free_moves = 0;
         self.current_turn = 1;
         self.monster_steps.clear();  // they happened on the old map
 
@@ -711,7 +775,7 @@ impl GameState {
     /// Stand a shop on (x, y), stocked with SHOP_SLOTS random items from those that have a price.
     /// None if the config has no shop object or nothing to sell.
     pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
-                let all = self.object_registry.get_all_objects();
+        let all = self.object_registry.get_all_objects();
         let machine = all.iter().find(|o| o.object_type == "shop")?;
         // Anything with a price, picked by rarity (a potion counts as common), all different
         // while there are enough to choose from
@@ -742,6 +806,64 @@ impl GameState {
         self.shops.last()
     }
 
+    /// Loot that just dropped (the consumables from index `from` on) lies side by side instead
+    /// of in a heap: an item that landed where another already lies moves to the nearest free
+    /// floor tile, reached by walking from where it fell, so it never ends up behind a wall.
+    /// If there is no free tile close by it stays where it fell.
+    fn spread_drops(&mut self, from: usize) {
+        for i in from..self.consumables.len() {
+            let (x, y) = (self.consumables[i].x, self.consumables[i].y);
+            let heaped = self.consumables.iter().enumerate().any(|(j, c)| j != i && (c.x, c.y) == (x, y));
+            if heaped {
+                if let Some((nx, ny)) = self.free_drop_tile(x, y, i) {
+                    self.consumables[i].x = nx;
+                    self.consumables[i].y = ny;
+                }
+            }
+        }
+    }
+
+    /// The nearest tile to (x, y), at most DROP_SPREAD steps away, that loot can lie on alone:
+    /// walkable, with no other consumable (ignoring consumable `skip`), no closed chest, no
+    /// living creature standing on it and not the stairs. Neighbours are tried in random order
+    /// so drops don't always spill the same way.
+    fn free_drop_tile(&self, x: usize, y: usize, skip: usize) -> Option<(usize, usize)> {
+        use rand::seq::SliceRandom;
+        const DROP_SPREAD: usize = 3;
+        let free = |tx: usize, ty: usize| {
+            !self.consumables.iter().enumerate().any(|(j, c)| j != skip && (c.x, c.y) == (tx, ty))
+                && !self.chests.iter().any(|c| !c.is_open && (c.x, c.y) == (tx, ty))
+                && !self.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (tx, ty))
+                && self.stairs_position != Some((tx, ty))
+        };
+        let mut seen = std::collections::HashSet::from([(x, y)]);
+        let mut ring = vec![(x, y)];
+        let mut rng = rand::thread_rng();
+        for _ in 0..DROP_SPREAD {
+            let mut next = Vec::new();
+            for &(cx, cy) in &ring {
+                let mut dirs = [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)];
+                dirs.shuffle(&mut rng);
+                for (dx, dy) in dirs {
+                    let (nx, ny) = (cx as i32 + dx, cy as i32 + dy);
+                    if nx < 0 || ny < 0 {
+                        continue;
+                    }
+                    let (nx, ny) = (nx as usize, ny as usize);
+                    if self.dungeon.is_walkable(nx, ny) && seen.insert((nx, ny)) {
+                        next.push((nx, ny));
+                    }
+                }
+            }
+            next.shuffle(&mut rng);
+            if let Some(&spot) = next.iter().find(|&&(tx, ty)| free(tx, ty)) {
+                return Some(spot);
+            }
+            ring = next;
+        }
+        None
+    }
+
     /// `player_id` buys item `slot` from the unsold shop next to them, if they can afford it.
     /// The gold is paid, the shop is spent and the item drops onto its square (which can now be
     /// walked onto), the way a chest's does. Does nothing and returns None if any of that fails.
@@ -758,7 +880,9 @@ impl GameState {
         shop.sold = true;
         let (x, y) = (shop.x, shop.y);
         self.dungeon.blocked.remove(&(x, y));
+        let dropped_from = self.consumables.len();
         self.consumables.push(Consumable::new(x, y, item.object_id.clone()));
+        self.spread_drops(dropped_from);
         let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id);
         Some(GameMessage::level_event(format!(
             "{} bought {} for {} gold",
@@ -1144,15 +1268,167 @@ mod tests {
         assert_eq!(g.current_turn, turn);
     }
 
+    /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the
+    /// players, moved to the given spots. No monsters, chests, loot, shop or stairs.
+    fn hall(g: &mut GameState, spots: &[(&str, usize, usize)]) {
+        use crate::tile::Tile;
+        let (w, h) = (40, 5);
+        let tiles = (0..h)
+            .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
+            .collect();
+        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() };
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        g.chests.clear();
+        g.consumables.clear();
+        g.shops.clear();
+        g.stairs_position = None;
+        for &(id, x, y) in spots {
+            let p = g.entities.iter_mut().find(|e| e.id == id).unwrap();
+            p.x = x;
+            p.y = y;
+        }
+    }
+
+    /// A monster at (x, y) that never acts. Any dwarf within AGGRO_RANGE of it is in a fight.
+    fn lurker(g: &mut GameState, x: usize, y: usize) {
+        let mut m = Entity::new(format!("lurker_{x}_{y}"), x, y, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+        m.speed = 0;
+        g.entities.push(m);
+    }
+
+    fn pos(g: &GameState, id: &str) -> (usize, usize) {
+        let p = g.entities.iter().find(|e| e.id == id).unwrap();
+        (p.x, p.y)
+    }
+
+    #[test]
+    fn dwarves_out_of_a_fight_walk_without_waiting_for_each_other() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 20, 2)]);
+        let turn = g.current_turn;
+        for _ in 0..4 {
+            g.handle_command(&cmd("move_right"), "a");
+        }
+        assert_eq!(pos(&g, "a"), (9, 2), "every step went through, with b standing still");
+        assert!(!g.in_fight("a") && !g.in_fight("b"));
+        assert_eq!(g.current_turn, turn + 2, "the monsters get a round per two free steps, one per dwarf");
+    }
+
+    #[test]
+    fn solo_out_of_a_fight_every_step_is_a_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_right"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(g.current_turn, turn + 2);
+    }
+
+    #[test]
+    fn dwarves_in_a_fight_take_turns() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 1)]);
+        lurker(&mut g, 10, 2);
+        assert!(g.in_fight("a") && g.in_fight("b"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (5, 3));
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(pos(&g, "a"), (5, 3), "one action per round in a fight");
+        assert_eq!(g.current_turn, turn, "waiting on b");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1, "both acted: the monsters' turn, then a new round");
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2));
+    }
+
+    #[test]
+    fn a_dwarf_out_of_the_fight_does_not_hold_it_up_and_walks_meanwhile() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 30, 2), ("b", 3, 2)]);
+        lurker(&mut g, 34, 2);
+        let turn = g.current_turn;
+        for _ in 0..3 {
+            g.handle_command(&cmd("move_right"), "b");
+        }
+        assert_eq!(pos(&g, "b"), (6, 2), "b walks freely while a fights");
+        assert_eq!(g.current_turn, turn, "a's fight drives the rounds, not b's walking");
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(g.current_turn, turn + 1, "a doesn't wait for b");
+    }
+
+    #[test]
+    fn walking_into_range_is_your_first_fight_move() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 3, 2), ("b", 12, 2)]);
+        lurker(&mut g, 9, 2);  // 6 from a, just out of range; b is already fighting it
+        assert!(!g.in_fight("a") && g.in_fight("b"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"));
+        assert!(g.players_acted_this_turn.contains("a"), "the step counts as a's action this round");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (4, 2), "now a waits like everyone in the fight");
+        g.handle_command(&cmd("move_left"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn stepping_out_of_a_fight_frees_you_while_the_others_finish_the_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_left"), "a");  // 6 away now: out of the fight
+        assert!(!g.in_fight("a"));
+        assert_eq!(g.current_turn, turn, "b still has to act");
+        g.handle_command(&cmd("move_left"), "a");
+        assert_eq!(pos(&g, "a"), (3, 2), "a walks on without waiting");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn a_dwarf_who_stepped_out_of_the_fight_cannot_step_back_in_that_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_left"), "a");  // 6 away: out of the fight, a's move for the round
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (4, 2), "back into range would be a second fight move");
+        g.handle_command(&cmd("move_left"), "a");
+        assert_eq!(pos(&g, "a"), (3, 2), "walking on away from it is fine");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+        g.handle_command(&cmd("move_right"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2), "a new round: a may walk back in");
+    }
+
     #[test]
     fn leaving_player_does_not_strand_the_others() {
         let mut g = game();
         g.add_player("a".into());
         g.add_player("b".into());
-        let (x, y) = park_below_wall(&mut g, "a");
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 2)]);
+        lurker(&mut g, 10, 2);
         let turn = g.current_turn;
         g.handle_command(&cmd("move_down"), "a");
-        assert_eq!((g.entities.iter().find(|e| e.id == "a").unwrap().y), y + 1, "a moved from ({x},{y})");
+        assert_eq!(pos(&g, "a"), (5, 3));
         assert_eq!(g.current_turn, turn, "still waiting on b");
         let b_name = g.entities.iter().find(|e| e.id == "b").unwrap().name.clone().unwrap();
         let (name, _) = g.remove_player("b").expect("b was in the game");
@@ -1192,7 +1468,8 @@ mod tests {
         let mut g = game();
         let JoinOutcome::New { player_id: a, .. } = g.join("aaaaaaaaaaaaaaaaaaaa").unwrap() else { panic!() };
         let JoinOutcome::New { player_id: b, epoch: eb } = g.join("bbbbbbbbbbbbbbbbbbbb").unwrap() else { panic!() };
-        park_below_wall(&mut g, &a);
+        hall(&mut g, &[(a.as_str(), 5, 2), (b.as_str(), 6, 2)]);
+        lurker(&mut g, 10, 2);
         let turn = g.current_turn;
         g.handle_command(&cmd("move_down"), &a);
         assert_eq!(g.current_turn, turn, "waiting on b");
@@ -1280,6 +1557,67 @@ mod tests {
         let loot: Vec<_> = messages.iter().filter(|m| m.message_type == crate::message::MessageType::Loot).collect();
         assert_eq!(loot.len(), 2);
         assert!(loot.iter().all(|m| m.target_id.as_deref() == Some("a") && m.target_pos == Some([x, y + 1])));
+    }
+
+    #[test]
+    fn a_monsters_gold_and_potion_land_on_different_tiles() {
+        // The potion is a 25% chance, so kill orcs until one leaves both
+        for _ in 0..400 {
+            let mut g = game();
+            g.add_player("a".into());
+            let (x, y) = park_below_wall(&mut g, "a");
+            let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+            orc.current_health = 1;
+            g.entities.push(orc);
+            g.handle_command(&cmd("move_down"), "a");
+            if g.consumables.len() < 2 {
+                continue;
+            }
+            let tiles: std::collections::HashSet<_> = g.consumables.iter().map(|c| (c.x, c.y)).collect();
+            assert_eq!(tiles.len(), g.consumables.len(), "drops share a tile: {:?}", g.consumables);
+            assert!(tiles.contains(&(x, y + 1)), "one drop stays where the orc fell");
+            assert!(tiles.iter().all(|&(tx, ty)| g.dungeon.is_walkable(tx, ty) && (tx, ty) != (x, y)),
+                "drops lie on free floor, not under the player: {:?}", tiles);
+            return;
+        }
+        panic!("no orc dropped a potion in 400 kills");
+    }
+
+    #[test]
+    fn a_drop_spills_onto_the_nearest_free_floor() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let below = (x, y + 1);
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 3));
+        g.consumables.push(Consumable::new(below.0, below.1, "lesser_potion".into()));
+        g.spread_drops(1);
+        assert_eq!((g.consumables[0].x, g.consumables[0].y), below, "what was there first stays");
+        let spot = (g.consumables[1].x, g.consumables[1].y);
+        assert_ne!(spot, below);
+        assert_ne!(spot, (x, y), "not under the player");
+        assert!(g.dungeon.is_walkable(spot.0, spot.1));
+        assert_eq!(spot.0.abs_diff(below.0) + spot.1.abs_diff(below.1), 1, "right next to it: {:?}", spot);
+    }
+
+    #[test]
+    fn a_drop_with_nowhere_to_go_stays_put() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let below = (x, y + 1);
+        // Wall in every tile around except the player's own
+        for ty in below.1.saturating_sub(4)..=below.1 + 4 {
+            for tx in below.0.saturating_sub(4)..=below.0 + 4 {
+                if (tx, ty) != below && (tx, ty) != (x, y) {
+                    g.dungeon.blocked.insert((tx, ty));
+                }
+            }
+        }
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 3));
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 2));
+        g.spread_drops(1);
+        assert!(g.consumables.iter().all(|c| (c.x, c.y) == below));
     }
 
     #[test]
