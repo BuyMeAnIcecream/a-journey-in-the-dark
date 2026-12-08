@@ -200,11 +200,12 @@ impl MapGenerator {
     }
 }
 
-/// Every floor square inside `room`.
+/// Whether (x, y) is inside `room`'s rectangle
 fn room_contains(room: &Room, x: usize, y: usize) -> bool {
     (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y)
 }
 
+/// Every floor square inside `room`.
 fn room_floor<'a>(dungeon: &'a Dungeon, room: &Room) -> impl Iterator<Item = (usize, usize)> + 'a {
     let (x0, y0, w, h) = (room.x, room.y, room.width, room.height);
     (y0..y0 + h)

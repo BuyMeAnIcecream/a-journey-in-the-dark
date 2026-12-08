@@ -242,8 +242,8 @@ impl GameState {
             MoveDown => (0, 1),
             MoveLeft => (-1, 0),
             MoveRight => (1, 0),
-            // Neither of these uses up the turn, so they work whenever you're alive
             Wait => return self.wait(player_id),
+            // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             Buy { slot } => return self.buy(player_id, slot).into_iter().collect(),
             PlayAgain | Resync => return Vec::new(),
@@ -683,6 +683,7 @@ impl GameState {
         let more_chests = scaling.chests(self.solo_chests, party) - scaling.chests(self.solo_chests, was);
         let taken: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y))
             .chain(self.consumables.iter().map(|c| (c.x, c.y)))
+            .chain(self.chests.iter().map(|c| (c.x, c.y)))
             .chain(self.stairs_position)
             .collect();
         let chests = MapGenerator::place_chests(&mut self.dungeon, &self.object_registry, more_chests,
