@@ -1,5 +1,19 @@
 # Notes for Claude
 
+## Branches: work goes into `dev`, `main` is live
+
+Every merge into `main` deploys to Railway and ends the games people are playing.
+
+- Start work from `origin/dev`, not `main` (`git fetch origin && git switch -c <branch> origin/dev`).
+  A worktree that was cut from `main` gets rebased onto `origin/dev` before its first commit.
+- Open pull requests into `dev`: `gh pr create --base dev`. Never leave the base to the
+  default, and never open one into `main` for feature work or a fix.
+- Never push or merge into `main` yourself. A release is a pull request from `dev` into
+  `main`, opened only when the user asks for a release, and merged with a merge commit
+  (`gh pr merge --merge`), never squash or rebase.
+- Don't deploy with `railway up`; Railway builds `main` on its own.
+- The README's "Branches and releases" section is the same process for people.
+
 ## Before you call a change done
 
 - `cargo test` passes and `cargo build` has no warnings. Don't add `cargo clippy` warnings
