@@ -611,8 +611,8 @@ impl GameState {
         self.maybe_place_shop();
     }
 
-    /// `near` if nobody stands there, else the nearest free floor square around it
-    /// (or `near` anyway if there is none within 5 squares).
+    /// `near` if nobody stands there, else the nearest free floor square around it. With none
+    /// within 5 squares, the first free floor square on the map (`near` if the map is full).
     fn spawn_spot_near(&self, near: (usize, usize)) -> (usize, usize) {
         let free = |x: usize, y: usize| {
             self.dungeon.is_walkable(x, y) && !self.entities.iter().any(|e| (e.x, e.y) == (x, y) && e.is_alive())
@@ -626,7 +626,10 @@ impl GameState {
                 }
             }
         }
-        near
+        (0..self.dungeon.height)
+            .flat_map(|y| (0..self.dungeon.width).map(move |x| (x, y)))
+            .find(|&(x, y)| free(x, y))
+            .unwrap_or(near)
     }
 
     /// A new dwarf from the "player" GameObject, at (0, 0), with full health.
@@ -1038,6 +1041,22 @@ mod tests {
         assert_eq!((player(&g, "a").x, player(&g, "a").y), (x, y), "opening uses the turn but doesn't move you");
         assert!(g.dungeon.is_walkable(x, y + 1), "an open chest can be walked onto");
         assert!(g.consumables.iter().any(|c| (c.x, c.y) == (x, y + 1)), "a potion drops on it");
+    }
+
+    #[test]
+    fn a_chest_never_cuts_off_a_corridor() {
+        // Monsters walk around closed chests, so a chest needs floor all around it
+        let mut g = game();
+        for _ in 0..30 {
+            g.new_run();
+            for c in &g.chests {
+                for y in c.y - 1..=c.y + 1 {
+                    for x in c.x - 1..=c.x + 1 {
+                        assert!(g.dungeon.tiles[y][x].walkable, "chest at ({}, {}) has a wall at ({x}, {y})", c.x, c.y);
+                    }
+                }
+            }
+        }
     }
 
     /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the

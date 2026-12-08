@@ -96,8 +96,12 @@ impl MapGenerator {
                 if chests.len() >= target {
                     break;
                 }
+                // Only with floor all around: a closed chest is solid to monsters, and on a
+                // room's edge or a corridor it could cut off their only way through
                 let spots: Vec<(usize, usize)> = room_floor(&dungeon, room)
                     .filter(|&p| p != start && stairs != Some(p) && !monsters.iter().any(|m| (m.x, m.y) == p))
+                    .filter(|&(x, y)| x >= 1 && y >= 1
+                        && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| dungeon.is_walkable(nx, ny))))
                     .collect();
                 if let Some(&(x, y)) = spots.choose(&mut rng) {
                     let template = chest_templates.choose(&mut rng).unwrap();

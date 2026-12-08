@@ -859,7 +859,8 @@ function noticeFightStart() {
 }
 
 // The sprite sheets this update needs. The map only changes with map_version, so its
-// sheets are only looked up once per map.
+// sheets are only looked up once per map (once the config is in: before that every tile
+// looks like it's on the default sheet).
 let mapSheets = { version: null, names: new Set() };
 function spriteSheetsFor(state) {
     if (mapSheets.version !== state.map_version) {
@@ -867,7 +868,7 @@ function spriteSheetsFor(state) {
         for (const row of state.map) {
             for (const tile of row) names.add(getSpriteInfo(tile.tile_id).sprite_sheet);
         }
-        mapSheets = { version: state.map_version, names };
+        mapSheets = { version: gameConfig ? state.map_version : null, names };
     }
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);

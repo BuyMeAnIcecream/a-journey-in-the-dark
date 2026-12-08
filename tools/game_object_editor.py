@@ -1584,7 +1584,7 @@ class GameObjectEditor:
                 timeout=2
             )
             for line in result.stdout.split('\n'):
-                if 'tosprite' in line.lower() or ('cargo' in line.lower() and 'run' in line.lower()):
+                if 'a-journey-in-the-dark' in line.lower() or ('cargo' in line.lower() and 'run' in line.lower()):
                     parts = line.split()
                     if len(parts) > 1:
                         try:

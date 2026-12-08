@@ -27,8 +27,8 @@ async fn main() {
     let config = match config::GameConfig::load("game_config.toml") {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("Could not load game_config.toml: {}", e);
-            eprintln!("Run the server from the project folder, and fix the file by hand or with ./run_editor.sh.");
+            eprintln!("[CONFIG] Could not load game_config.toml: {}", e);
+            eprintln!("[CONFIG] Run the server from the project folder, and fix the file by hand or with ./run_editor.sh.");
             std::process::exit(1);
         }
     };

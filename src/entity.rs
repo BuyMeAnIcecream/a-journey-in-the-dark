@@ -119,11 +119,15 @@ impl Entity {
     }
 
     /// A new entity with full health and the stats of its GameObject `obj`. Stats the object
-    /// leaves out get defaults. Monsters take their speed from it too; players always act
-    /// once a round for now (see docs/design/speed.md).
+    /// leaves out get defaults, sturdier for a dwarf than for a monster. Monsters take their
+    /// speed from it too; players always act once a round for now (see docs/design/speed.md).
     pub fn from_object(obj: &GameObject, id: String, x: usize, y: usize, controller: EntityController) -> Self {
-        let mut e = Self::new(id, x, y, obj.id.clone(), obj.health.unwrap_or(50), controller);
-        e.attack = obj.attack.unwrap_or(5);
+        let (health, attack) = match controller {
+            EntityController::Player => (100, 10),
+            EntityController::AI => (50, 5),
+        };
+        let mut e = Self::new(id, x, y, obj.id.clone(), obj.health.unwrap_or(health), controller);
+        e.attack = obj.attack.unwrap_or(attack);
         e.defense = obj.defense.unwrap_or(0);
         e.attack_spread_percent = obj.attack_spread_percent.unwrap_or(20);
         e.crit_chance_percent = obj.crit_chance_percent.unwrap_or(0);
