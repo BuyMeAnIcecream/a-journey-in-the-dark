@@ -11,12 +11,11 @@
     const GAP = 4;
     const PAD = 6;
     const PRICE_ROW = 13;
-    const ARROW = 5;              // the little pointer down to the machine
+    const ARROW = 5;              // space between the machine and the items
     const GOLD = '#ffd23f';
     const MUTED = '#6d6a75';
-    const CHOSEN_GLOW = 'rgba(255, 215, 130, 0.9)';      // the picked item, like loot on the floor
-    const CHOSEN_GLOW_MUTED = 'rgba(180, 175, 190, 0.6)'; // ... when you can't afford it
-    const LIFT = 2;                                        // pixels the picked item rises
+    const FRAME = '#5a5464';      // the edge of the squares you haven't picked
+    const SQUARE = '#120f18';     // inside each square
     const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
 
     let shopId = null;            // the open shop, or null when closed
@@ -127,26 +126,6 @@
         ctx.fillStyle = DIM;
         ctx.fill('evenodd');
 
-        // Panel and pointer
-        ctx.fillStyle = 'rgba(18, 15, 24, 0.94)';
-        ctx.strokeStyle = '#3a3542';
-        ctx.lineWidth = 1;
-        ctx.fillRect(left, top, width, height);
-        ctx.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
-        ctx.beginPath();
-        if (above) {
-            ctx.moveTo(centre - ARROW, top + height);
-            ctx.lineTo(centre + ARROW, top + height);
-            ctx.lineTo(centre, top + height + ARROW);
-        } else {
-            ctx.moveTo(centre - ARROW, top);
-            ctx.lineTo(centre + ARROW, top);
-            ctx.lineTo(centre, top - ARROW);
-        }
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(18, 15, 24, 0.94)';
-        ctx.fill();
-
         ctx.font = 'bold 10px monospace';
         ctx.textBaseline = 'top';
 
@@ -156,20 +135,18 @@
             const affordable = gold >= item.price;
             const chosen = i === selected;
 
-            // No frames: the picked item glows and sits a little higher
+            // A solid square behind each item (the game doesn't show through); the picked one is gold
+            ctx.fillStyle = SQUARE;
+            ctx.fillRect(x, y, SLOT, SLOT);
+            ctx.strokeStyle = chosen ? (affordable ? GOLD : MUTED) : FRAME;
+            ctx.lineWidth = chosen ? 2 : 1;
+            const inset = ctx.lineWidth / 2;
+            ctx.strokeRect(x + inset, y + inset, SLOT - ctx.lineWidth, SLOT - ctx.lineWidth);
+
             const s = sprite(item.object_id);
             if (s && s.sheet && s.sheet.complete) {
                 ctx.filter = affordable ? 'none' : 'grayscale(1) brightness(0.55)';
-                const passes = chosen ? 2 : 1;
-                for (let pass = 0; pass < passes; pass++) {
-                    if (chosen) {
-                        ctx.shadowColor = affordable ? CHOSEN_GLOW : CHOSEN_GLOW_MUTED;
-                        ctx.shadowBlur = 8;
-                    }
-                    ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1 - (chosen ? LIFT : 0), SLOT - 2, SLOT - 2);
-                }
-                ctx.shadowColor = 'transparent';
-                ctx.shadowBlur = 0;
+                ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
                 ctx.filter = 'none';
             }
 
