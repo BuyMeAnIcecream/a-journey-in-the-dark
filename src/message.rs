@@ -5,6 +5,7 @@ pub enum MessageType {
     Combat,
     LevelEvent,
     System,
+    Loot,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -98,6 +99,23 @@ impl GameMessage {
         }
     }
     
+    /// `player` picked up `amount` gold at `pos`. target_id lets the client pop up "+N" over them.
+    pub fn gold(player: String, player_id: String, amount: u32, pos: [usize; 2]) -> Self {
+        Self {
+            message_type: MessageType::Loot,
+            text: format!("{} picked up {} gold", player, amount),
+            attacker: None,
+            target: Some(player),
+            damage: Some(amount),
+            target_health_after: None,
+            target_died: None,
+            is_crit: None,
+            attacker_id: None,
+            target_id: Some(player_id),
+            target_pos: Some(pos),
+        }
+    }
+
     pub fn level_event(text: String) -> Self {
         Self {
             message_type: MessageType::LevelEvent,

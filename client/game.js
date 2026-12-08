@@ -563,7 +563,8 @@ function render() {
                 
                 // Get sprite sheet for this consumable
                 // Get sprite info from object_id
-                const spriteInfo = getSpriteInfo(consumable.object_id);
+                // Gold piles pick their sprite by size: a coin, a small stack, a big stack
+                const spriteInfo = getVariantSpriteInfo(consumable.object_id, consumable.variant);
                 const consumableSpriteSheet = getSpriteSheet(spriteInfo.sprite_sheet);
                 
                 if (consumableSpriteSheet && consumableSpriteSheet.complete) {
@@ -788,6 +789,11 @@ function updateHealthBar() {
         healthFill.classList.add('critical');
     }
     
+    // Update gold (kept as it was while we're dead, since dead players aren't sent)
+    if (document.getElementById('goldValue')) {
+        document.getElementById('goldValue').textContent = (player.gold || 0).toString();
+    }
+    
     // Update attack value
     document.getElementById('attackValue').textContent = player.attack.toString();
     
@@ -828,6 +834,7 @@ function playRound(messages, steps, entities) {
 
     // Players' blows (your swing) play first; the monsters answer after them
     let playing = window.HitEffects.add(unpaired, entities);
+    if (window.HitEffects.addLoot(messages)) playing = true;
     if (steps.length === 0) return playing;
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
     const timing = new Map(scheduled.map(a => [a.step, a]));

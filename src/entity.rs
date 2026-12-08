@@ -33,6 +33,9 @@ pub struct Entity {
     /// Progress toward the next action, in hundredths. Always below ENERGY_PER_ACTION between rounds.
     #[serde(default = "starting_energy")]
     pub energy: u32,
+    /// Gold this player has picked up. Starts at 0 on every new dungeon.
+    #[serde(default)]
+    pub gold: u32,
 }
 
 /// Energy one action costs; speed and energy are both counted in hundredths of an action.
@@ -92,6 +95,7 @@ impl Entity {
             name: None,
             speed: default_speed(),
             energy: starting_energy(),
+            gold: 0,
         }
     }
 

@@ -121,6 +121,26 @@
       "label": "Speed (0-2, actions per round)"
     },
     {
+      "name": "gold_min",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Gold dropped (min)"
+    },
+    {
+      "name": "gold_max",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Gold dropped (max)"
+    },
+    {
       "name": "healing_power",
       "field_type": "Option<u32>",
       "optional": true,
