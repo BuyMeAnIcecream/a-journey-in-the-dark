@@ -76,12 +76,15 @@ Before cutting, look for:
 - **an outline** around anything (the rule it breaks most)
 - **pixels off the grid:** blocks of mixed sizes, soft or blended edges
 - **the right count and order:** compare it with the numbered list
-- **small symbols:** the ace of spades came back with a club on it
+- **small symbols:** the ace of spades first came back with a club on it
 - **dark sprites** that will vanish on the floor
 - **things touching** each other or the edge of their cell
 
-If one thing is wrong, ask for a fix in the same chat ("redraw only icon 13 with a spade")
-rather than starting over: the rest stays as it is. Then cut the corrected sheet.
+If one thing is wrong, ask for a fix in the same chat rather than starting over: "Redraw
+the item icon sheet above exactly as it is, with one change: ...". Then compare the cut
+result with the old sheet icon by icon (the rest should match to within JPEG noise) and
+replace the source. Keep fix requests short: a long one errored twice in a row, and the
+short version worked first time. Add the follow-up to the source's `.prompt.txt`.
 
 ## 4. Cut it into sprites
 
@@ -91,7 +94,9 @@ rather than starting over: the rest stays as it is. Then cut the corrected sheet
 | Icons in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon doubled and centered |
 
 Both read the art pixels back off the grid instead of shrinking the image, so the pixels
-stay exactly as drawn and JPEG noise washes out. `cut_items.py` finds the block size by
+stay exactly as drawn and JPEG noise washes out. `cut_items.py` reads one game pixel at a time (half
+an art pixel), so detail Gemini draws at half the pixel size, like the spade on the ace,
+stays crisp instead of turning into a grey smudge. `cut_items.py` finds the block size by
 itself and prints it: if it says something odd, pass `--block`.
 
 Then look at the result at 4× next to the existing sheets, on the dungeon floor's color.

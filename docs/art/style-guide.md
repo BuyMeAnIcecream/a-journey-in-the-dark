@@ -53,6 +53,9 @@ apart at a glance.
   same size, aligned to one grid".
 - It draws the wrong small symbol: the ace of spades came back with a club. Check the
   details at full size before cutting.
+- Fixes come back with smaller pixels: asked to swap the club for a spade, it drew the
+  spade with half-size pixels. Say "with the same pixel size as the rest", and check.
+- The app sometimes answers a long follow-up with an error. Shorten it and send again.
 - It puts things in the wrong order or count in a grid. Number the things in the prompt
   and say "left to right, top to bottom".
 
