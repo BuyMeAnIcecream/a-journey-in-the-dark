@@ -26,6 +26,38 @@ pub struct Entity {
     /// Which of the GameObject's sprites this entity is drawn with (players each get their own dwarf)
     #[serde(default)]
     pub variant: usize,
+    /// Actions per round in hundredths: 100 is one action a round, 90 is nine in ten rounds.
+    /// See docs/design/speed.md.
+    #[serde(default = "default_speed")]
+    pub speed: u32,
+    /// Progress toward the next action, in hundredths. Always below ENERGY_PER_ACTION between rounds.
+    #[serde(default = "starting_energy")]
+    pub energy: u32,
+}
+
+/// Energy one action costs; speed and energy are both counted in hundredths of an action.
+pub const ENERGY_PER_ACTION: u32 = 100;
+/// The fastest speed allowed: two actions every round.
+pub const MAX_SPEED: u32 = 200;
+
+fn default_speed() -> u32 {
+    ENERGY_PER_ACTION
+}
+
+/// Half full, so anything with speed 0.5 or more acts on its first round and a skipped or
+/// extra action lands mid-cycle rather than on first contact.
+fn starting_energy() -> u32 {
+    ENERGY_PER_ACTION / 2
+}
+
+/// Turn a speed from the game config (1.0 = one action a round) into hundredths,
+/// clamped to 0..=2. Missing means 1.0.
+pub fn speed_from_config(speed: Option<f32>) -> u32 {
+    let speed = speed.unwrap_or(1.0);
+    if !speed.is_finite() {
+        return default_speed();
+    }
+    ((speed.clamp(0.0, 2.0) * ENERGY_PER_ACTION as f32).round() as u32).min(MAX_SPEED)
 }
 
 impl Entity {
@@ -58,7 +90,18 @@ impl Entity {
             variant: 0,
             facing_right: true,  // Default: facing right
             name: None,
+            speed: default_speed(),
+            energy: starting_energy(),
         }
+    }
+
+    /// Start a new round for this entity: add its speed to its energy and return how many
+    /// actions it gets this round (0, 1 or 2), spending the energy for them.
+    pub fn start_round(&mut self) -> u32 {
+        self.energy += self.speed.min(MAX_SPEED);
+        let actions = self.energy / ENERGY_PER_ACTION;
+        self.energy %= ENERGY_PER_ACTION;
+        actions
     }
     
     /// The name to show in the UI and in messages: the entity's own name if it has one,
@@ -78,3 +121,58 @@ impl Entity {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_speed(speed: f32) -> Entity {
+        let mut e = Entity::new("e".into(), 0, 0, "e".into(), 1, 0, 0, 0, 100, 10, EntityController::AI);
+        e.speed = speed_from_config(Some(speed));
+        e
+    }
+
+    fn actions_over(speed: f32, rounds: u32) -> Vec<u32> {
+        let mut e = with_speed(speed);
+        (0..rounds).map(|_| e.start_round()).collect()
+    }
+
+    #[test]
+    fn speed_gives_that_many_actions_per_ten_rounds() {
+        for (speed, per_ten) in [(0.0, 0), (0.5, 5), (0.8, 8), (0.9, 9), (1.0, 10), (1.1, 11), (1.5, 15), (2.0, 20)] {
+            // Exact over every window of ten rounds, not just on average
+            let actions = actions_over(speed, 100);
+            for window in actions.windows(10) {
+                assert_eq!(window.iter().sum::<u32>(), per_ten, "speed {speed}: {actions:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn speed_one_acts_exactly_once_every_round() {
+        assert!(actions_over(1.0, 50).iter().all(|&a| a == 1));
+    }
+
+    #[test]
+    fn anything_half_speed_or_faster_acts_on_its_first_round() {
+        for speed in [0.5, 0.8, 0.9, 1.0, 1.1, 2.0] {
+            assert!(actions_over(speed, 1)[0] >= 1, "speed {speed}");
+        }
+    }
+
+    #[test]
+    fn never_more_than_two_actions_a_round() {
+        let mut e = with_speed(2.0);
+        e.speed = 1000; // even if someone sets it past the cap directly
+        assert!((0..20).all(|_| e.start_round() <= 2));
+    }
+
+    #[test]
+    fn config_speed_is_clamped_and_defaults_to_one() {
+        assert_eq!(speed_from_config(None), 100);
+        assert_eq!(speed_from_config(Some(-1.0)), 0);
+        assert_eq!(speed_from_config(Some(5.0)), 200);
+        assert_eq!(speed_from_config(Some(f32::NAN)), 100);
+        assert_eq!(speed_from_config(Some(1.1)), 110);
+    }
+}

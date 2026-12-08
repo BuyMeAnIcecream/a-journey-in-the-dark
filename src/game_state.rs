@@ -7,7 +7,7 @@ use crate::chest::Chest;
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
 use crate::combat::attack_entity;
-use crate::ai::process_ai_turns;
+use crate::ai::{process_ai_turns, MonsterStep};
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -68,6 +68,9 @@ pub struct GameState {
     pub away: std::collections::HashSet<String>,  // Players whose connection dropped; kept for a while so they can rejoin
     pub connection_epoch: std::collections::HashMap<String, u64>,  // Bumped on every (re)connection of a player
     pub kickers: std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>,  // Closes a player's current connection
+    /// Monster actions from the last monster phase, in order, waiting to go out with the next
+    /// broadcast so clients can play them step by step. The broadcast takes them.
+    pub monster_steps: Vec<MonsterStep>,
 }
 
 /// How a connection got its player.
@@ -114,6 +117,7 @@ impl GameState {
             away: std::collections::HashSet::new(),
             connection_epoch: std::collections::HashMap::new(),
             kickers: std::collections::HashMap::new(),
+            monster_steps: Vec::new(),
         }
     }
 
@@ -305,7 +309,9 @@ impl GameState {
         
         if all_players_acted {
             self.turn_phase = TurnPhase::AIPhase;
-            messages.extend(process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables));
+            let (ai_messages, steps) = process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables);
+            messages.extend(ai_messages);
+            self.monster_steps.extend(steps);
             self.turn_phase = TurnPhase::PlayerPhase;
             self.players_acted_this_turn.clear();
             self.current_turn += 1;
@@ -357,6 +363,7 @@ impl GameState {
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
         self.current_turn = 1;
+        self.monster_steps.clear();  // they happened on the old map
         
         // Remove all entities, consumables, and chests
         self.entities.clear();
