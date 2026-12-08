@@ -11,6 +11,13 @@ pub struct LevelConfig {
     pub max_monsters_per_room: u32,
     pub chest_count: u32,
     pub allowed_monsters: Vec<String>,  // IDs of monster characters that can spawn
+    /// Shown on the card between levels ("The Deep Mines")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A monster ID to put in the room farthest from the start instead of the stairs. Killing it
+    /// wins the game, so it belongs on the last level. Its health is multiplied by the party size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
