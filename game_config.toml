@@ -167,7 +167,7 @@ walkable = false
 health = 12
 attack = 5
 monster = true
-sprite_sheet = "monsters.png"
+sprite_sheet = "beasts.png"
 defense = 0
 healing_power = 0
 attack_spread_percent = 20
@@ -178,8 +178,8 @@ gold_min = 0
 gold_max = 1
 xp = 1
 [[game_objects.sprites]]
-x = 11
-y = 6
+x = 0
+y = 0
 
 
 [[game_objects]]
@@ -190,7 +190,7 @@ walkable = false
 health = 60
 attack = 12
 monster = true
-sprite_sheet = "monsters.png"
+sprite_sheet = "beasts.png"
 defense = 2
 healing_power = 0
 attack_spread_percent = 20
@@ -201,8 +201,8 @@ gold_min = 4
 gold_max = 9
 xp = 6
 [[game_objects.sprites]]
-x = 2
-y = 1
+x = 1
+y = 0
 
 
 [[game_objects]]

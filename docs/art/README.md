@@ -105,7 +105,8 @@ a cell is common), so measure it: `--grid` is the whole picture in art pixels (a
 4992×832 image of 17.33-pixel blocks is `288x48`). A figure too big for 32 pixels loses the
 rows and columns most like their neighbours, never blended. `--same-scale` shrinks every
 figure by the same share, so sizes stay relative (a squire next to a warrior); `--fit
-INDEX:WxH` sizes one figure by hand (the potion). `cut_items.py` keeps one game pixel per
+INDEX:WxH` sizes one figure by hand (the potion). `--cells N` cuts the picture into N equal columns, for
+figures that touch with no empty column between them (the rat's tail under the troll's club). `cut_items.py` keeps one game pixel per
 art pixel; for art drawn at half the game's size, `--scale 2` doubles it, reading each
 quarter on its own so half-size detail stays crisp. `cut_items.py` finds the block size by
 itself and prints it: if it says something odd (it said 12.61 for the flames' 12), pass
