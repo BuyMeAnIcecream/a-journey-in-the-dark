@@ -13,7 +13,7 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Dwarf levels.** Every kill gives the whole party XP (an Orc squire 1, an Orc 3), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
 - **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 12 gold, uncommons 20, rares 35). They show under your stats, with what each does when you hover it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
-- **Loot.** Chests, healing potions, and gold that monsters drop (each monster's range is set in `game_config.toml`).
+- **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range and chance of dropping a potion (`potion_drop_percent`, 25 if left out) are set in `game_config.toml`. Monsters walk around closed chests.
 - **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
@@ -70,7 +70,7 @@ The script creates a Python virtual environment in `tools/` and opens the editor
 - **Game Objects:** edit tiles, characters, items and their properties, and click on the sprite sheet to pick each object's sprite.
 - **Level Editor:** set room counts, monsters per room, chest counts and which monsters can appear on each level, and preview a generated map.
 
-Changes are saved to `game_config.toml`, which the server reads on startup.
+Changes are saved to `game_config.toml`, which the server reads on startup (it won't start without it). Saving drops any comments in the file.
 
 ## How it's built
 
@@ -88,12 +88,14 @@ src/
 └── game_object/       data-driven object registry and schema
 client/
 ├── session.js         start screen, room codes, rejoin token
-├── game.js            input, game state, UI
+├── game.js            connection, input, the HUD, and drawing the game view
+├── gameconsole.js     the message log
 ├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── death_screen.js    the "You died" screen
 ├── shop_menu.js       the vending machine's pick-one menu
+├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
-├── webgl_renderer.js  sprite rendering
+├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  lighting overlay
 tools/
 ├── game_object_editor.py

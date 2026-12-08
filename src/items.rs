@@ -177,7 +177,7 @@ pub fn roll(percent: f32, luck: u32) -> bool {
 
 /// `entity` rolls the chance of its `effect` items, with its luck. False if it has none.
 pub fn proc(entity: &Entity, registry: &GameObjectRegistry, effect: Effect) -> bool {
-    held(entity, registry, effect).map_or(false, |h| roll(h.chance(), luck(entity, registry)))
+    held(entity, registry, effect).is_some_and(|h| roll(h.chance(), luck(entity, registry)))
 }
 
 /// The glass of milk's chance, which curves so no number of copies reaches 100%:

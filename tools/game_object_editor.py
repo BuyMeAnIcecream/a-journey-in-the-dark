@@ -1511,19 +1511,20 @@ class GameObjectEditor:
                     obj.pop("sprite_x", None)
                     obj.pop("sprite_y", None)
             
-            # Write to a temporary file and swap it in, so the server never reads a half-written config
+            # Write to a temporary file, check it reads back, and only then swap it in, so the
+            # server never sees a half-written or broken config. Note: comments in the file are
+            # lost on save (the toml library doesn't keep them).
             tmp_path = self.config_path.with_name(self.config_path.name + ".tmp")
             with open(tmp_path, 'w') as f:
                 toml.dump(self.config, f)
-            os.replace(tmp_path, self.config_path)
-            
-            # Verify the saved file is valid
             try:
-                with open(self.config_path, 'r') as f:
-                    toml.load(f)  # Validate it can be parsed
+                with open(tmp_path, 'r') as f:
+                    toml.load(f)
             except Exception as e:
-                self.log_status(f"Config saved but validation failed: {e}", "warning")
+                os.remove(tmp_path)
+                self.log_status(f"Not saved: the config would not read back ({e})", "error")
                 return
+            os.replace(tmp_path, self.config_path)
             
             if show_message:
                 self.log_status(f"Config saved to {self.config_path.name}", "success")
@@ -1583,7 +1584,7 @@ class GameObjectEditor:
                 timeout=2
             )
             for line in result.stdout.split('\n'):
-                if 'tosprite' in line.lower() or ('cargo' in line.lower() and 'run' in line.lower()):
+                if 'a-journey-in-the-dark' in line.lower() or ('cargo' in line.lower() and 'run' in line.lower()):
                     parts = line.split()
                     if len(parts) > 1:
                         try:

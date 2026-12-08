@@ -6,7 +6,7 @@ pub struct SpriteCoord {
     pub y: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GameObject {
     pub id: String,
     pub name: String,
@@ -48,6 +48,9 @@ pub struct GameObject {
     pub xp: Option<u32>,  // XP every living dwarf gets when this monster is killed (0 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub potion_drop_percent: Option<u32>,  // Chance this monster leaves a potion when killed (25 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
@@ -74,52 +77,6 @@ pub struct GameObject {
 }
 
 impl GameObject {
-    pub fn new(
-        id: String,
-        name: String,
-        object_type: String,
-        walkable: bool,
-        sprite_x: u32,
-        sprite_y: u32,
-    ) -> Self {
-        Self {
-            id,
-            name,
-            object_type,
-            walkable,
-            health: None,
-            attack: None,
-            defense: None,
-            attack_spread_percent: None,
-            crit_chance_percent: None,
-            crit_damage_percent: None,
-            monster: None,
-            healing_power: None,
-            speed: None,
-            gold_min: None,
-            gold_max: None,
-            xp: None,
-            price: None,
-            sprites: vec![SpriteCoord { x: sprite_x, y: sprite_y }],
-            interactable: None,
-            item: None,
-            sprite_x: Some(sprite_x),
-            sprite_y: Some(sprite_y),
-            sprite_sheet: None,
-            properties: std::collections::HashMap::new(),
-        }
-    }
-
-    pub fn with_sprites(mut self, sprites: Vec<SpriteCoord>) -> Self {
-        self.sprites = sprites;
-        // Set legacy fields from first sprite for backward compatibility
-        if let Some(first) = self.sprites.first() {
-            self.sprite_x = Some(first.x);
-            self.sprite_y = Some(first.y);
-        }
-        self
-    }
-
     pub fn get_sprites_vec(&self) -> Vec<SpriteCoord> {
         if !self.sprites.is_empty() {
             self.sprites.clone()
@@ -130,32 +87,4 @@ impl GameObject {
             vec![]
         }
     }
-
-    pub fn with_health(mut self, health: u32) -> Self {
-        self.health = Some(health);
-        self
-    }
-    
-    /// Get walkable status for interactable state.
-    /// Before state: always false (non-walkable)
-    /// After state: always true (walkable)
-    /// Returns base walkable if not interactable.
-    pub fn get_interactable_walkable(&self, is_after: bool) -> bool {
-        // Check if this is an interactable object (chest, door, etc.)
-        // We check both the interactable marker and object_type for safety
-        if self.interactable.is_some() || self.object_type == "chest" {
-            // Interactable objects: before = false, after = true
-            is_after
-        } else {
-            // Not an interactable, return base walkable
-            self.walkable
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn with_property(mut self, key: String, value: String) -> Self {
-        self.properties.insert(key, value);
-        self
-    }
 }
-

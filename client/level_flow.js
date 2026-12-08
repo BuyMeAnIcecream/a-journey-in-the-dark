@@ -12,8 +12,6 @@
     const CARD_MS = 2000;           // how long the card stays up once the screen is black
     const WORDS_DELAY_MS = 150;
     const BOSS_SIGHT = 6;           // squares from you at which the boss's bar appears
-    const MY_COLOR = '#00ff00';     // as in game.js
-    const TEAMMATE_COLOR = '#3d9bff';
 
     let send = () => {};
     let mapVersion = null;
@@ -113,8 +111,7 @@
         return phase !== 'idle';
     }
 
-    // Worked out here rather than taken from the update's on_stairs: one update goes to every
-    // player, so that flag is about whoever moved last, not necessarily you
+    // Worked out here: one update goes to every player, so it can't say who is on the stairs
     function standingOnStairs(state, myId) {
         const me = (state.entities || []).find(e => e.id === myId);
         const stairs = state.stairs_position;
@@ -160,7 +157,7 @@
             ? `The ${state.boss_name} has fallen.`
             : 'You found the way out of the dark.';
         el('victoryParty').innerHTML = (state.players || [])
-            .map(p => `<span style="color: ${p.id === myId ? MY_COLOR : TEAMMATE_COLOR}">${escapeHtml(p.name)}</span>`)
+            .map(p => `<span style="color: ${playerColor(p.id)}">${escapeHtml(p.name)}</span>`)
             .join(' · ');
         const run = state.run || {};
         const gold = (state.entities || [])
@@ -205,7 +202,7 @@
         if (busy()) return true;
         if (promptShown && !e.repeat) {
             if (e.key === 'Enter') {
-                send({ action: '', confirm_stairs: true });
+                send({ action: 'confirm_stairs' });
                 return true;
             }
             if (e.key === 'Escape') {

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::dungeon::Dungeon;
 use crate::tile_registry::TileRegistry;
 use crate::game_object::GameObjectRegistry;
@@ -6,12 +8,11 @@ use crate::consumable::Consumable;
 use crate::chest::Chest;
 use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
-use crate::map_generator::MapGenerator;
+use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
 use crate::items::{self, Effect, FireTile};
 use crate::config::{LevelConfig, Progression};
-use crate::map_generator::BOSS_ID;
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -23,7 +24,7 @@ pub const DWARF_NAMES: &[&str] = &[
 ];
 
 /// A random dwarf name not in `taken`. If every name is used, adds a number ("Thorin 2").
-fn pick_dwarf_name(taken: &std::collections::HashSet<String>) -> String {
+fn pick_dwarf_name(taken: &HashSet<String>) -> String {
     use rand::seq::SliceRandom;
     let free: Vec<&&str> = DWARF_NAMES.iter().filter(|n| !taken.contains(**n)).collect();
     if let Some(name) = free.choose(&mut rand::thread_rng()) {
@@ -47,53 +48,67 @@ fn pick_variant(count: usize, taken: &[usize]) -> usize {
 
 /// "a Match box", "an Ace of spades": the name with the article that goes in front of it
 fn with_article(name: &str) -> String {
-    let vowel = name.chars().next().map_or(false, |c| "AEIOUaeiou".contains(c));
+    let vowel = name.chars().next().is_some_and(|c| "AEIOUaeiou".contains(c));
     format!("{} {}", if vowel { "an" } else { "a" }, name)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Whose turn it is: the dwarves, then the monsters. See `in_fight` for who waits on whom.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub enum TurnPhase {
-    PlayerPhase,  // Players are taking their turns
-    AIPhase,      // AI entities are taking their turns
+    #[serde(rename = "player")]
+    PlayerPhase,
+    #[serde(rename = "ai")]
+    AIPhase,
 }
 
 pub struct GameState {
     pub dungeon: Dungeon,
-    pub entities: Vec<Entity>,  // All entities (player + AI)
-    pub consumables: Vec<Consumable>,  // All consumables on the map
-    pub chests: Vec<Chest>,  // All chests on the map
-    pub shops: Vec<Shop>,  // Vending machines on the map (0 or 1)
+    /// Every player and monster, the dead ones included (fallen players stay until the next map)
+    pub entities: Vec<Entity>,
+    pub consumables: Vec<Consumable>,
+    pub chests: Vec<Chest>,
+    /// Vending machines on the map (0 or 1)
+    pub shops: Vec<Shop>,
     pub tile_registry: TileRegistry,
     pub object_registry: GameObjectRegistry,
-    pub stairs_position: Option<(usize, usize)>,  // Position of stairs (goal tile)
-    pub restart_confirmations: std::collections::HashSet<String>,  // Players who confirmed they want to restart after death
-    pub turn_phase: TurnPhase,  // Current phase of the turn
-    pub players_acted_this_turn: std::collections::HashSet<String>,  // Players who have taken their turn this round
+    /// None on the boss's depth, where the boss stands in for them
+    pub stairs_position: Option<(usize, usize)>,
+    pub turn_phase: TurnPhase,
+    /// Players who have taken their action this round
+    pub players_acted_this_turn: HashSet<String>,
     /// Steps taken by dwarves out of any fight since the last monster phase. While nobody is
     /// in a fight, the monsters get a round once this reaches the number of active dwarves.
     pub free_moves: usize,
-    pub current_turn: u32,  // Current turn number
-    pub restart_pending: bool,  // A party wipe was detected and a restart is scheduled
-    pub map_version: u32,  // Bumped whenever a new map is generated; clients only get the map when it changes
-    pub map_version_broadcast: u32,  // The last map version broadcast to all clients
-    pub capacity: usize,  // Most players this game takes (1 = solo)
-    pub sessions: std::collections::HashMap<String, String>,  // Rejoin token -> player ID
-    pub away: std::collections::HashSet<String>,  // Players whose connection dropped; kept for a while so they can rejoin
-    pub connection_epoch: std::collections::HashMap<String, u64>,  // Bumped on every (re)connection of a player
-    pub kickers: std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>,  // Closes a player's current connection
+    pub current_turn: u32,
+    /// A party wipe was seen and a restart is scheduled
+    pub restart_pending: bool,
+    /// Bumped whenever a new map is generated; clients only get the map when it changes
+    pub map_version: u32,
+    /// The last map version broadcast to all clients
+    pub map_version_broadcast: u32,
+    /// Most players this game takes (1 = solo)
+    pub capacity: usize,
+    /// Rejoin token -> player ID
+    pub sessions: HashMap<String, String>,
+    /// Players whose connection dropped; kept for a while so they can rejoin
+    pub away: HashSet<String>,
+    /// Bumped on every (re)connection of a player, so an old connection closing changes nothing
+    pub connection_epoch: HashMap<String, u64>,
+    /// Closes a player's current connection when a newer one takes over
+    pub kickers: HashMap<String, tokio::sync::oneshot::Sender<()>>,
     /// Monster actions from the last monster phase, in order, waiting to go out with the next
     /// broadcast so clients can play them step by step. The broadcast takes them.
     pub monster_steps: Vec<MonsterStep>,
-    /// Which level of the dungeon the party is on, from 1
+    /// Which depth of the dungeon the party is on, from 1
     pub level: u32,
-    /// Every level's config, from the game config. Empty means one level with default settings.
+    /// Every depth's config, from the game config. Empty means one depth with default settings.
     pub levels: Vec<LevelConfig>,
-    /// The party won: the boss is dead (or, with no boss, they took the last level's stairs).
+    /// The party won: the boss is dead (or, with no boss, they took the last depth's stairs).
     /// The game waits for someone to play again.
     pub victory: bool,
-    /// The name of whoever took the party down to this level; None on level 1
+    /// The name of whoever took the party down to this depth; None on depth 1
     pub descended_by: Option<String>,
-    /// Totals for this run, from level 1, for the victory screen
+    /// Totals for this run, from depth 1, for the victory screen
     pub run: RunStats,
     /// How dwarves earn XP and level up, from the game config
     pub progression: Progression,
@@ -101,7 +116,7 @@ pub struct GameState {
     pub fires: Vec<FireTile>,
 }
 
-/// What a run added up to, across its levels.
+/// What a run added up to, across its depths.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RunStats {
     /// Rounds played
@@ -127,38 +142,33 @@ pub enum JoinError {
 }
 
 impl GameState {
-    pub fn new_with_registry(tile_registry: TileRegistry, object_registry: GameObjectRegistry) -> Self {
-        Self::new_with_levels(tile_registry, object_registry, Vec::new())
-    }
-
-    /// A game on level 1 of `levels` (see `level_config`).
+    /// A game on depth 1 of `levels` (see `level_config`).
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
-        let (dungeon, entities, consumables, chests, stairs_pos) = 
+        let GeneratedMap { dungeon, monsters, consumables, chests, stairs } =
             MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref());
-        
+
         let mut game = Self {
             dungeon,
-            entities,
+            entities: monsters,
             consumables,
             chests,
             shops: Vec::new(),
             tile_registry,
             object_registry,
-            stairs_position: stairs_pos,
-            restart_confirmations: std::collections::HashSet::new(),
+            stairs_position: stairs,
             turn_phase: TurnPhase::PlayerPhase,
-            players_acted_this_turn: std::collections::HashSet::new(),
+            players_acted_this_turn: HashSet::new(),
             free_moves: 0,
             current_turn: 1,
             restart_pending: false,
             map_version: 1,
             map_version_broadcast: 1,
             capacity: usize::MAX,
-            sessions: std::collections::HashMap::new(),
-            away: std::collections::HashSet::new(),
-            connection_epoch: std::collections::HashMap::new(),
-            kickers: std::collections::HashMap::new(),
+            sessions: HashMap::new(),
+            away: HashSet::new(),
+            connection_epoch: HashMap::new(),
+            kickers: HashMap::new(),
             monster_steps: Vec::new(),
             level: 1,
             levels,
@@ -172,271 +182,201 @@ impl GameState {
         game
     }
 
-    /// The config for level `n`, if the game config has one.
+    /// The config for depth `n`, if the game config has one.
     pub fn level_config(&self, n: u32) -> Option<&LevelConfig> {
         self.levels.iter().find(|l| l.level_number == n)
     }
 
-    /// The last level: the highest one in the config, or 1 if there are none.
+    /// The last depth: the highest one in the config, or 1 if there are none.
     pub fn final_level(&self) -> u32 {
         self.levels.iter().map(|l| l.level_number).max().unwrap_or(1)
     }
 
-    /// The name of the current level's boss, if it has one ("Orc Warchief").
+    /// The name of the current depth's boss, if it has one ("Orc Warchief").
     pub fn boss_name(&self) -> Option<String> {
         let id = self.level_config(self.level)?.boss.as_deref()?;
         Some(self.object_registry.get_object(id)?.name.clone())
     }
 
-    /// The current level's name, for the card shown between levels.
+    /// The current depth's name, for the card shown between depths.
     pub fn level_name(&self) -> Option<String> {
         self.level_config(self.level).and_then(|l| l.name.clone())
     }
 
-    pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> (Vec<GameMessage>, bool) {
-        let mut messages = Vec::new();
-        let mut restart_confirmed = false;
-        
+    /// Apply one command from `player_id` and return what happened, for everyone's log.
+    pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
+        use PlayerCommand::*;
         // After a win the game waits for someone to play again; nothing else does anything
         if self.victory {
-            if cmd.action == "play_again" {
+            if *cmd == PlayAgain {
                 self.new_run();
-                messages.push(GameMessage::level_event("A new journey into the dark begins.".to_string()));
+                return vec![GameMessage::level_event("A new journey into the dark begins.".to_string())];
             }
-            return (messages, restart_confirmed);
+            return Vec::new();
         }
-
         // While everyone is dead the server has a restart scheduled; ignore commands until then
         if self.are_all_players_dead() {
-            return (messages, restart_confirmed);
+            return Vec::new();
         }
-        
-        // Handle restart confirmation if present (allowed outside of turn)
-        if let Some(true) = cmd.confirm_restart {
-            if let Some(msg) = self.confirm_restart(player_id) {
-                messages.push(msg);
-                restart_confirmed = true;
-            }
-            return (messages, restart_confirmed);
-        }
-        
-        // Handle stairs confirmation if present (allowed outside of turn)
-        if let Some(true) = cmd.confirm_stairs {
-            if let Some(msg) = self.confirm_stairs(player_id) {
-                messages.push(msg);
-            }
-            return (messages, restart_confirmed);
-        }
-        
-        // Buying from a shop doesn't use up the turn, so it's allowed whenever you're alive
-        if cmd.action == "buy" {
-            if let Some(msg) = self.buy(player_id, cmd.slot.unwrap_or(usize::MAX)) {
-                messages.push(msg);
-            }
-            return (messages, restart_confirmed);
-        }
-        
-        if self.turn_phase != TurnPhase::PlayerPhase {
-            // Not player phase, ignore movement commands
-            return (messages, restart_confirmed);
-        }
-        
-        // A dwarf in a fight takes one action per round and then waits for the monsters.
-        // Out of a fight they walk freely (see `in_fight`).
-        let fighting = self.in_fight(player_id);
-        if fighting && self.players_acted_this_turn.contains(player_id) {
-            return (messages, restart_confirmed);
-        }
-        
-        // Find the specific player entity by ID
-        let player_idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive());
-        
-        if let Some(idx) = player_idx {
-            let (dx, dy) = match cmd.action.as_str() {
-                "move_up" => (0, -1),
-                "move_down" => (0, 1),
-                "move_left" => (-1, 0),
-                "move_right" => (1, 0),
-                // Unknown actions do nothing and don't use up the turn
-                _ => return (messages, restart_confirmed),
-            };
-            
-            // Whether this command did something (moved, attacked or opened a chest).
-            // Bumping into a wall, a teammate or the map edge doesn't use up the turn.
-            let mut acted = false;
-            
-            // Check if there's an enemy at the target position
-            let entity = &self.entities[idx];
-            let new_x = (entity.x as i32 + dx) as usize;
-            let new_y = (entity.y as i32 + dy) as usize;
-            
-            // A dwarf who already took their fight move this round (and stepped out of range
-            // with it) can't step back into a fight before the round is over
-            if self.players_acted_this_turn.contains(player_id) && self.monster_within_range(new_x, new_y) {
-                return (messages, restart_confirmed);
-            }
-            
-            // Check bounds
-            if new_x < self.dungeon.width && new_y < self.dungeon.height {
-                // Check if there's a closed chest at target position (highest priority)
-                if let Some(chest_idx) = self.chests.iter().position(|c| c.x == new_x && c.y == new_y && !c.is_open) {
-                    // Open chest instead of moving
-                    let chest = &mut self.chests[chest_idx];
-                    chest.is_open = true;
-                    
-                    // An item drops onto the chest's square (a potion if the config has no items)
-                    let loot = items::random_item(&self.object_registry).or_else(|| {
-                        use rand::seq::SliceRandom;
-                        let potions: Vec<_> = self.object_registry.get_all_objects()
-                            .into_iter()
-                            .filter(|obj| obj.object_type == "consumable")
-                            .collect();
-                        potions.choose(&mut rand::thread_rng()).copied()
-                    });
-                    if let Some(loot) = loot {
-                        let dropped_from = self.consumables.len();
-                        self.consumables.push(Consumable::new(new_x, new_y, loot.id.clone()));
-                        self.spread_drops(dropped_from);
-                        messages.push(GameMessage::level_event("Chest opened!".to_string()));
-                    }
-                    acted = true;
-                }
-                // Check if there's an enemy (AI-controlled entity) at target position
-                else if let Some(target_idx) = self.entities.iter().position(|e| {
-                    e.id != entity.id && 
-                    e.x == new_x && 
-                    e.y == new_y && 
-                    e.is_alive() &&
-                    e.controller == EntityController::AI
-                }) {
-                    // Attack instead of moving
-                    let dropped_from = self.consumables.len();
-                    let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
-                    combat::melee(&mut fight, idx, target_idx);
-                    let (fight_messages, kills) = fight.finish();
-                    self.spread_drops(dropped_from);
-                    messages.extend(fight_messages);
-                    messages.extend(self.count_kills(kills));
-                    acted = true;
-                } else {
-                    // No enemy or closed chest, try to move
-                    // Check if there's a chest and if it's walkable in its current state
-                    let can_move = if let Some(chest) = self.chests.iter().find(|c| c.x == new_x && c.y == new_y) {
-                        // Check if chest is walkable in its current state
-                        if let Some(chest_obj) = self.object_registry.get_object(&chest.object_id) {
-                            chest_obj.get_interactable_walkable(chest.is_open)
-                        } else {
-                            // Chest object not found, default to not walkable if closed
-                            chest.is_open
-                        }
-                    } else {
-                        // No chest at this position, can move
-                        true
-                    };
-                    
-                    if can_move {
-                        let before = (self.entities[idx].x, self.entities[idx].y);
-                        self.move_entity(idx, dx, dy);
-                        acted = (self.entities[idx].x, self.entities[idx].y) != before;
-                        if acted {
-                            self.maybe_leave_fire(idx, before);
-                        }
-                    }
-                    
-                    // Check if player stepped on a consumable
-                    let new_x = self.entities[idx].x;
-                    let new_y = self.entities[idx].y;
-                    // A monster can leave gold and a potion on one tile, so take everything there.
-                    while let Some(gold_idx) = self.consumables.iter().position(|c| c.x == new_x && c.y == new_y && c.amount > 0) {
-                        let pile = self.consumables.remove(gold_idx);
-                        self.entities[idx].gold += pile.amount;
-                        messages.push(GameMessage::gold(
-                            self.entities[idx].display_name(&self.object_registry),
-                            self.entities[idx].id.clone(),
-                            pile.amount,
-                            [new_x, new_y],
-                        ));
-                    }
-                    // Items go into the pack, every one on the tile
-                    while let Some(item_idx) = self.consumables.iter().position(|c| {
-                        c.x == new_x && c.y == new_y
-                            && self.object_registry.get_object(&c.object_id).and_then(items::stats).is_some()
-                    }) {
-                        let item = self.consumables.remove(item_idx);
-                        items::give(&mut self.entities[idx], &item.object_id, 1);
-                        let player = &self.entities[idx];
-                        let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id.clone());
-                        let copies = player.items.get(&item.object_id).copied().unwrap_or(1);
-                        let name = player.display_name(&self.object_registry);
-                        let text = if copies > 1 {
-                            format!("{} picked up {} ({} now)", name, with_article(&item_name), copies)
-                        } else {
-                            format!("{} picked up {}", name, with_article(&item_name))
-                        };
-                        let float = if copies > 1 { format!("{} x{}", item_name, copies) } else { item_name.clone() };
-                        messages.push(GameMessage::effect("item", text, name, player.id.clone(), [new_x, new_y], None, Some(&float), false));
-                    }
-                    if let Some(consumable_idx) = self.consumables.iter().position(|c| c.x == new_x && c.y == new_y) {
-                        // Player stepped on a consumable - consume it
-                        let consumable = &self.consumables[consumable_idx];
-                        if let Some(consumable_obj) = self.object_registry.get_object(&consumable.object_id) {
-                            if let Some(healing_power) = consumable_obj.healing_power {
-                                // Heal the player
-                                let old_health = self.entities[idx].current_health;
-                                self.entities[idx].heal(healing_power);
-                                let new_health = self.entities[idx].current_health;
-                                let healed_amount = new_health - old_health;
-                                
-                                // Create a healing message
-                                messages.push(GameMessage::healing(
-                                    consumable_obj.name.clone(),
-                                    self.entities[idx].display_name(&self.object_registry),
-                                    healed_amount,
-                                    new_health,
-                                ));
-                                
-                                // Remove the consumable
-                                self.consumables.remove(consumable_idx);
-                            }
-                        }
-                    }
-                    
-                    // Check if player stepped on stairs
-                    if let Some((stairs_x, stairs_y)) = self.stairs_position {
-                        if new_x == stairs_x && new_y == stairs_y {
-                            // Player stepped on stairs - they need to confirm
-                            // This will be handled by the client showing a confirmation dialog
-                            // For now, we just note that the player is on stairs
-                        }
-                    }
-                }
-            }
-            
-            if acted {
-                if fighting || self.in_fight(player_id) {
-                    // A fight move, or a step that walked into one: it's this dwarf's action for
-                    // the round, and the monsters act once every dwarf in a fight has had theirs
-                    self.players_acted_this_turn.insert(player_id.to_string());
-                    messages.extend(self.advance_turn_if_ready());
-                } else {
-                    messages.extend(self.free_move());
-                }
-            }
-        }
-        
-        (messages, restart_confirmed)
+        let (dx, dy) = match *cmd {
+            MoveUp => (0, -1),
+            MoveDown => (0, 1),
+            MoveLeft => (-1, 0),
+            MoveRight => (1, 0),
+            // Neither of these uses up the turn, so they work whenever you're alive
+            ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
+            Buy { slot } => return self.buy(player_id, slot).into_iter().collect(),
+            PlayAgain | Resync => return Vec::new(),
+        };
+        self.player_step(player_id, dx, dy)
     }
-    
+
+    /// `player_id` steps one square, or uses what is there: a closed chest opens, a monster
+    /// gets hit. Only in the players' phase. A dwarf in a fight acts once a round and then
+    /// waits for the monsters; out of a fight they walk freely (see `in_fight`). Bumping a
+    /// wall, a teammate, a shop or the map edge does nothing and doesn't use up the turn.
+    fn player_step(&mut self, player_id: &str, dx: i32, dy: i32) -> Vec<GameMessage> {
+        if self.turn_phase != TurnPhase::PlayerPhase {
+            return Vec::new();
+        }
+        let fighting = self.in_fight(player_id);
+        let acted_this_round = self.players_acted_this_turn.contains(player_id);
+        if fighting && acted_this_round {
+            return Vec::new();
+        }
+        let Some(idx) = self.living_player(player_id) else { return Vec::new() };
+        let from = (self.entities[idx].x, self.entities[idx].y);
+        let (Some(x), Some(y)) = (from.0.checked_add_signed(dx as isize), from.1.checked_add_signed(dy as isize)) else {
+            return Vec::new();
+        };
+        // A dwarf who took their fight move this round (and stepped out of range with it)
+        // can't step back into the fight before the round is over
+        if acted_this_round && self.monster_within_range(x, y) {
+            return Vec::new();
+        }
+
+        let mut messages = Vec::new();
+        let acted = if let Some(chest) = self.chests.iter().position(|c| (c.x, c.y) == (x, y) && !c.is_open) {
+            messages.extend(self.open_chest(chest));
+            true
+        } else if let Some(target) = self.entities.iter().position(|e| {
+            (e.x, e.y) == (x, y) && e.is_alive() && e.controller == EntityController::AI
+        }) {
+            messages.extend(self.player_attacks(idx, target));
+            true
+        } else {
+            self.move_entity(idx, dx, dy);
+            let moved = (self.entities[idx].x, self.entities[idx].y) != from;
+            if moved {
+                self.maybe_leave_fire(idx, from);
+                messages.extend(self.pick_up(idx));
+            }
+            moved
+        };
+
+        if acted {
+            if fighting || self.in_fight(player_id) {
+                // A fight move, or a step that walked into one: it's this dwarf's action for
+                // the round, and the monsters act once every dwarf in a fight has had theirs
+                self.players_acted_this_turn.insert(player_id.to_string());
+                messages.extend(self.advance_turn_if_ready());
+            } else {
+                messages.extend(self.free_move());
+            }
+        }
+        messages
+    }
+
+    /// Open chest `i`. Its square can be walked onto from now on, and an item drops on it (a
+    /// potion if the config has no items).
+    fn open_chest(&mut self, i: usize) -> Option<GameMessage> {
+        let chest = &mut self.chests[i];
+        chest.is_open = true;
+        let (x, y) = (chest.x, chest.y);
+        self.dungeon.blocked.remove(&(x, y));
+        let loot = items::random_item(&self.object_registry)
+            .or_else(|| self.object_registry.random_of_type("consumable"))?;
+        let dropped_from = self.consumables.len();
+        self.consumables.push(Consumable::new(x, y, loot.id.clone()));
+        self.spread_drops(dropped_from);
+        Some(GameMessage::level_event("Chest opened!".to_string()))
+    }
+
+    /// Player `idx` hits monster `target`, and their items go off. Kills count toward the run,
+    /// give every living dwarf their XP, and win the game if one was the boss.
+    fn player_attacks(&mut self, idx: usize, target: usize) -> Vec<GameMessage> {
+        let dropped_from = self.consumables.len();
+        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        combat::melee(&mut fight, idx, target);
+        let (mut messages, kills) = fight.finish();
+        self.spread_drops(dropped_from);
+        messages.extend(self.count_kills(kills));
+        messages
+    }
+
+    /// Player `idx` takes everything on their square: every pile of gold, every item (into
+    /// their pack), then a potion, which heals them.
+    fn pick_up(&mut self, idx: usize) -> Vec<GameMessage> {
+        let mut messages = Vec::new();
+        let (x, y) = (self.entities[idx].x, self.entities[idx].y);
+        while let Some(i) = self.consumables.iter().position(|c| (c.x, c.y) == (x, y) && c.amount > 0) {
+            let pile = self.consumables.remove(i);
+            let player = &mut self.entities[idx];
+            player.gold += pile.amount;
+            messages.push(GameMessage::gold(
+                player.display_name(&self.object_registry),
+                player.id.clone(),
+                pile.amount,
+                [x, y],
+            ));
+        }
+        while let Some(i) = self.consumables.iter().position(|c| {
+            (c.x, c.y) == (x, y) && self.object_registry.get_object(&c.object_id).and_then(items::stats).is_some()
+        }) {
+            let item = self.consumables.remove(i);
+            messages.push(self.take_item(idx, &item.object_id));
+        }
+        let Some(i) = self.consumables.iter().position(|c| (c.x, c.y) == (x, y)) else { return messages };
+        let Some(potion) = self.object_registry.get_object(&self.consumables[i].object_id) else { return messages };
+        if let Some(healing_power) = potion.healing_power {
+            let player = &mut self.entities[idx];
+            let before = player.current_health;
+            player.heal(healing_power);
+            messages.push(GameMessage::healing(
+                potion.name.clone(),
+                player.display_name(&self.object_registry),
+                player.current_health - before,
+                player.current_health,
+            ));
+            self.consumables.remove(i);
+        }
+        messages
+    }
+
+    /// Player `idx` puts item `object_id` in their pack. The message says how many they now
+    /// carry when it's more than one.
+    fn take_item(&mut self, idx: usize, object_id: &str) -> GameMessage {
+        items::give(&mut self.entities[idx], object_id, 1);
+        let player = &self.entities[idx];
+        let item_name = self.object_registry.get_object(object_id).map_or(object_id.to_string(), |o| o.name.clone());
+        let copies = player.items.get(object_id).copied().unwrap_or(1);
+        let name = player.display_name(&self.object_registry);
+        let (text, float) = if copies > 1 {
+            (format!("{} picked up {} ({} now)", name, with_article(&item_name), copies), format!("{} x{}", item_name, copies))
+        } else {
+            (format!("{} picked up {}", name, with_article(&item_name)), item_name.clone())
+        };
+        let mut msg = GameMessage::effect("item", text, name, player.id.clone(), [player.x, player.y]);
+        msg.float_text = Some(float);
+        msg
+    }
+
     /// Whether this dwarf is in a fight: alive, with a living monster within AGGRO_RANGE (the
     /// range at which monsters start chasing). Dwarves in a fight take turns: one action each,
     /// then the monsters act. Everyone else walks freely.
     pub fn in_fight(&self, player_id: &str) -> bool {
-        let Some(p) = self.entities.iter()
-            .find(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())
-        else {
-            return false;
-        };
-        self.monster_within_range(p.x, p.y)
+        self.living_player(player_id)
+            .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
     /// Whether a living monster is within AGGRO_RANGE of (x, y)
@@ -570,40 +510,22 @@ impl GameState {
         messages
     }
 
+    /// The index of `player_id`'s dwarf, if they are in the game and alive.
+    fn living_player(&self, player_id: &str) -> Option<usize> {
+        self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())
+    }
+
     fn living_players(&self) -> usize {
         self.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).count()
     }
-    
+
     pub fn are_all_players_dead(&self) -> bool {
-        let alive_players = self.entities.iter()
-            .filter(|e| e.controller == EntityController::Player && e.is_alive())
-            .count();
-        alive_players == 0 && self.entities.iter().any(|e| e.controller == EntityController::Player)
+        self.player_count() > 0 && self.living_players() == 0
     }
-    
-    pub fn confirm_restart(&mut self, player_id: &str) -> Option<GameMessage> {
-        // Add player to restart confirmations
-        self.restart_confirmations.insert(player_id.to_string());
-        
-        // Check if all players have confirmed
-        let all_players: Vec<String> = self.entities.iter()
-            .filter(|e| e.controller == EntityController::Player)
-            .map(|e| e.id.clone())
-            .collect();
-        
-        let all_confirmed = !all_players.is_empty() && all_players.iter().all(|pid| self.restart_confirmations.contains(pid));
-        
-        if all_confirmed {
-            // Reset the game state
-            self.new_run();
-            return Some(GameMessage::level_event("Back to depth 1.".to_string()));
-        }
-        
-        None
-    }
-    
-    /// Start the run over: level 1, a new dungeon, every player back at full health with no gold.
-    /// Names and sprites stay. Used after a party wipe and to play again after a win.
+
+    /// Start the run over: depth 1, a new dungeon, every player back at full health with no
+    /// gold and at level 1. Names and sprites stay. Used after a party wipe and to play again
+    /// after a win.
     pub fn new_run(&mut self) {
         let fresh: Vec<Entity> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
@@ -621,7 +543,7 @@ impl GameState {
         self.build_level(fresh);
     }
 
-    /// Take the whole party down to the next level. Players keep their health, gold and
+    /// Take the whole party down to the next depth. Players keep their health, gold and
     /// dwarf level; anyone who fell comes back with half their health and loses the XP they
     /// had toward their next level.
     pub fn descend(&mut self, leader: Option<String>) {
@@ -645,7 +567,6 @@ impl GameState {
     /// at the start. Clears everything from the old map and starts the turn count over.
     fn build_level(&mut self, players: Vec<Entity>) {
         self.restart_pending = false;
-        self.restart_confirmations.clear();
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
         self.free_moves = 0;
@@ -653,7 +574,7 @@ impl GameState {
         self.monster_steps.clear();  // they happened on the old map
 
         let level_config = self.level_config(self.level).cloned();
-        let (dungeon, mut monsters, consumables, chests, stairs_pos) =
+        let GeneratedMap { dungeon, mut monsters, consumables, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref());
         self.dungeon = dungeon;
         self.map_version += 1;
@@ -661,14 +582,10 @@ impl GameState {
         self.chests = chests;
         self.shops.clear();
         self.fires.clear();
-        self.stairs_position = stairs_pos;
+        self.stairs_position = stairs;
         self.entities.clear();
 
-        // The start: the first floor tile, the same spot the map generator keeps monsters off
-        let start = (0..self.dungeon.height)
-            .flat_map(|y| (0..self.dungeon.width).map(move |x| (x, y)))
-            .find(|&(x, y)| self.dungeon.tiles[y][x].walkable)
-            .unwrap_or((1, 1));
+        let start = self.dungeon.start();
         for mut player in players {
             let (x, y) = self.spawn_spot_near(start);
             player.x = x;
@@ -694,41 +611,31 @@ impl GameState {
         self.maybe_place_shop();
     }
 
-    /// `start` if it's free, else the nearest free floor tile around it.
-    fn spawn_spot_near(&self, start: (usize, usize)) -> (usize, usize) {
+    /// `near` if nobody stands there, else the nearest free floor square around it. With none
+    /// within 5 squares, the first free floor square on the map (`near` if the map is full).
+    fn spawn_spot_near(&self, near: (usize, usize)) -> (usize, usize) {
         let free = |x: usize, y: usize| {
-            x < self.dungeon.width && y < self.dungeon.height
-                && self.dungeon.tiles[y][x].walkable
-                && !self.entities.iter().any(|e| e.x == x && e.y == y)
+            self.dungeon.is_walkable(x, y) && !self.entities.iter().any(|e| (e.x, e.y) == (x, y) && e.is_alive())
         };
         for r in 0..6usize {
-            for y in start.1.saturating_sub(r)..=start.1 + r {
-                for x in start.0.saturating_sub(r)..=start.0 + r {
-                    if x.abs_diff(start.0).max(y.abs_diff(start.1)) == r && free(x, y) {
+            for y in near.1.saturating_sub(r)..=near.1 + r {
+                for x in near.0.saturating_sub(r)..=near.0 + r {
+                    if x.abs_diff(near.0).max(y.abs_diff(near.1)) == r && free(x, y) {
                         return (x, y);
                     }
                 }
             }
         }
-        start
+        (0..self.dungeon.height)
+            .flat_map(|y| (0..self.dungeon.width).map(move |x| (x, y)))
+            .find(|&(x, y)| free(x, y))
+            .unwrap_or(near)
     }
 
-    /// A new player character from the "player" GameObject, at (0, 0), with full health.
+    /// A new dwarf from the "player" GameObject, at (0, 0), with full health.
     fn new_player_entity(&self, id: String) -> Option<Entity> {
-        let t = self.object_registry.get_object("player")?;
-        Some(Entity::new(
-            id,
-            0,
-            0,
-            "player".to_string(),
-            t.attack.unwrap_or(10),
-            t.defense.unwrap_or(0),
-            t.attack_spread_percent.unwrap_or(20),
-            t.crit_chance_percent.unwrap_or(0),
-            t.crit_damage_percent.unwrap_or(150),
-            t.health.unwrap_or(100),
-            EntityController::Player,
-        ))
+        let template = self.object_registry.get_object("player")?;
+        Some(Entity::from_object(template, id, 0, 0, EntityController::Player))
     }
 
     /// Put a shop in this dungeon, or not, by SHOP_CHANCE.
@@ -745,9 +652,7 @@ impl GameState {
     /// the stairs.
     pub fn place_shop(&mut self) -> bool {
         use rand::seq::SliceRandom;
-        let start = (0..self.dungeon.height)
-            .flat_map(|y| (0..self.dungeon.width).map(move |x| (x, y)))
-            .find(|&(x, y)| self.dungeon.tiles[y][x].walkable);
+        let start = self.dungeon.start();
         let near = |a: (usize, usize), b: (usize, usize), d: usize| a.0.abs_diff(b.0) <= d && a.1.abs_diff(b.1) <= d;
         let mut spots = Vec::new();
         for room in &self.dungeon.rooms {
@@ -758,8 +663,8 @@ impl GameState {
                     let taken = self.entities.iter().any(|e| (e.x, e.y) == (x, y))
                         || self.chests.iter().any(|c| near((c.x, c.y), (x, y), 1))
                         || self.consumables.iter().any(|c| (c.x, c.y) == (x, y))
-                        || self.stairs_position.map_or(false, |s| near(s, (x, y), 1))
-                        || start.map_or(false, |s| near(s, (x, y), 3));
+                        || self.stairs_position.is_some_and(|s| near(s, (x, y), 1))
+                        || near(start, (x, y), 3);
                     if all_floor && !taken {
                         spots.push((x, y));
                     }
@@ -776,7 +681,7 @@ impl GameState {
     /// None if the config has no shop object or nothing to sell.
     pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
         let all = self.object_registry.get_all_objects();
-        let machine = all.iter().find(|o| o.object_type == "shop")?;
+        let machine = self.object_registry.random_of_type("shop")?;
         // Anything with a price, picked by rarity (a potion counts as common), all different
         // while there are enough to choose from
         let for_sale: Vec<&crate::game_object::GameObject> = all.iter().copied().filter(|o| o.price.is_some()).collect();
@@ -868,7 +773,7 @@ impl GameState {
     /// The gold is paid, the shop is spent and the item drops onto its square (which can now be
     /// walked onto), the way a chest's does. Does nothing and returns None if any of that fails.
     pub fn buy(&mut self, player_id: &str, slot: usize) -> Option<GameMessage> {
-        let p = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())?;
+        let p = self.living_player(player_id)?;
         let (px, py) = (self.entities[p].x, self.entities[p].y);
         let s = self.shops.iter().position(|shop| !shop.sold && shop.is_next_to(px, py))?;
         let item = self.shops[s].items.get(slot)?.clone();
@@ -891,12 +796,11 @@ impl GameState {
             item.price,
         )))
     }
-    
+
     /// A player standing on the stairs chose to go down: the whole party goes with them.
-    /// On the last level the stairs lead out, and that wins the game.
+    /// On the last depth the stairs lead out, and that wins the game.
     pub fn confirm_stairs(&mut self, player_id: &str) -> Option<GameMessage> {
-        let player = self.entities.iter()
-            .find(|e| e.id == player_id && e.controller == EntityController::Player && e.is_alive())?;
+        let player = &self.entities[self.living_player(player_id)?];
         if self.stairs_position != Some((player.x, player.y)) {
             return None;
         }
@@ -908,142 +812,27 @@ impl GameState {
         self.descend(Some(name.clone()));
         Some(GameMessage::level_event(format!("{} led the party down to depth {}.", name, self.level)))
     }
-    
+
+    /// A new dwarf for `player_id`, next to the first living player (or at the start), with a
+    /// name and a sprite nobody else in the game has. Returns its index, or None if the config
+    /// has no "player" object.
     pub fn add_player(&mut self, player_id: String) -> Option<usize> {
-        // Get player object template from registry - must have id "player"
-        let player_obj = self.object_registry.get_object("player");
-        
-        if let Some(player_template) = player_obj {
-            // Find spawn position: next to first player if exists, otherwise first walkable tile
-            let mut spawn_x = 1;
-            let mut spawn_y = 1;
-            let mut found = false;
-            
-            // First, try to find an existing player to spawn next to
-            if let Some(first_player) = self.entities.iter().find(|e| e.controller == EntityController::Player && e.is_alive()) {
-                // Try to spawn adjacent to the first player
-                let adjacent_positions = [
-                    (first_player.x.wrapping_sub(1), first_player.y),     // Left
-                    (first_player.x + 1, first_player.y),                // Right
-                    (first_player.x, first_player.y.wrapping_sub(1)),    // Up
-                    (first_player.x, first_player.y + 1),                // Down
-                ];
-                
-                for (x, y) in adjacent_positions.iter() {
-                    if *x < self.dungeon.width && *y < self.dungeon.height {
-                        if self.dungeon.tiles[*y][*x].walkable {
-                            // Check if position is occupied
-                            let occupied = self.entities.iter().any(|e: &Entity| e.x == *x && e.y == *y && e.is_alive());
-                            if !occupied {
-                                spawn_x = *x;
-                                spawn_y = *y;
-                                found = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // If we didn't find a spot next to first player, find first available walkable tile
-            if !found {
-                for y in 0..self.dungeon.height {
-                    for x in 0..self.dungeon.width {
-                        if self.dungeon.tiles[y][x].walkable {
-                            // Check if position is occupied
-                            let occupied = self.entities.iter().any(|e: &Entity| e.x == x && e.y == y && e.is_alive());
-                            if !occupied {
-                                spawn_x = x;
-                                spawn_y = y;
-                                found = true;
-                                break;
-                            }
-                        }
-                    }
-                    if found {
-                        break;
-                    }
-                }
-            }
-            
-            let max_health = player_template.health.unwrap_or(100);
-            let attack = player_template.attack
-                .or_else(|| {
-                    player_template.properties
-                        .get("attack")
-                        .and_then(|s| s.parse::<i32>().ok())
-                })
-                .unwrap_or(10);
-            
-            let defense = player_template.defense
-                .or_else(|| {
-                    player_template.properties
-                        .get("defense")
-                        .and_then(|s| s.parse::<i32>().ok())
-                })
-                .unwrap_or(0);
-            
-            let attack_spread = player_template.attack_spread_percent
-                .or_else(|| {
-                    player_template.properties
-                        .get("attack_spread_percent")
-                        .and_then(|s| s.parse::<u32>().ok())
-                })
-                .unwrap_or(20);
-            
-            let crit_chance = player_template.crit_chance_percent
-                .or_else(|| {
-                    player_template.properties
-                        .get("crit_chance_percent")
-                        .and_then(|s| s.parse::<u32>().ok())
-                })
-                .unwrap_or(0);
-            
-            let crit_damage = player_template.crit_damage_percent
-                .or_else(|| {
-                    player_template.properties
-                        .get("crit_damage_percent")
-                        .and_then(|s| s.parse::<u32>().ok())
-                })
-                .unwrap_or(150);  // Default 150% crit damage
-            
-            // A random dwarf name that no other player in this game has
-            let taken: std::collections::HashSet<String> = self.entities.iter()
-                .filter(|e| e.controller == EntityController::Player)
-                .filter_map(|e| e.name.clone())
-                .collect();
-            let name = pick_dwarf_name(&taken);
-            // A dwarf sprite no other player in this game has, while there are enough
-            let taken_variants: Vec<usize> = self.entities.iter()
-                .filter(|e| e.controller == EntityController::Player)
-                .map(|e| e.variant)
-                .collect();
-            let variant = pick_variant(player_template.get_sprites_vec().len(), &taken_variants);
-            
-            let mut player = Entity::new(
-                player_id,
-                spawn_x,
-                spawn_y,
-                player_template.id.clone(),
-                attack,
-                defense,
-                attack_spread,
-                crit_chance,
-                crit_damage,
-                max_health,
-                EntityController::Player,
-            );
-            
-            player.name = Some(name);
-            player.variant = variant;
-            let idx = self.entities.len();
-            self.entities.push(player);
-            Some(idx)
-        } else {
-            None
-        }
+        let mut player = self.new_player_entity(player_id)?;
+        let players: Vec<&Entity> = self.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
+        let near = players.iter()
+            .find(|e| e.is_alive())
+            .map_or_else(|| self.dungeon.start(), |e| (e.x, e.y));
+        let taken_names: HashSet<String> = players.iter().filter_map(|e| e.name.clone()).collect();
+        let taken_variants: Vec<usize> = players.iter().map(|e| e.variant).collect();
+        let sprites = self.object_registry.get_object("player").map_or(0, |o| o.get_sprites_vec().len());
+
+        (player.x, player.y) = self.spawn_spot_near(near);
+        player.name = Some(pick_dwarf_name(&taken_names));
+        player.variant = pick_variant(sprites, &taken_variants);
+        self.entities.push(player);
+        Some(self.entities.len() - 1)
     }
-    
+
     /// Remove a player who disconnected. Returns their display name and any messages from the
     /// monsters' turn, or None if they were already gone. If everyone left was waiting on them,
     /// the turn advances and the monsters act.
@@ -1052,7 +841,6 @@ impl GameState {
         let name = self.entities[idx].display_name(&self.object_registry);
         self.entities.remove(idx);
         self.players_acted_this_turn.remove(player_id);
-        self.restart_confirmations.remove(player_id);
         self.away.remove(player_id);
         self.sessions.retain(|_, pid| pid != player_id);
         self.connection_epoch.remove(player_id);
@@ -1109,54 +897,24 @@ impl GameState {
         }
         self.remove_player(player_id)
     }
-    
-    fn move_entity(&mut self, entity_idx: usize, dx: i32, dy: i32) {
-        if entity_idx >= self.entities.len() {
+
+    /// Move entity `idx` one square by (dx, dy) if the square is floor and nobody living stands
+    /// there. A sideways move turns it to face that way, even if it couldn't move.
+    fn move_entity(&mut self, idx: usize, dx: i32, dy: i32) {
+        let entity = &mut self.entities[idx];
+        if dx != 0 {
+            entity.facing_right = dx > 0;
+        }
+        let (Some(x), Some(y)) = (entity.x.checked_add_signed(dx as isize), entity.y.checked_add_signed(dy as isize)) else {
             return;
-        }
-        
-        // Update facing direction based on horizontal movement
-        if dx > 0 {
-            // Moving right
-            self.entities[entity_idx].facing_right = true;
-        } else if dx < 0 {
-            // Moving left
-            self.entities[entity_idx].facing_right = false;
-        }
-        // If dx == 0, keep current facing direction
-        
-        let entity = &self.entities[entity_idx];
-        let new_x = entity.x as i32 + dx;
-        let new_y = entity.y as i32 + dy;
-        
-        if new_x >= 0 && new_y >= 0 {
-            let new_x = new_x as usize;
-            let new_y = new_y as usize;
-            
-            // Check bounds
-            if new_x >= self.dungeon.width || new_y >= self.dungeon.height {
-                return;
-            }
-            
-            // Check if tile is walkable
-            if !self.dungeon.is_walkable(new_x, new_y) {
-                return;
-            }
-            
-            // Check if another entity is at that position (but allow attacking enemies)
-            let entity_id = self.entities[entity_idx].id.clone();
-            let occupied = self.entities.iter().any(|e| e.id != entity_id && e.x == new_x && e.y == new_y && e.is_alive());
-            if occupied {
-                return;
-            }
-            
-            // Move the entity
-            self.entities[entity_idx].x = new_x;
-            self.entities[entity_idx].y = new_y;
+        };
+        let occupied = self.entities.iter().any(|e| (e.x, e.y) == (x, y) && e.is_alive());
+        if self.dungeon.is_walkable(x, y) && !occupied {
+            self.entities[idx].x = x;
+            self.entities[idx].y = y;
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1165,9 +923,10 @@ mod tests {
 
     fn game() -> GameState {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        GameState::new_with_registry(
+        GameState::new_with_levels(
             TileRegistry::load_from_config(&config),
             GameObjectRegistry::load_from_config(&config),
+            Vec::new(),
         )
     }
 
@@ -1202,10 +961,10 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
-        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
-        orc.current_health = 1000;
+        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1000, EntityController::AI);
+        orc.attack = 1;
         g.entities.push(orc);
-        let (messages, _) = g.handle_command(&cmd("move_down"), "a");
+        let messages = g.handle_command(&cmd("move_down"), "a");
         let blow = messages.iter().find(|m| m.attacker_id.as_deref() == Some("a")).expect("a hit something");
         assert_eq!(blow.target_id.as_deref(), Some("orc_1"));
         assert_eq!(blow.target_pos, Some([x, y + 1]));
@@ -1260,12 +1019,44 @@ mod tests {
     }
 
     #[test]
-    fn unknown_action_does_nothing() {
+    fn an_unknown_action_is_not_a_command() {
+        // The server ignores whatever doesn't parse, so it can't use up anyone's turn
+        assert!(serde_json::from_str::<PlayerCommand>(r#"{"action":"dance"}"#).is_err());
+        assert!(serde_json::from_str::<PlayerCommand>(r#"{"action":"buy"}"#).is_err(), "buy needs a slot");
+    }
+
+    #[test]
+    fn closed_chests_block_their_square_until_opened() {
         let mut g = game();
+        for c in g.chests.iter().filter(|c| !c.is_open) {
+            assert!(!g.dungeon.is_walkable(c.x, c.y), "monsters must walk around the chest at ({}, {})", c.x, c.y);
+        }
         g.add_player("a".into());
-        let turn = g.current_turn;
-        g.handle_command(&cmd("dance"), "a");
-        assert_eq!(g.current_turn, turn);
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.chests.push(Chest { id: "chest_t".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false });
+        g.dungeon.blocked.insert((x, y + 1));
+
+        let messages = g.handle_command(&cmd("move_down"), "a");
+        assert!(messages.iter().any(|m| m.text == "Chest opened!"));
+        assert_eq!((player(&g, "a").x, player(&g, "a").y), (x, y), "opening uses the turn but doesn't move you");
+        assert!(g.dungeon.is_walkable(x, y + 1), "an open chest can be walked onto");
+        assert!(g.consumables.iter().any(|c| (c.x, c.y) == (x, y + 1)), "a potion drops on it");
+    }
+
+    #[test]
+    fn a_chest_never_cuts_off_a_corridor() {
+        // Monsters walk around closed chests, so a chest needs floor all around it
+        let mut g = game();
+        for _ in 0..30 {
+            g.new_run();
+            for c in &g.chests {
+                for y in c.y - 1..=c.y + 1 {
+                    for x in c.x - 1..=c.x + 1 {
+                        assert!(g.dungeon.tiles[y][x].walkable, "chest at ({}, {}) has a wall at ({x}, {y})", c.x, c.y);
+                    }
+                }
+            }
+        }
     }
 
     /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the
@@ -1291,7 +1082,8 @@ mod tests {
 
     /// A monster at (x, y) that never acts. Any dwarf within AGGRO_RANGE of it is in a fight.
     fn lurker(g: &mut GameState, x: usize, y: usize) {
-        let mut m = Entity::new(format!("lurker_{x}_{y}"), x, y, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+        let mut m = Entity::new(format!("lurker_{x}_{y}"), x, y, "orc".into(), 1000, EntityController::AI);
+        m.attack = 1;
         m.speed = 0;
         g.entities.push(m);
     }
@@ -1550,7 +1342,7 @@ mod tests {
         g.consumables.push(Consumable::gold(x, y + 1, "gold".into(), 3));
         g.consumables.push(Consumable::gold(x, y + 1, "gold".into(), 2));
         g.consumables.push(Consumable::new(x, y + 1, "lesser_potion".into()));
-        let (messages, _) = g.handle_command(&cmd("move_down"), "a");
+        let messages = g.handle_command(&cmd("move_down"), "a");
         let player = g.entities.iter().find(|e| e.id == "a").unwrap();
         assert_eq!(player.gold, 5);
         assert!(g.consumables.iter().all(|c| (c.x, c.y) != (x, y + 1)), "everything on the tile was taken");
@@ -1566,7 +1358,8 @@ mod tests {
             let mut g = game();
             g.add_player("a".into());
             let (x, y) = park_below_wall(&mut g, "a");
-            let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+            let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1000, EntityController::AI);
+            orc.attack = 1;
             orc.current_health = 1;
             g.entities.push(orc);
             g.handle_command(&cmd("move_down"), "a");
@@ -1680,7 +1473,7 @@ mod tests {
     #[test]
     fn you_cant_buy_what_you_cant_afford() {
         let (mut g, shop) = at_a_shop(4);
-        let (messages, _) = g.handle_command(&buy(0), "a");
+        let messages = g.handle_command(&buy(0), "a");
         assert!(messages.is_empty());
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 4);
         assert!(!g.shops[0].sold);
@@ -1691,7 +1484,7 @@ mod tests {
     fn buying_pays_spends_the_shop_and_drops_the_item_on_it() {
         let (mut g, shop) = at_a_shop(7);
         g.shops[0].items[1] = ShopItem { object_id: "lesser_potion".into(), price: 5 };
-        let (messages, _) = g.handle_command(&buy(1), "a");
+        let messages = g.handle_command(&buy(1), "a");
         assert_eq!(messages.len(), 1);
         assert!(messages[0].text.contains("bought a Lesser Potion for 5 gold"), "{}", messages[0].text);
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 2);
@@ -1701,7 +1494,7 @@ mod tests {
 
         // One purchase per shop
         g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 50;
-        assert!(g.handle_command(&buy(0), "a").0.is_empty());
+        assert!(g.handle_command(&buy(0), "a").is_empty());
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 50);
 
         // And the spent shop's square can be walked onto, to pick the item up
@@ -1721,7 +1514,7 @@ mod tests {
         let p = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
         p.x = far.0;
         p.y = far.1;
-        assert!(g.handle_command(&buy(0), "a").0.is_empty());
+        assert!(g.handle_command(&buy(0), "a").is_empty());
         assert!(!g.shops[0].sold);
     }
 
@@ -1753,7 +1546,8 @@ mod tests {
         for _ in 0..60 {
             g.new_run();
             assert!(g.shops.len() <= 1);
-            assert_eq!(g.dungeon.blocked.len(), g.shops.len());
+            let closed_chests = g.chests.iter().filter(|c| !c.is_open).count();
+            assert_eq!(g.dungeon.blocked.len(), g.shops.len() + closed_chests);
             seen[g.shops.len()] += 1;
         }
         assert!(seen[0] > 0 && seen[1] > 0, "sometimes a shop, sometimes not: {:?}", seen);
@@ -1770,7 +1564,7 @@ mod tests {
     }
 
     fn confirm_stairs() -> PlayerCommand {
-        serde_json::from_str(r#"{"action":"","confirm_stairs":true}"#).unwrap()
+        serde_json::from_str(r#"{"action":"confirm_stairs"}"#).unwrap()
     }
 
     fn player<'a>(g: &'a GameState, id: &str) -> &'a Entity {
@@ -1805,7 +1599,7 @@ mod tests {
         let version = g.map_version;
         stand_on_stairs(&mut g, "a");
 
-        let (messages, _) = g.handle_command(&confirm_stairs(), "a");
+        let messages = g.handle_command(&confirm_stairs(), "a");
 
         assert_eq!(g.level, 2);
         assert!(g.map_version > version, "a new map goes out");
@@ -1824,7 +1618,7 @@ mod tests {
         g.add_player("a".into());
         g.add_player("b".into());
         stand_on_stairs(&mut g, "a");
-        let (messages, _) = g.handle_command(&confirm_stairs(), "b");
+        let messages = g.handle_command(&confirm_stairs(), "b");
         assert!(messages.is_empty());
         assert_eq!(g.level, 1);
     }
@@ -1869,12 +1663,12 @@ mod tests {
         // Put the boss, nearly dead, right below the dwarf
         let (x, y) = park_below_wall(&mut g, "a");
         let boss = g.object_registry.get_object("orc_warchief").unwrap();
-        let mut boss = crate::map_generator::MapGenerator::spawn_monster(boss, BOSS_ID.into(), x, y + 1);
+        let mut boss = Entity::from_object(boss, BOSS_ID.into(), x, y + 1, EntityController::AI);
         boss.current_health = 1;
         boss.defense = 0;
         g.entities.push(boss);
 
-        let (messages, _) = g.handle_command(&cmd("move_down"), "a");
+        let messages = g.handle_command(&cmd("move_down"), "a");
         assert!(g.victory);
         assert!(messages.iter().any(|m| m.text.contains("fallen")));
         assert!(g.run.kills >= 1);
@@ -1927,7 +1721,7 @@ mod tests {
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
         let orc = g.object_registry.get_object("orc").unwrap();
-        let mut orc = crate::map_generator::MapGenerator::spawn_monster(orc, "orc_1".into(), x + 1, y + 1);  // next to where the dwarf steps
+        let mut orc = Entity::from_object(orc, "orc_1".into(), x + 1, y + 1, EntityController::AI);  // next to where the dwarf steps
         orc.attack = 1000;
         orc.speed = 100;
         orc.energy = 0;
@@ -1942,10 +1736,10 @@ mod tests {
 
     fn kill_next_to(g: &mut GameState, killer: &str, monster: &str) -> Vec<GameMessage> {
         let (x, y) = park_below_wall(g, killer);
-        let mut m = Entity::new("m_1".into(), x, y + 1, monster.into(), 1, 0, 0, 0, 100, 1, EntityController::AI);
+        let mut m = Entity::new("m_1".into(), x, y + 1, monster.into(), 1, EntityController::AI);
         m.speed = 0;  // it never gets to hit back
         g.entities.push(m);
-        let (messages, _) = g.handle_command(&cmd("move_down"), killer);
+        let messages = g.handle_command(&cmd("move_down"), killer);
         assert!(!g.entities.iter().find(|e| e.id == "m_1").unwrap().is_alive(), "the monster should die");
         messages
     }
@@ -2058,7 +1852,7 @@ mod tests {
         let (x, y) = park_below_wall(&mut g, "a");
         g.consumables.push(Consumable::new(x, y + 1, "match_box".into()));
         g.consumables.push(Consumable::new(x, y + 1, "match_box".into()));
-        let (messages, _) = g.handle_command(&cmd("move_down"), "a");
+        let messages = g.handle_command(&cmd("move_down"), "a");
         assert_eq!(player(&g, "a").items.get("match_box"), Some(&2));
         assert!(g.consumables.is_empty());
         assert_eq!(messages.iter().filter(|m| m.effect.as_deref() == Some("item")).count(), 2);
@@ -2117,7 +1911,8 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
-        let mut m = Entity::new("m_1".into(), x + 3, y + 3, "orc".into(), 1, 0, 0, 0, 100, 2, EntityController::AI);
+        let mut m = Entity::new("m_1".into(), x + 3, y + 3, "orc".into(), 2, EntityController::AI);
+        m.attack = 1;
         m.speed = 0;
         m.statuses.burn = Some(items::Burn { damage: 5, rounds: 3, source: Some("a".into()) });
         g.entities.push(m);

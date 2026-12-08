@@ -319,7 +319,9 @@ mod tests {
 
     fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {
         // attack 5, no spread or crits, 100 HP
-        Entity::new(id.to_string(), x, y, id.to_string(), 5, 0, 0, 0, 100, 100, controller)
+        let mut e = Entity::new(id.to_string(), x, y, id.to_string(), 100, controller);
+        e.attack = 5;
+        e
     }
 
     fn registry() -> GameObjectRegistry {

@@ -1,7 +1,4 @@
-use axum::{
-    routing::get,
-    Router,
-};
+use axum::{routing::get, Router};
 use axum::http::{header, HeaderValue};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -12,8 +9,6 @@ mod dungeon;
 mod game_object;
 mod tile;
 mod tile_registry;
-
-// New modules
 mod message;
 mod entity;
 mod consumable;
@@ -28,26 +23,13 @@ mod game_state;
 
 #[tokio::main]
 async fn main() {
-    // Load game configuration
+    // Everything in the game comes from this file; don't start without it
     let config = match config::GameConfig::load("game_config.toml") {
-        Ok(cfg) => {
-            cfg
-        }
+        Ok(config) => config,
         Err(e) => {
-            // Check if file exists - only create default if it doesn't exist
-            let config_path = std::path::Path::new("game_config.toml");
-            if !config_path.exists() {
-                eprintln!("game_config.toml not found. Creating default config.");
-                let default_config = api::create_default_config();
-                let _ = default_config.save("game_config.toml");
-                default_config
-            } else {
-                // File exists but has parse errors - don't overwrite it!
-                eprintln!("ERROR: Could not parse game_config.toml: {}", e);
-                eprintln!("The file exists but has errors. Please fix it manually or use the editor.");
-                eprintln!("Server will exit to prevent data loss.");
-                std::process::exit(1);
-            }
+            eprintln!("[CONFIG] Could not load game_config.toml: {}", e);
+            eprintln!("[CONFIG] Run the server from the project folder, and fix the file by hand or with ./run_editor.sh.");
+            std::process::exit(1);
         }
     };
 

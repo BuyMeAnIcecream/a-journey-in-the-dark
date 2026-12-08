@@ -151,33 +151,25 @@ impl GameMessage {
         }
     }
 
-    /// Something an item did to the character `target_id` standing at `pos`: `amount` damage
-    /// or healing (shown as a number), or `float_text` to show instead.
-    pub fn effect(
-        effect: &str,
-        text: String,
-        target: String,
-        target_id: String,
-        pos: [usize; 2],
-        amount: Option<u32>,
-        float_text: Option<&str>,
-        died: bool,
-    ) -> Self {
+    /// Something an item did to the character `target_id` standing at `pos`. Set `damage` for
+    /// the damage or healing it shows as a number, `float_text` for a word to show instead, and
+    /// `target_died` if it killed them.
+    pub fn effect(effect: &str, text: String, target: String, target_id: String, pos: [usize; 2]) -> Self {
         let message_type = if effect == "item" { MessageType::Loot } else { MessageType::Combat };
         Self {
             message_type,
             text,
             attacker: None,
             target: Some(target),
-            damage: amount,
+            damage: None,
             target_health_after: None,
-            target_died: died.then_some(true),
+            target_died: None,
             is_crit: None,
             attacker_id: None,
             target_id: Some(target_id),
             target_pos: Some(pos),
             effect: Some(effect.to_string()),
-            float_text: float_text.map(str::to_string),
+            float_text: None,
         }
     }
 
@@ -200,14 +192,21 @@ impl GameMessage {
     }
 }
 
-#[derive(Deserialize)]
-pub struct PlayerCommand {
-    pub action: String,
-    #[serde(default)]
-    pub confirm_stairs: Option<bool>,  // Optional confirmation for stairs
-    #[serde(default)]
-    pub confirm_restart: Option<bool>,  // Optional confirmation for restart after death
-    #[serde(default)]
-    pub slot: Option<usize>,  // For "buy": which of the shop's items
+/// What a client can ask for, as JSON with its name in "action": `{"action":"move_up"}`,
+/// `{"action":"buy","slot":1}`. Anything else doesn't parse and is ignored.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PlayerCommand {
+    MoveUp,
+    MoveDown,
+    MoveLeft,
+    MoveRight,
+    /// Buy item `slot` from the shop next to you
+    Buy { slot: usize },
+    /// Take the whole party down the stairs you stand on
+    ConfirmStairs,
+    /// After a win: start a new run
+    PlayAgain,
+    /// Send me the full state, map included (I'm missing the current map)
+    Resync,
 }
-

@@ -14,6 +14,10 @@ use crate::game_object::GameObjectRegistry;
 use crate::items::{self, Bleed, Burn, Chill, Effect, FireTile, MAX_BLAST_CHAIN, MAX_CHILL_PERCENT};
 use crate::message::GameMessage;
 
+/// The chance a monster leaves a potion when it dies, when its object has no
+/// `potion_drop_percent`.
+pub const DEFAULT_POTION_DROP_PERCENT: u32 = 25;
+
 /// A monster that died in a fight, for the game to count
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kill {
@@ -72,8 +76,10 @@ impl<'a> Fight<'a> {
     }
 
     fn effect(&mut self, effect: &str, text: String, idx: usize, amount: Option<u32>, float_text: Option<&str>) {
-        let died = !self.entities[idx].is_alive();
-        let msg = GameMessage::effect(effect, text, self.name(idx), self.entities[idx].id.clone(), self.pos(idx), amount, float_text, died);
+        let mut msg = GameMessage::effect(effect, text, self.name(idx), self.entities[idx].id.clone(), self.pos(idx));
+        msg.damage = amount;
+        msg.float_text = float_text.map(str::to_string);
+        msg.target_died = (!self.entities[idx].is_alive()).then_some(true);
         self.messages.push(msg);
     }
 }
@@ -358,12 +364,11 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
 
     if f.entities[t].controller == EntityController::AI {
         let object_id = f.entities[t].object_id.clone();
-        // 25% chance of a potion
-        let mut rng = rand::thread_rng();
-        if rng.gen_range(0..100) < 25 {
-            let potions: Vec<_> = reg.get_all_objects().into_iter().filter(|o| o.object_type == "consumable").collect();
-            if !potions.is_empty() {
-                let potion = potions[rng.gen_range(0..potions.len())];
+        let chance = reg.get_object(&object_id)
+            .and_then(|o| o.potion_drop_percent)
+            .unwrap_or(DEFAULT_POTION_DROP_PERCENT);
+        if rand::thread_rng().gen_range(0..100) < chance {
+            if let Some(potion) = reg.random_of_type("consumable") {
                 f.consumables.push(Consumable::new(x, y, potion.id.clone()));
             }
         }
@@ -406,7 +411,8 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
                 let damage = h.damage();
                 let side = f.entities[k].controller;
                 let text = format!("{}'s gunpowder goes off!", f.name(k));
-                let msg = GameMessage::effect("explosion", text, f.name(t), f.entities[t].id.clone(), [x, y], None, Some("BOOM"), false);
+                let mut msg = GameMessage::effect("explosion", text, f.name(t), f.entities[t].id.clone(), [x, y]);
+                msg.float_text = Some("BOOM".into());
                 f.messages.push(msg);
                 for i in f.foes_around(x, y, side) {
                     item_damage(f, Some(k), i, damage, "blast", chain + 1);
@@ -512,7 +518,7 @@ pub fn drop_gold(
     if amount == 0 {
         return None;
     }
-    let gold = object_registry.get_all_objects().into_iter().find(|obj| obj.object_type == "gold")?;
+    let gold = object_registry.random_of_type("gold")?;
     Some(Consumable::gold(x, y, gold.id.clone(), amount))
 }
 
@@ -534,7 +540,7 @@ mod tests {
 
     /// An item object with `effect` and `amount`, and any other numbers set by `more`
     fn item(id: &str, effect: Effect, amount: f32, more: impl FnOnce(&mut ItemStats)) -> GameObject {
-        let mut o = GameObject::new(id.into(), id.into(), "item".into(), false, 0, 0);
+        let mut o = GameObject { id: id.into(), name: id.into(), object_type: "item".into(), ..Default::default() };
         let mut stats = ItemStats {
             effect,
             rarity: Rarity::Common,
@@ -556,18 +562,26 @@ mod tests {
 
     fn registry(objects: Vec<GameObject>) -> GameObjectRegistry {
         let mut objects = objects;
-        objects.push(GameObject::new("gold".into(), "Gold".into(), "gold".into(), true, 0, 0));
+        objects.push(GameObject { id: "gold".into(), name: "Gold".into(), object_type: "gold".into(), walkable: true, ..Default::default() });
         GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default() })
     }
 
     /// A dwarf: attack 10, no spread, no crits, 100 health, no defense
     fn dwarf(x: usize, y: usize) -> Entity {
-        Entity::new("dwarf".into(), x, y, "player".into(), 10, 0, 0, 0, 200, 100, EntityController::Player)
+        let mut e = Entity::new("dwarf".into(), x, y, "player".into(), 100, EntityController::Player);
+        e.attack = 10;
+        e.crit_damage_percent = 200;
+        e
+
     }
 
     /// A monster with `health`, attack 5, no defense
     fn orc(id: &str, x: usize, y: usize, health: u32) -> Entity {
-        Entity::new(id.into(), x, y, "orc".into(), 5, 0, 0, 0, 200, health, EntityController::AI)
+        let mut e = Entity::new(id.into(), x, y, "orc".into(), health, EntityController::AI);
+        e.attack = 5;
+        e.crit_damage_percent = 200;
+        e
+
     }
 
     struct World {
