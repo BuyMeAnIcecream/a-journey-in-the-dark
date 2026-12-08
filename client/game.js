@@ -210,6 +210,8 @@ async function loadDefaultSpriteSheet() {
 
 // Render the game
 function render() {
+    // Fading to black between levels: keep the old picture until the screen is dark
+    if (window.LevelFlow.holdingFrame()) return;
     const canvas = document.getElementById('gameContainer');
     if (!canvas) {
         console.error('Canvas element not found!');
@@ -888,6 +890,22 @@ function playRound(messages, steps, entities) {
     return true;
 }
 
+// The line under the game: which level, which turn, and whose move it is
+function updateStatus() {
+    if (!statusDiv || !gameState) return;
+    const level = `Level ${gameState.level}/${gameState.final_level}`;
+    const where = `${level} · Turn ${gameState.current_turn}`;
+    if (gameState.victory) {
+        statusDiv.textContent = `${level} · Victory!`;
+    } else if (gameState.is_my_turn) {
+        statusDiv.textContent = `${where} - Your turn!`;
+    } else if (gameState.turn_phase === 'ai') {
+        statusDiv.textContent = `${where} - AI phase...`;
+    } else {
+        statusDiv.textContent = `${where} - Waiting for other players...`;
+    }
+}
+
 // Handle game state updates
 async function handleGameStateUpdate(newGameState) {
     try {
@@ -923,16 +941,7 @@ async function handleGameStateUpdate(newGameState) {
     // Update player list
     updatePlayerList();
     
-    // Update status message with turn info
-    if (statusDiv) {
-        if (gameState.is_my_turn) {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - Your turn!`;
-        } else if (gameState.turn_phase === 'ai') {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - AI phase...`;
-        } else {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - Waiting for other players...`;
-        }
-    }
+    updateStatus();
     
     // Stop movement if it's not the player's turn
     if (!gameState.is_my_turn) {
@@ -953,13 +962,8 @@ async function handleGameStateUpdate(newGameState) {
     // The shop menu closes once its shop is spent or we've left it
     window.ShopMenu.update(gameState, myPlayerId);
     
-    // Check if level is complete (reload page)
-    if (gameState.level_complete) {
-        setTimeout(() => {
-            location.reload(); // Reload page for next level
-        }, 2000);
-        return;
-    }
+    // The stairs prompt, the card between levels, the boss's health and the victory screen
+    window.LevelFlow.update(gameState, myPlayerId);
     
     // Check if restart was confirmed (level was restarted)
     if (gameState.restart_confirmed) {
@@ -967,23 +971,7 @@ async function handleGameStateUpdate(newGameState) {
         return;
     }
     
-    // All players dead - level will auto-restart (no confirmation needed)
-    
-    // Check if player is on stairs and show confirmation dialog
-    if (gameState.on_stairs && !window.stairsConfirmationShown) {
-        window.stairsConfirmationShown = true;
-        const confirmed = confirm('You found the stairs! Are you sure you are done here?');
-        if (confirmed) {
-            // Send confirmation to server
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ action: 'move_up', confirm_stairs: true }));
-            }
-        } else {
-            window.stairsConfirmationShown = false;
-        }
-    } else if (!gameState.on_stairs) {
-        window.stairsConfirmationShown = false;
-    }
+    // All players dead - the run starts over from level 1 on its own (no confirmation needed)
     
     // Ensure default sprite sheet is loaded first
     if (!spriteSheetLoaded) {
@@ -1045,16 +1033,7 @@ async function handleGameStateUpdate(newGameState) {
     // Wait for all sprite sheets to load before rendering
     await Promise.all(spriteSheetPromises);
     
-    // Update status message with turn info
-    if (statusDiv) {
-        if (gameState.is_my_turn) {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - Your turn!`;
-        } else if (gameState.turn_phase === 'ai') {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - AI phase...`;
-        } else {
-            statusDiv.textContent = `Turn ${gameState.current_turn} - Waiting for other players...`;
-        }
-    }
+    updateStatus();
     
     // Update health bar
     updateHealthBar();
@@ -1238,6 +1217,7 @@ function shopInTheWay(action) {
 
 function sendMovementCommand() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (window.LevelFlow.busy()) return;  // the card between levels is up
     if (keysPressed.size === 0) return;
     
     // Check if it's the player's turn
@@ -1346,6 +1326,13 @@ function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        // The stairs prompt, the card between levels and the victory screen come first
+        if (window.LevelFlow.handleKey(e)) {
+            e.preventDefault();
+            stopMovementInterval();
+            keysPressed.clear();
+            return;
+        }
         // A key pressed in the shop menu (S to leave, say) doesn't walk once the menu closes,
         // even while it's still held
         if (keysFromMenu.has(e.key) && !window.ShopMenu.isOpen()) return;
@@ -1425,6 +1412,11 @@ function init() {
     loadDefaultSpriteSheet();
     setupInputHandlers();
     window.Session.setupInvite();
+    window.LevelFlow.init((command) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ confirm_stairs: null, confirm_restart: null, ...command }));
+        }
+    });
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);
     // Join the game in the URL, or ask whether to play solo or with a friend

@@ -6,14 +6,14 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 
 ## Features
 
-- **Procedural dungeons.** Rooms and corridors are generated fresh for each level, with stairs down to the next one.
+- **Three levels and a boss.** Rooms and corridors are generated fresh for each level. Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last level's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from level 1.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
 - **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Loot.** Chests, healing potions, and gold that monsters drop (each monster's range is set in `game_config.toml`).
 - **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
-- **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes.
+- **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** A WebGL layer adds a pulsing light around the player.
 
@@ -81,6 +81,7 @@ client/
 ├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── death_screen.js    the "You died" screen
 ├── shop_menu.js       the vending machine's pick-one menu
+├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
 ├── webgl_renderer.js  sprite rendering
 └── webgl_lighting.js  lighting overlay
 tools/

@@ -2,11 +2,12 @@
 // so behind it the camera keeps showing, live, the square where you fell.
 //
 // It says what killed you and how the run went (kills, damage dealt, turns survived), then
-// either counts down to the new dungeon (everyone fell) or says the party fights on.
+// either counts down to the run starting over from level 1 (everyone fell) or says the party
+// fights on.
 // The stats come from the combat messages the server already sends, and reset with each
 // new map.
 (function () {
-    // How long the server waits after a party wipe before the new dungeon (RESTART_DELAY)
+    // How long the server waits after a party wipe before starting over (RESTART_DELAY)
     const RESTART_DELAY_MS = 5000;
 
     const run = { mapVersion: null, kills: 0, damage: 0, killer: null };
@@ -40,8 +41,8 @@
     function setCountdown() {
         const left = Math.ceil((RESTART_DELAY_MS - (Date.now() - wipedAt)) / 1000);
         el('deathNext').textContent = left > 0
-            ? `A new dungeon in ${left}…`
-            : 'Descending…';
+            ? `Back to level 1 in ${left}…`
+            : 'Starting over…';
     }
 
     // Show, update or hide the screen for this state

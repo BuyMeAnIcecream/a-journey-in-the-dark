@@ -19,6 +19,9 @@ fn log_debug(msg: &str) {
     }
 }
 
+/// The entity ID the boss of a level always has.
+pub const BOSS_ID: &str = "boss";
+
 pub struct MapGenerator;
 
 impl MapGenerator {
@@ -133,70 +136,24 @@ impl MapGenerator {
                     // Select a random monster template
                     let monster_template = monster_templates[rng.gen_range(0..monster_templates.len())];
                     
-                    let max_health = monster_template.health.unwrap_or(50);
-                    // Attack can be top-level field or in properties map
-                    let attack = monster_template.attack
-                        .or_else(|| {
-                            monster_template.properties
-                                .get("attack")
-                                .and_then(|s| s.parse::<i32>().ok())
-                        })
-                        .unwrap_or(5);
-                    
-                    let defense = monster_template.defense
-                        .or_else(|| {
-                            monster_template.properties
-                                .get("defense")
-                                .and_then(|s| s.parse::<i32>().ok())
-                        })
-                        .unwrap_or(0);
-                    
-                    let attack_spread = monster_template.attack_spread_percent
-                        .or_else(|| {
-                            monster_template.properties
-                                .get("attack_spread_percent")
-                                .and_then(|s| s.parse::<u32>().ok())
-                        })
-                        .unwrap_or(20);
-                    
-                    let crit_chance = monster_template.crit_chance_percent
-                        .or_else(|| {
-                            monster_template.properties
-                                .get("crit_chance_percent")
-                                .and_then(|s| s.parse::<u32>().ok())
-                        })
-                        .unwrap_or(0);
-                    
-                    let crit_damage = monster_template.crit_damage_percent
-                        .or_else(|| {
-                            monster_template.properties
-                                .get("crit_damage_percent")
-                                .and_then(|s| s.parse::<u32>().ok())
-                        })
-                        .unwrap_or(150);  // Default 150% crit damage
-                    
-                    let mut monster = Entity::new(
-                        format!("monster_{}", monster_id_counter),
-                        monster_x,
-                        monster_y,
-                        monster_template.id.clone(),
-                        attack,
-                        defense,
-                        attack_spread,
-                        crit_chance,
-                        crit_damage,
-                        max_health,
-                        EntityController::AI,
-                    );
-                    monster.speed = crate::entity::speed_from_config(monster_template.speed);
-                    entities.push(monster);
+                    entities.push(Self::spawn_monster(
+                        monster_template, format!("monster_{}", monster_id_counter), monster_x, monster_y));
                     monster_id_counter += 1;
                 }
             }
         }
         
-        // Place stairs in the room farthest from player spawn
-        let stairs_pos = Self::place_stairs(&dungeon, player_x, player_y, object_registry);
+        // Place stairs in the room farthest from player spawn. On a level with a boss, the boss
+        // waits there instead: beating it is the way out.
+        let mut stairs_pos = Self::place_stairs(&dungeon, player_x, player_y, object_registry);
+        let boss = level_config
+            .and_then(|level| level.boss.as_deref())
+            .and_then(|id| object_registry.get_object(id));
+        if let (Some(boss), Some((x, y))) = (boss, stairs_pos) {
+            entities.retain(|e| (e.x, e.y) != (x, y));
+            entities.push(Self::spawn_monster(boss, BOSS_ID.to_string(), x, y));
+            stairs_pos = None;
+        }
         
         // Don't spawn consumables in rooms - they only drop from monsters and chests
         let consumables = Vec::new();
@@ -282,6 +239,67 @@ impl MapGenerator {
         (dungeon, entities, consumables, chests, stairs_pos)
     }
     
+    /// A monster from its GameObject, with its stats, at (x, y).
+    pub fn spawn_monster(monster_template: &GameObject, id: String, x: usize, y: usize) -> Entity {
+        let max_health = monster_template.health.unwrap_or(50);
+        // Attack can be top-level field or in properties map
+        let attack = monster_template.attack
+            .or_else(|| {
+                monster_template.properties
+                    .get("attack")
+                    .and_then(|s| s.parse::<i32>().ok())
+            })
+            .unwrap_or(5);
+        
+        let defense = monster_template.defense
+            .or_else(|| {
+                monster_template.properties
+                    .get("defense")
+                    .and_then(|s| s.parse::<i32>().ok())
+            })
+            .unwrap_or(0);
+        
+        let attack_spread = monster_template.attack_spread_percent
+            .or_else(|| {
+                monster_template.properties
+                    .get("attack_spread_percent")
+                    .and_then(|s| s.parse::<u32>().ok())
+            })
+            .unwrap_or(20);
+        
+        let crit_chance = monster_template.crit_chance_percent
+            .or_else(|| {
+                monster_template.properties
+                    .get("crit_chance_percent")
+                    .and_then(|s| s.parse::<u32>().ok())
+            })
+            .unwrap_or(0);
+        
+        let crit_damage = monster_template.crit_damage_percent
+            .or_else(|| {
+                monster_template.properties
+                    .get("crit_damage_percent")
+                    .and_then(|s| s.parse::<u32>().ok())
+            })
+            .unwrap_or(150);  // Default 150% crit damage
+        
+        let mut monster = Entity::new(
+            id,
+            x,
+            y,
+            monster_template.id.clone(),
+            attack,
+            defense,
+            attack_spread,
+            crit_chance,
+            crit_damage,
+            max_health,
+            EntityController::AI,
+        );
+        monster.speed = crate::entity::speed_from_config(monster_template.speed);
+        monster
+    }
+
     /// Place stairs in the room farthest from player spawn
     pub fn place_stairs(
         dungeon: &Dungeon,
