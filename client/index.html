@@ -226,6 +226,36 @@
             font-weight: bold;
         }
         
+        #console .message.levelup {
+            color: #b9a3ff;
+            font-weight: bold;
+        }
+
+        /* Your dwarf level and an XP bar toward the next one */
+        #healthBar .level-value {
+            color: #b9a3ff;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        #healthBar .xp-bar {
+            margin-top: 6px;
+            height: 6px;
+            background: #222;
+            border: 1px solid #444;
+            overflow: hidden;
+        }
+        #healthBar .xp-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(to right, #7a5cff, #b9a3ff);
+            transition: width 0.3s ease;
+        }
+        #healthBar .xp-text {
+            margin-top: 3px;
+            font-size: 11px;
+            color: #888;
+        }
+
         #console .message.loot,
         .gold-value {
             color: #ffd23f;
@@ -707,6 +737,12 @@
                         <div class="health-fill" id="healthFill" style="width: 100%"></div>
                     </div>
                 </div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Level</div>
+                <div class="stat-value level-value" id="levelValue">-</div>
+                <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
+                <div class="xp-text" id="xpText"></div>
             </div>
             <div class="stat">
                 <div class="stat-label">Gold</div>

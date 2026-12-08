@@ -131,6 +131,14 @@ impl GameObjectSchema {
                 label: Some("Gold dropped (max)".to_string()),
             },
             FieldSchema {
+                name: "xp".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("XP for killing it".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
