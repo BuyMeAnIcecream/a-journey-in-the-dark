@@ -1,5 +1,5 @@
 Gemini app, a fresh chat ("Pixel Art Sprites"), with a small reference attached: assets/dwarves.png and assets/orcs.png side by side on magenta at 6x. For the giant rat and the troll that the balance-sim branch adds.
-Downloaded through the image's menu (JPEG, 2720x1530): 42.5-pixel blocks, so 64x36 art pixels. Both fit their cells as drawn.
+Downloaded through the image's menu (JPEG, 2720x1530): 42.5-pixel blocks, so 64x36 art pixels. The rat's tail touches the troll's club, so it is cut with --cells 2.
 
 The full request (below) failed several times in a row, in the main "Roguelike Pixel Art" chat and in fresh ones, with Gemini's "I'm having a hard time fulfilling your request" or "I encountered an error". A shorter one in a fresh chat failed once too, and then went through when asked again ("Yes, please try the giant rat and troll sprites again."), on Nano Banana 2.1. Gemini called it a temporary hiccup.
 
@@ -10,3 +10,7 @@ Pixel art sprites for a dungeon game, in exactly the style of the attached dwarv
 The full request it replaced:
 
 Two more monsters for the same game, in exactly the style and palette of the attached sprites: few big flat pixels, light bodies against the dark, small stern faces, no outline, never a checker pattern. One row of 2 cells, each exactly 32 by 32 art pixels, so the whole picture is 64 by 32 big pixels on flat magenta (#FF00FF). Each stands on the bottom of its cell, three-quarter view facing left like the orcs. No text, no shadows. 1. a giant rat, low and long, about 20 pixels long and 12 tall, dusty brown fur (#8C7866, shade #6B5A50), pink ears, feet and long tail (#D49473), a small red eye. 2. a troll, huge and hunched, filling the cell, about 30 pixels tall: pale grey stony skin (#9C9AB2, shade #6E6A80), a small head with a tusked underbite, very long arms, a ragged leather loincloth, a big wooden club held low.
+
+The first rat came out small and timid, so it was redrawn in the same chat (it errored once, then "Please try that again." worked):
+
+Redraw the picture above exactly as it is, with one change: the rat must be a giant, evil rat, as big as the troll is tall, filling its cell: hunched and menacing, glowing red eyes, bared yellow fangs, mangy fur with a ridge of bristles along its back, a scarred ear, a long naked tail. Keep the troll, the style, the pixel size and the magenta background the same.
