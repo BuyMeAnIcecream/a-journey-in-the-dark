@@ -1,0 +1,10 @@
+# What a Docker build leaves out of its context (same list as .railwayignore).
+target/
+.git/
+.claude/
+art/
+docs/
+tools/
+*.log
+.DS_Store
+__pycache__/

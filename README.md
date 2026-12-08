@@ -37,6 +37,20 @@ cargo run -- 3001
 
 A player who disconnects keeps their character for two minutes. Set `REJOIN_GRACE_SECS` to change that.
 
+### Hosting
+
+The game runs on [Railway](https://railway.com), in the `a-journey-in-the-dark` project (service `game`), at <https://game-production-fab60a17.up.railway.app>. The `Dockerfile` builds the server and ships it with `game_config.toml`, `client/` and `assets/`; it listens on the `PORT` Railway gives it.
+
+To deploy what's in your checkout (log in once with `railway login`, and link the folder with `railway link` if it isn't yet):
+
+```bash
+railway up --no-gitignore
+```
+
+Deploy from your own machine, not from GitHub: the 32rogues sprites aren't in the repo, so `--no-gitignore` is what sends them along. `.railwayignore` keeps everything else out of the upload (`target/`, `.git/`, the art sources and docs).
+
+Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
+
 ### Sprites
 
 The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.

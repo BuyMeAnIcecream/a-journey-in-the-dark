@@ -1,0 +1,12 @@
+# What `railway up` leaves out of the upload. Deploy with `railway up --no-gitignore` so the
+# 32rogues sprites in assets/ (gitignored: their license forbids committing them) go along;
+# this file keeps everything else git ignores, and what the server doesn't need, out.
+target/
+.git/
+.claude/
+art/
+docs/
+tools/
+*.log
+.DS_Store
+__pycache__/
