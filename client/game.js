@@ -1408,7 +1408,7 @@ function setupInputHandlers() {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
         // M turns the sound on and off, whatever else is open
-        if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if ((e.key || '').toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
             if (!e.repeat) {
                 window.Sound.toggleMuted();
                 updateControlsHint();

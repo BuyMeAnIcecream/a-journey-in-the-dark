@@ -214,20 +214,60 @@
             out = ctx.createGain();
             out.gain.value = VOLUME;
             out.connect(ctx.destination);
+            warmUp();
         }
         if (ctx.state === 'suspended') ctx.resume();
     }
     document.addEventListener('keydown', unlock, true);
     document.addEventListener('pointerdown', unlock, true);
 
-    function playSamples(samples, delaySec) {
-        if (!samples.length) return;
+    function toBuffer(samples) {
+        if (!samples.length) return null;
         const buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE);
         buffer.getChannelData(0).set(samples);
+        return buffer;
+    }
+
+    function playBuffer(buffer, delaySec) {
+        if (!buffer) return;
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         source.connect(out);
         source.start(ctx.currentTime + delaySec);
+    }
+
+    function notesOf(sound) {
+        return typeof sound[0] === 'object' ? sound : [{ at: 0, p: sound }];
+    }
+
+    // A sound's notes as { at, buffer }, synthesized now (with `gain` on each note's volume)
+    function render(sound, gain = 1) {
+        return notesOf(sound).map(note => {
+            const p = note.p.slice();
+            p[0] = (p[0] ?? 1) * gain;
+            return { at: note.at, buffer: toBuffer(generate(...p)) };
+        });
+    }
+
+    // Sounds that play the same every time are synthesized once and kept: the level-up and
+    // victory fanfares are seconds of audio, too much to compute in the middle of a frame.
+    const rendered = new Map();  // name -> [{ at, buffer }]
+    function renderedFor(name) {
+        if (!rendered.has(name)) rendered.set(name, render(SOUNDS[name]));
+        return rendered.get(name);
+    }
+
+    // Once audio is on, synthesize the fixed sounds while the browser is idle
+    function warmUp() {
+        const idle = window.requestIdleCallback || (fn => setTimeout(fn, 200));
+        const names = Object.keys(SOUNDS).filter(n => !VARIED.has(n));
+        const next = () => {
+            const name = names.shift();
+            if (!name) return;
+            renderedFor(name);
+            idle(next);
+        };
+        idle(next);
     }
 
     // Play a sound by name, now or at `at` (a performance.now() time)
@@ -240,13 +280,10 @@
         if (Math.abs((recent.get(name) ?? -1e9) - when) < 40) return;
         recent.set(name, when);
         const delay = (when - performance.now()) / 1000;
-        const notes = typeof sound[0] === 'object' ? sound : [{ at: 0, p: sound }];
-        const gain = VARIED.has(name) ? 1 - Math.random() * VOLUME_VARIATION : 1;
-        for (const note of notes) {
-            const p = note.p.slice();
-            p[0] = (p[0] ?? 1) * gain;
-            playSamples(generate(...p), delay + note.at / 1000);
-        }
+        const notes = VARIED.has(name)
+            ? render(sound, 1 - Math.random() * VOLUME_VARIATION)
+            : renderedFor(name);
+        for (const note of notes) playBuffer(note.buffer, delay + note.at / 1000);
     }
 
     function isMuted() {
