@@ -737,7 +737,11 @@ function playRound(messages, steps, entities) {
     if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
     playMessageSounds(messages, levelUpAt);
     if (steps.length === 0) return playing;
-    const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
+    // While nobody is fighting, the monsters get a round with each step someone takes, so
+    // their hops have to fit between two steps or the next round cuts them off mid-air
+    const exploring = !(gameState.players || []).some(p => p.is_alive && p.in_fight);
+    const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd(),
+        exploring ? EXPLORING_HOPS_MS : null);
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
@@ -1048,6 +1052,8 @@ const keyMap = {
 let keysPressed = new Set();
 let movementInterval = null;
 const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
+// How long the monsters' round may take while exploring: a little under the step gap
+const EXPLORING_HOPS_MS = MOVEMENT_DELAY - 15;
 
 // A move pressed while monsters are still stepping, sent as soon as they finish
 let queuedAction = null;
