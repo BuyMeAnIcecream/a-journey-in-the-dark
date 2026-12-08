@@ -72,7 +72,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 
 Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
 
-The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Only the giant rat and the troll still use it (`monsters.png`), until their own sprites are ready; without the pack they draw as coloured squares. Never send it to an image model.
+The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Nothing in the game uses it any more; never send it to an image model.
 
 ### Balancing
 
