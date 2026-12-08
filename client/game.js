@@ -904,12 +904,61 @@ function playRound(messages, steps, entities) {
     let playing = window.HitEffects.add(unpaired, entities);
     if (window.HitEffects.addLoot(messages)) playing = true;
     // A level up celebrates once the blow that earned it has landed
-    if (window.HitEffects.addLevelUps(messages, window.HitEffects.queueEnd())) playing = true;
+    const levelUpAt = window.HitEffects.queueEnd();
+    if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
+    playMessageSounds(messages, levelUpAt);
     if (steps.length === 0) return playing;
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     return true;
+}
+
+// --- Sounds (see sound.js) ---
+
+function isPlayerId(id) {
+    return !!(gameState && gameState.players && gameState.players.some(p => p.id === id));
+}
+
+// The sound of one blow, played as it lands (HitEffects calls this as it queues the blow)
+function blowSound(m) {
+    const onDwarf = isPlayerId(m.target_id);
+    if (m.target_died) return onDwarf ? 'death' : 'kill';
+    if (m.is_crit) return 'crit';
+    return onDwarf ? 'hurt' : 'hit';
+}
+
+// Gold picked up, potions drunk and level ups in this update's messages
+function playMessageSounds(messages, levelUpAt) {
+    for (const m of messages) {
+        if (m.message_type === 'Loot') window.Sound.play('coin');
+        // A healing message is a combat message with no attacker and no crit: the potion "did" it
+        if (m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null) window.Sound.play('heal');
+        if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
+    }
+}
+
+function isOpenChest(chest) {
+    return chest.is_open === true || chest.is_open === "true";
+}
+
+// What changed between two updates that the messages don't tell: a chest opened, gold spent,
+// a new depth, victory
+function playStateSounds(prev, next) {
+    if (!prev || !prev.map) return;
+    if (next.map_version !== prev.map_version) {
+        // Down the stairs (a party wipe also makes a new map, back at depth 1: that's silent)
+        if (next.level > prev.level) window.Sound.play('descend');
+        return;
+    }
+    if (next.victory && !prev.victory) window.Sound.play('victory', window.HitEffects.queueEnd());
+    const wasOpen = new Set((prev.chests || []).filter(isOpenChest).map(c => c.id));
+    if ((next.chests || []).some(c => isOpenChest(c) && !wasOpen.has(c.id))) window.Sound.play('chest');
+    // Gold only goes down by buying
+    const myGold = s => (s.entities || []).find(e => e.id === myPlayerId)?.gold;
+    const before = myGold(prev);
+    const after = myGold(next);
+    if (before != null && after != null && after < before) window.Sound.play('buy');
 }
 
 // The line under the game: which level, which turn, and whose move it is
@@ -936,6 +985,7 @@ async function handleGameStateUpdate(newGameState) {
             lastOwnPosition = null;
             window.MonsterSteps.clear();
         }
+        const previousState = gameState;
         gameState = newGameState;
     
     // Store our player ID from the first update (if not already stored)
@@ -978,6 +1028,7 @@ async function handleGameStateUpdate(newGameState) {
     if (playRound(gameState.messages || [], gameState.monster_steps || [], gameState.entities)) {
         startAnimationLoop();
     }
+    playStateSounds(previousState, gameState);
     
     // "You died" screen: shown while we're dead, gone when we're back
     window.DeathScreen.update(gameState, myPlayerId);
@@ -1222,6 +1273,7 @@ function updateControlsHint() {
             : `<span class="group"><span class="unavailable">${key('W')} Buy</span> <span class="need">need ${shop.missing} more gold</span></span>`;
         html = `<span class="group">${key('A')}${key('D')} Choose</span>${buy}<span class="group">${key('S')} Leave</span>`;
     }
+    html += `<span class="group">${key('M')} ${window.Sound.isMuted() ? 'Sound on' : 'Mute'}</span>`;
     if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
     el.dataset.html = html;
     el.innerHTML = html;
@@ -1348,6 +1400,15 @@ function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        // M turns the sound on and off, whatever else is open
+        if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            if (!e.repeat) {
+                window.Sound.toggleMuted();
+                updateControlsHint();
+            }
+            e.preventDefault();
+            return;
+        }
         // The stairs prompt, the card between levels and the victory screen come first
         if (window.LevelFlow.handleKey(e)) {
             e.preventDefault();
@@ -1409,6 +1470,9 @@ function init() {
         window.GameConsole.init();
     }
     
+    // Each blow's sound lands with it
+    window.HitEffects.setOnBlow((m, at) => window.Sound.play(blowSound(m), at));
+
     // Initial render to show placeholder
     render();
     updateControlsHint();
