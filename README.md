@@ -44,10 +44,10 @@ The game runs on [Railway](https://railway.com), in the `a-journey-in-the-dark` 
 To deploy what's in your checkout (log in once with `railway login`, and link the folder with `railway link` if it isn't yet):
 
 ```bash
-railway up --no-gitignore
+railway up
 ```
 
-Deploy from your own machine, not from GitHub: the 32rogues sprites aren't in the repo, so `--no-gitignore` is what sends them along. `.railwayignore` keeps everything else out of the upload (`target/`, `.git/`, the art sources and docs).
+The upload leaves out what git ignores, and `.railwayignore` also leaves out what the server doesn't need (the art sources, docs and tools). Never deploy with `--no-gitignore`: it would send along any 32rogues sheets in your `assets/`, and the server would hand them to anyone who asks, which their license forbids. `.dockerignore` keeps them out of a local `docker build` too.
 
 Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
 

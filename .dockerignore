@@ -1,4 +1,6 @@
-# What a Docker build leaves out of its context (same list as .railwayignore).
+# What a Docker build leaves out of its context: what the server doesn't need (as in
+# .railwayignore), and the 32rogues sheets an old checkout may still have in assets/. Their
+# license forbids sharing them, and the server would serve anything in assets/.
 target/
 .git/
 .claude/
@@ -8,3 +10,12 @@ tools/
 *.log
 .DS_Store
 __pycache__/
+assets/32rogues-palette.png
+assets/animals.png
+assets/animated-tiles.png
+assets/autotiles.png
+assets/items-palette-swaps.png
+assets/items.png
+assets/monsters.png
+assets/rogues.png
+assets/tiles.png
