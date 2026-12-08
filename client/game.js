@@ -837,6 +837,15 @@ function updateHealthBar() {
         healthFill.classList.add('critical');
     }
     
+    // Update dwarf level and the XP bar toward the next one
+    if (document.getElementById('levelValue') && player.level) {
+        const need = player.xp_next || 1;
+        const have = player.xp || 0;
+        document.getElementById('levelValue').textContent = player.level.toString();
+        document.getElementById('xpFill').style.width = `${Math.min(100, (have / need) * 100)}%`;
+        document.getElementById('xpText').textContent = `${have} / ${need} XP`;
+    }
+
     // Update gold (kept as it was while we're dead, since dead players aren't sent)
     if (document.getElementById('goldValue')) {
         document.getElementById('goldValue').textContent = (player.gold || 0).toString();
@@ -883,6 +892,8 @@ function playRound(messages, steps, entities) {
     // Players' blows (your swing) play first; the monsters answer after them
     let playing = window.HitEffects.add(unpaired, entities);
     if (window.HitEffects.addLoot(messages)) playing = true;
+    // A level up celebrates once the blow that earned it has landed
+    if (window.HitEffects.addLevelUps(messages, window.HitEffects.queueEnd())) playing = true;
     if (steps.length === 0) return playing;
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
     const timing = new Map(scheduled.map(a => [a.step, a]));
@@ -893,7 +904,7 @@ function playRound(messages, steps, entities) {
 // The line under the game: which level, which turn, and whose move it is
 function updateStatus() {
     if (!statusDiv || !gameState) return;
-    const level = `Level ${gameState.level}/${gameState.final_level}`;
+    const level = `Depth ${gameState.level}/${gameState.final_level}`;
     const where = `${level} · Turn ${gameState.current_turn}`;
     if (gameState.victory) {
         statusDiv.textContent = `${level} · Victory!`;
