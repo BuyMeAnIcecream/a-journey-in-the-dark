@@ -58,13 +58,15 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
 | `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
-| `dungeon.png` | the wall, eight floors, the stairs | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
+| `dungeon.png` | eight floors and the stairs; the wall pieces: three wall tops, four front faces, three lit rims and the shadow under a face | floors and stairs: `art/tiles-source.jpeg`; wall pieces: drawn pixel by pixel in palette colors | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png`, then `python3 tools/draw_walls.py` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
 | `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
 
 Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
+
+The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The floors are cut one palette step lighter than drawn, so the shadow shows on them.
 
 The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Nothing in the game uses it any more; never send it to an image model.
 
@@ -121,6 +123,8 @@ tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
+├── cut_tiles.py       cuts the generated map tiles into dungeon.png
+├── draw_walls.py      draws the wall pieces into dungeon.png
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites

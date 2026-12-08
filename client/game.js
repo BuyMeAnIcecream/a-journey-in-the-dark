@@ -377,22 +377,70 @@ function drawTiles(ctx) {
     const v = lastViewport;
     for (let y = v.minY; y <= v.maxY; y++) {
         for (let x = v.minX; x <= v.maxX; x++) {
-            const tile = gameState.map[y] && gameState.map[y][x];
-            const at = toScreen(x, y);
-            const src = tile && spriteSource(getTileSpriteInfo(tile));
-            if (src) {
-                ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                    at.x, at.y, TILE_SIZE, TILE_SIZE);
-                continue;
-            }
-            const floor = tile && tile.walkable;
-            ctx.fillStyle = floor ? '#555555' : '#222222';
-            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
-            ctx.strokeStyle = floor ? '#777777' : '#444444';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+            const tile = tileAt(x, y);
+            if (!tile) continue;
+            if (!spriteSource(getTileSpriteInfo(tile))) drawPlainTile(ctx, tile, x, y);
+            else if (tile.walkable) drawFloor(ctx, tile, x, y);
+            else drawWall(ctx, tile, x, y);
         }
     }
+}
+
+function tileAt(x, y) {
+    return gameState.map[y] && gameState.map[y][x];
+}
+
+// Off the map counts as rock too
+function isRock(x, y) {
+    const tile = tileAt(x, y);
+    return !tile || !tile.walkable;
+}
+
+function drawPlainTile(ctx, tile, x, y) {
+    const at = toScreen(x, y);
+    ctx.fillStyle = tile.walkable ? '#555555' : '#222222';
+    ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+    ctx.strokeStyle = tile.walkable ? '#777777' : '#444444';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+}
+
+// A wall's face casts a shadow on the floor at its foot
+function drawFloor(ctx, tile, x, y) {
+    drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
+}
+
+// We look at the map from above and a little from the south. A wall with a room south of it
+// shows its front face; any other wall beside a room shows its top, with a lit rim on each
+// side that faces the room. Solid rock away from the rooms stays black, so the rooms stand out.
+function drawWall(ctx, tile, x, y) {
+    if (!isRock(x, y + 1)) {
+        drawSprite(ctx, wallLook('wall_face', x, y), x, y);
+        return;
+    }
+    if (!besideRoom(x, y)) return;
+    drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    if (!isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_rim_north'), x, y);
+    if (!isRock(x - 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_west'), x, y);
+    if (!isRock(x + 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_east'), x, y);
+}
+
+function besideRoom(x, y) {
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if (!isRock(x + dx, y + dy)) return true;
+        }
+    }
+    return false;
+}
+
+// A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
+// wall keeps its look as the view moves
+function wallLook(objectId, x, y) {
+    const looks = spriteFrames.get(objectId) || 1;
+    const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+    return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -876,6 +924,9 @@ function spriteSheetsFor(state) {
     }
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);
+    for (const piece of ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow']) {
+        names.add(getSpriteInfo(piece).sprite_sheet);
+    }
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);
     names.add(getSpriteInfo('burning').sprite_sheet);
