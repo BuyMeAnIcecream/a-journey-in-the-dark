@@ -175,6 +175,11 @@
             color: #00ff00;
             font-weight: bold;
         }
+        
+        #console .message.loot,
+        .gold-value {
+            color: #ffd23f;
+        }
         /* Start screen: play solo, play with a friend, or join with a code */
         #lobby {
             position: fixed;
@@ -389,6 +394,10 @@
                         <div class="health-fill" id="healthFill" style="width: 100%"></div>
                     </div>
                 </div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Gold</div>
+                <div class="stat-value gold-value" id="goldValue">0</div>
             </div>
             <div class="stat">
                 <div class="stat-label">Attack</div>
