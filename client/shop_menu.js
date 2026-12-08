@@ -14,6 +14,9 @@
     const ARROW = 5;              // the little pointer down to the machine
     const GOLD = '#ffd23f';
     const MUTED = '#6d6a75';
+    const CHOSEN_GLOW = 'rgba(255, 215, 130, 0.9)';      // the picked item, like loot on the floor
+    const CHOSEN_GLOW_MUTED = 'rgba(180, 175, 190, 0.6)'; // ... when you can't afford it
+    const LIFT = 2;                                        // pixels the picked item rises
     const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
 
     let shopId = null;            // the open shop, or null when closed
@@ -85,7 +88,11 @@
     // Draw the menu (or clear it) on the overlay canvas. `toScreen(x, y)` gives a map square's
     // top-left corner in canvas pixels; `sprite(objectId)` gives { sheet, sx, sy } or null.
     function draw(ctx, state, myId, toScreen, tile, sprite) {
-        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        // The canvas may be drawn at 2x for sharp text; work in game pixels
+        const scale = ctx.getTransform().a || 1;
+        const W = ctx.canvas.width / scale;
+        const H = ctx.canvas.height / scale;
+        ctx.clearRect(0, 0, W, H);
         if (!isOpen()) return;
         const shop = findShop(state);
         if (!shop) return;
@@ -97,12 +104,12 @@
         const at = toScreen(shop.x, shop.y);
         const centre = at.x + tile / 2;
         let left = Math.round(centre - width / 2);
-        left = Math.max(2, Math.min(ctx.canvas.width - width - 2, left));
+        left = Math.max(2, Math.min(W - width - 2, left));
         // Above the machine, unless you're standing above it (the menu would cover you) or
         // there's no room; then below it
         const me = state.entities && state.entities.find(e => e.id === myId);
         const fitsAbove = at.y - ARROW - height >= 2;
-        const fitsBelow = at.y + tile + ARROW + height <= ctx.canvas.height - 2;
+        const fitsBelow = at.y + tile + ARROW + height <= H - 2;
         const above = fitsAbove && !(me && me.y < shop.y && fitsBelow);
         const top = above ? at.y - ARROW - height : at.y + tile + ARROW;
 
@@ -111,7 +118,7 @@
 
         // Dim the rest of the game while the menu is up; the machine and you stay lit
         ctx.beginPath();
-        ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.rect(0, 0, W, H);
         ctx.rect(at.x, at.y, tile, tile);
         if (me) {
             const mine = toScreen(me.x, me.y);
@@ -140,7 +147,7 @@
         ctx.fillStyle = 'rgba(18, 15, 24, 0.94)';
         ctx.fill();
 
-        ctx.font = '9px monospace';
+        ctx.font = 'bold 10px monospace';
         ctx.textBaseline = 'top';
 
         items.forEach((item, i) => {
@@ -149,17 +156,20 @@
             const affordable = gold >= item.price;
             const chosen = i === selected;
 
-            ctx.fillStyle = chosen ? 'rgba(255, 210, 63, 0.12)' : 'rgba(255, 255, 255, 0.04)';
-            ctx.fillRect(x, y, SLOT, SLOT);
-            ctx.strokeStyle = chosen ? (affordable ? GOLD : MUTED) : '#2c2833';
-            ctx.lineWidth = chosen ? 2 : 1;
-            const inset = ctx.lineWidth / 2;
-            ctx.strokeRect(x + inset, y + inset, SLOT - ctx.lineWidth, SLOT - ctx.lineWidth);
-
+            // No frames: the picked item glows and sits a little higher
             const s = sprite(item.object_id);
             if (s && s.sheet && s.sheet.complete) {
                 ctx.filter = affordable ? 'none' : 'grayscale(1) brightness(0.55)';
-                ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
+                const passes = chosen ? 2 : 1;
+                for (let pass = 0; pass < passes; pass++) {
+                    if (chosen) {
+                        ctx.shadowColor = affordable ? CHOSEN_GLOW : CHOSEN_GLOW_MUTED;
+                        ctx.shadowBlur = 8;
+                    }
+                    ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1 - (chosen ? LIFT : 0), SLOT - 2, SLOT - 2);
+                }
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
                 ctx.filter = 'none';
             }
 
