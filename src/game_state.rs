@@ -366,7 +366,9 @@ impl GameState {
         } else {
             (format!("{} picked up {}", name, with_article(&item_name)), item_name.clone())
         };
-        GameMessage::effect("item", text, name, player.id.clone(), [player.x, player.y], None, Some(&float), false)
+        let mut msg = GameMessage::effect("item", text, name, player.id.clone(), [player.x, player.y]);
+        msg.float_text = Some(float);
+        msg
     }
 
     /// Whether this dwarf is in a fight: alive, with a living monster within AGGRO_RANGE (the

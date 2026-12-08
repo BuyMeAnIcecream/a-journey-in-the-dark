@@ -76,8 +76,10 @@ impl<'a> Fight<'a> {
     }
 
     fn effect(&mut self, effect: &str, text: String, idx: usize, amount: Option<u32>, float_text: Option<&str>) {
-        let died = !self.entities[idx].is_alive();
-        let msg = GameMessage::effect(effect, text, self.name(idx), self.entities[idx].id.clone(), self.pos(idx), amount, float_text, died);
+        let mut msg = GameMessage::effect(effect, text, self.name(idx), self.entities[idx].id.clone(), self.pos(idx));
+        msg.damage = amount;
+        msg.float_text = float_text.map(str::to_string);
+        msg.target_died = (!self.entities[idx].is_alive()).then_some(true);
         self.messages.push(msg);
     }
 }
@@ -409,7 +411,8 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
                 let damage = h.damage();
                 let side = f.entities[k].controller;
                 let text = format!("{}'s gunpowder goes off!", f.name(k));
-                let msg = GameMessage::effect("explosion", text, f.name(t), f.entities[t].id.clone(), [x, y], None, Some("BOOM"), false);
+                let mut msg = GameMessage::effect("explosion", text, f.name(t), f.entities[t].id.clone(), [x, y]);
+                msg.float_text = Some("BOOM".into());
                 f.messages.push(msg);
                 for i in f.foes_around(x, y, side) {
                     item_damage(f, Some(k), i, damage, "blast", chain + 1);

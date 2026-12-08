@@ -151,33 +151,25 @@ impl GameMessage {
         }
     }
 
-    /// Something an item did to the character `target_id` standing at `pos`: `amount` damage
-    /// or healing (shown as a number), or `float_text` to show instead.
-    pub fn effect(
-        effect: &str,
-        text: String,
-        target: String,
-        target_id: String,
-        pos: [usize; 2],
-        amount: Option<u32>,
-        float_text: Option<&str>,
-        died: bool,
-    ) -> Self {
+    /// Something an item did to the character `target_id` standing at `pos`. Set `damage` for
+    /// the damage or healing it shows as a number, `float_text` for a word to show instead, and
+    /// `target_died` if it killed them.
+    pub fn effect(effect: &str, text: String, target: String, target_id: String, pos: [usize; 2]) -> Self {
         let message_type = if effect == "item" { MessageType::Loot } else { MessageType::Combat };
         Self {
             message_type,
             text,
             attacker: None,
             target: Some(target),
-            damage: amount,
+            damage: None,
             target_health_after: None,
-            target_died: died.then_some(true),
+            target_died: None,
             is_crit: None,
             attacker_id: None,
             target_id: Some(target_id),
             target_pos: Some(pos),
             effect: Some(effect.to_string()),
-            float_text: float_text.map(str::to_string),
+            float_text: None,
         }
     }
 
