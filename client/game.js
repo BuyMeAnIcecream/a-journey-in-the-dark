@@ -713,9 +713,14 @@ function render() {
     // The shop menu, above the lighting so the dark never hides it
     const uiCanvas = document.getElementById('uiOverlay');
     if (uiCanvas) {
-        uiCanvas.width = canvas.width;
-        uiCanvas.height = canvas.height;
-        window.ShopMenu.draw(uiCanvas.getContext('2d'), gameState, myPlayerId, (x, y) => ({
+        // At the screen's own resolution (2x on Retina), so the menu's text is sharp, not a
+        // stretched 320px bitmap
+        const dpr = window.devicePixelRatio || 1;
+        uiCanvas.width = canvas.width * dpr;
+        uiCanvas.height = canvas.height * dpr;
+        const uiCtx = uiCanvas.getContext('2d');
+        uiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        window.ShopMenu.draw(uiCtx, gameState, myPlayerId, (x, y) => ({
             x: (x - viewportMinX) * TILE_SIZE + offsetX,
             y: (y - viewportMinY) * TILE_SIZE + offsetY,
         }), TILE_SIZE, (objectId) => {
