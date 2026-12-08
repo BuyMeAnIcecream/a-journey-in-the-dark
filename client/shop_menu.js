@@ -14,6 +14,7 @@
     const ARROW = 5;              // the little pointer down to the machine
     const GOLD = '#ffd23f';
     const MUTED = '#6d6a75';
+    const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
 
     let shopId = null;            // the open shop, or null when closed
     let selected = 0;
@@ -107,6 +108,17 @@
 
         ctx.save();
         ctx.imageSmoothingEnabled = false;
+
+        // Dim the rest of the game while the menu is up; the machine and you stay lit
+        ctx.beginPath();
+        ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.rect(at.x, at.y, tile, tile);
+        if (me) {
+            const mine = toScreen(me.x, me.y);
+            ctx.rect(mine.x, mine.y, tile, tile);
+        }
+        ctx.fillStyle = DIM;
+        ctx.fill('evenodd');
 
         // Panel and pointer
         ctx.fillStyle = 'rgba(18, 15, 24, 0.94)';
