@@ -100,9 +100,6 @@ pub struct ItemStats {
     /// The most a trophy belt adds per copy
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cap: Option<u32>,
-    /// Crit chance the item gives once, however many copies (count's tooth)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bonus_crit_percent: Option<u32>,
     /// Health the canary leaves you with, as a share of max health
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heal_percent: Option<u32>,
@@ -187,14 +184,9 @@ pub fn block_chance(held: &Held) -> f32 {
     100.0 * (1.0 - 1.0 / (1.0 + per * held.copies as f32))
 }
 
-/// Crit chance `entity` gets from its items: the loaded die's stack plus the count's tooth's
-/// one-off bonus
+/// Crit chance `entity` gets from its items: the loaded die's stack
 pub fn bonus_crit(entity: &Entity, registry: &GameObjectRegistry) -> u32 {
-    let die = held(entity, registry, Effect::Crit).map_or(0.0, |h| h.total().max(0.0));
-    let tooth = held(entity, registry, Effect::CritHeal)
-        .and_then(|h| h.stats.bonus_crit_percent)
-        .unwrap_or(0);
-    die.round() as u32 + tooth
+    held(entity, registry, Effect::Crit).map_or(0.0, |h| h.total().max(0.0)).round() as u32
 }
 
 /// Canary saves `entity` has left on this depth
@@ -309,7 +301,6 @@ mod tests {
             burn_rounds: None,
             range: None,
             cap: None,
-            bonus_crit_percent: None,
             heal_percent: None,
             description: String::new(),
         }

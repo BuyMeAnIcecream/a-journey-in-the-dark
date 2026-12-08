@@ -47,31 +47,33 @@ monster you set on fire this turn takes its first tick before it can swing back.
 
 ## The first set
 
+Numbers as tuned in [balance.md](balance.md).
+
 | Item | Rarity | What it does | Each extra copy |
 |---|---|---|---|
 | Match box | common | 10% chance on hit to set the monster burning | +10% chance |
-| Count's tooth | uncommon | +5% crit chance (once). A crit heals you 30% of the damage it did | +30% healed |
-| Smoking sleepers | uncommon | 20% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +10% chance |
+| Count's tooth | uncommon | A crit heals you 10% of the damage it did | +10% healed |
+| Smoking sleepers | uncommon | 40% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +20% chance |
 | Glass of milk | uncommon | 5% chance to take no damage from a blow ("Spilled!") | curved: `1 − 1/(1 + 0.05 × copies)`: 5%, 9%, 13% ... 20% at 5, 33% at 10 |
-| Gunpowder pouch | uncommon | 15% chance a kill blows up, dealing 8 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +15% chance |
-| Porcupine vest | common | A monster that hits you takes 2 back | +2 |
+| Gunpowder pouch | uncommon | 35% chance a kill blows up, dealing 15 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +25% chance |
+| Porcupine vest | common | A monster that hits you takes 1 back | +1 |
 | Loaded die | common | +4% crit chance | +4% |
 | Canary in a cage | rare | A blow that would kill you leaves you at 20% of your max health instead, once per depth | one more save per depth |
-| Morning star | common | +50% damage against a monster at 90% health or more | +50% |
-| Trophy belt | uncommon | +1 max health for every kill, up to 20 | 20 more |
+| Morning star | common | +25% damage against a monster at 90% health or more | +25% |
+| Trophy belt | uncommon | +1 max health for every kill, up to 20 | +1 a kill and 20 more |
 | Serrated dagger | common | 15% chance on hit to add a stack of bleeding | +15% chance |
-| Prospector's pan | common | Every kill knocks a gold nugget worth 2 onto a free tile next to the monster | +2 gold |
+| Prospector's pan | common | Every kill knocks a gold nugget worth 4 onto a free tile next to the monster | +4 gold |
 | Ace of spades | rare | Every chance on your items is rolled twice, and the better result counts | one more roll |
 | Rage snack | common | 10% chance to swing again right away. The extra swing can't set off another | +10% chance |
-| Key in the thunder | uncommon | 20% chance on hit to zap the nearest other monster within 3 tiles for 6 | +10% chance |
-| Back to the wall | uncommon | +30% damage while 2 or more monsters stand in the 8 tiles around you | +30% |
-| Snowflake | uncommon | When a monster's blow lands on you, every monster in the 8 tiles around you is chilled: 30% slower for 3 rounds | +30% slower |
+| Key in the thunder | uncommon | 30% chance on hit to zap the nearest other monster within 3 tiles for 10 | +20% chance |
+| Back to the wall | uncommon | +50% damage while 2 or more monsters stand in the 8 tiles around you | +50% |
+| Snowflake | uncommon | When a monster's blow lands on you, every monster in the 8 tiles around you is chilled: 10% slower for 3 rounds | +10% slower |
 
 ### How a blow resolves
 
 1. Base damage: attack, plus or minus its spread.
 2. Morning star and back to the wall add their bonus (they add to each other).
-3. Crit: the attacker's crit chance plus the loaded die and count's tooth.
+3. Crit: the attacker's crit chance plus the loaded die.
 4. Minus the target's defense, at least 1.
 5. The target's glass of milk can spill it. A spilled blow sets off nothing on either side.
 6. The damage lands. A blow that would kill a dwarf with a canary left leaves them at 20%.

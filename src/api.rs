@@ -417,6 +417,7 @@ impl AppState {
                 self.config.levels.clone(),
             );
             game.progression = self.config.progression.clone();
+            game.party_scaling = self.config.party.clone();
             game.capacity = capacity;
             eprintln!("[ROOM] Created room {} for {} player(s)", code, capacity);
             let (tx, _rx) = broadcast::channel(100);

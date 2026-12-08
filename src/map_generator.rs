@@ -8,6 +8,7 @@ use crate::entity::{Entity, EntityController};
 use crate::consumable::Consumable;
 use crate::chest::Chest;
 use crate::config::LevelConfig;
+use crate::ai::AGGRO_RANGE;
 
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
@@ -37,14 +38,7 @@ impl MapGenerator {
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
 
-        // Monsters: only those the level allows (all of them with no level config)
-        let monster_templates: Vec<&GameObject> = match level_config {
-            Some(level) => object_registry.get_monster_characters()
-                .into_iter()
-                .filter(|obj| level.allowed_monsters.contains(&obj.id))
-                .collect(),
-            None => object_registry.get_monster_characters(),
-        };
+        let monster_templates = Self::monster_templates(object_registry, level_config);
         let (min_monsters, max_monsters) = level_config
             .map_or((1, 1), |l| (l.min_monsters_per_room, l.max_monsters_per_room));
 
@@ -83,41 +77,98 @@ impl MapGenerator {
         let consumables = Vec::new();
 
         // Chests: at most one per room, in as many rooms as the level asks for
-        let mut chests = Vec::new();
-        let chest_templates: Vec<&GameObject> = object_registry.get_all_objects()
+        let target = level_config.map_or(dungeon.rooms.len() / 2, |l| l.chest_count as usize);
+        let taken: Vec<(usize, usize)> = monsters.iter().map(|m| (m.x, m.y)).chain([start]).chain(stairs).collect();
+        let chests = Self::place_chests(&mut dungeon, object_registry, target, &taken, &[], "chest_");
+
+        GeneratedMap { dungeon, monsters, consumables, chests, stairs }
+    }
+
+    /// Up to `count` closed chests, one a room, rooms without a chest first (`existing` are
+    /// the chests already there). Never on `taken`, and only with floor all around: a closed
+    /// chest is solid to monsters, and on a room's edge or in a corridor it could cut off their
+    /// only way through. Each goes into `dungeon.blocked`.
+    pub fn place_chests(
+        dungeon: &mut Dungeon,
+        registry: &GameObjectRegistry,
+        count: usize,
+        taken: &[(usize, usize)],
+        existing: &[Chest],
+        id_prefix: &str,
+    ) -> Vec<Chest> {
+        let templates: Vec<&GameObject> = registry.get_all_objects()
             .into_iter()
             .filter(|obj| obj.object_type == "chest")
             .collect();
-        if !chest_templates.is_empty() {
-            let target = level_config.map_or(dungeon.rooms.len() / 2, |l| l.chest_count as usize);
-            let mut rooms: Vec<&Room> = dungeon.rooms.iter().collect();
-            rooms.shuffle(&mut rng);
-            for room in rooms {
-                if chests.len() >= target {
-                    break;
-                }
-                // Only with floor all around: a closed chest is solid to monsters, and on a
-                // room's edge or a corridor it could cut off their only way through
-                let spots: Vec<(usize, usize)> = room_floor(&dungeon, room)
-                    .filter(|&p| p != start && stairs != Some(p) && !monsters.iter().any(|m| (m.x, m.y) == p))
-                    .filter(|&(x, y)| x >= 1 && y >= 1
-                        && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| dungeon.is_walkable(nx, ny))))
-                    .collect();
-                if let Some(&(x, y)) = spots.choose(&mut rng) {
-                    let template = chest_templates.choose(&mut rng).unwrap();
-                    chests.push(Chest {
-                        id: format!("chest_{}", chests.len()),
-                        x,
-                        y,
-                        object_id: template.id.clone(),
-                        is_open: false,
-                    });
-                }
+        if templates.is_empty() {
+            return Vec::new();
+        }
+        let mut rng = rand::thread_rng();
+        let mut rooms: Vec<Room> = dungeon.rooms.clone();
+        rooms.shuffle(&mut rng);
+        let has_chest = |room: &Room| existing.iter().any(|c| room_contains(room, c.x, c.y));
+        rooms.sort_by_key(has_chest);
+
+        let mut chests = Vec::new();
+        for room in rooms {
+            if chests.len() >= count {
+                break;
+            }
+            let spots: Vec<(usize, usize)> = room_floor(dungeon, &room)
+                .filter(|p| !taken.contains(p))
+                .filter(|&(x, y)| x >= 1 && y >= 1
+                    && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| dungeon.is_walkable(nx, ny))))
+                .collect();
+            if let Some(&(x, y)) = spots.choose(&mut rng) {
+                let template = templates.choose(&mut rng).unwrap();
+                chests.push(Chest {
+                    id: format!("{id_prefix}{}", chests.len()),
+                    x,
+                    y,
+                    object_id: template.id.clone(),
+                    is_open: false,
+                });
+                dungeon.blocked.insert((x, y));
             }
         }
-        dungeon.blocked.extend(chests.iter().map(|c| (c.x, c.y)));
+        chests
+    }
 
-        GeneratedMap { dungeon, monsters, consumables, chests, stairs }
+    /// The monsters a level allows (all of them with no level config)
+    fn monster_templates<'a>(registry: &'a GameObjectRegistry, level_config: Option<&LevelConfig>) -> Vec<&'a GameObject> {
+        registry.get_monster_characters()
+            .into_iter()
+            .filter(|obj| level_config.is_none_or(|level| level.allowed_monsters.contains(&obj.id)))
+            .collect()
+    }
+
+    /// Up to `count` more monsters the level allows, for a bigger party: each on free room floor
+    /// (not in `taken`), more than a chase's distance from everyone in `dwarves` so nobody is
+    /// dropped into a fight. Fewer if the map has no such room left.
+    pub fn extra_monsters(
+        dungeon: &Dungeon,
+        registry: &GameObjectRegistry,
+        level_config: Option<&LevelConfig>,
+        count: usize,
+        taken: &[(usize, usize)],
+        dwarves: &[(usize, usize)],
+        id_prefix: &str,
+    ) -> Vec<Entity> {
+        let templates = Self::monster_templates(registry, level_config);
+        if templates.is_empty() {
+            return Vec::new();
+        }
+        let far = |&(x, y): &(usize, usize)| dwarves.iter().all(|&(dx, dy)| x.abs_diff(dx).max(y.abs_diff(dy)) > AGGRO_RANGE);
+        let mut spots: Vec<(usize, usize)> = dungeon.rooms.iter()
+            .flat_map(|room| room_floor(dungeon, room).collect::<Vec<_>>())
+            .filter(|p| !taken.contains(p) && far(p))
+            .collect();
+        let mut rng = rand::thread_rng();
+        spots.shuffle(&mut rng);
+        spots.into_iter().take(count).enumerate().map(|(i, (x, y))| {
+            let template = templates.choose(&mut rng).unwrap();
+            Entity::from_object(template, format!("{id_prefix}{i}"), x, y, EntityController::AI)
+        }).collect()
     }
 
     /// Where the stairs go: near the middle of the room farthest from `start`. None if the
@@ -147,6 +198,11 @@ impl MapGenerator {
         }
         None
     }
+}
+
+/// Whether (x, y) is inside `room`'s rectangle
+fn room_contains(room: &Room, x: usize, y: usize) -> bool {
+    (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y)
 }
 
 /// Every floor square inside `room`.

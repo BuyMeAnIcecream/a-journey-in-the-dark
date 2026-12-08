@@ -19,10 +19,17 @@ mod items;
 mod ai;
 mod map_generator;
 mod game_state;
+mod sim;
 
 
 #[tokio::main]
 async fn main() {
+    // `cargo run --release -- sim ...` plays bot runs for balancing instead of serving
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("sim") {
+        sim::main(&args[2..]);
+        return;
+    }
     // Everything in the game comes from this file; don't start without it
     let config = match config::GameConfig::load("game_config.toml") {
         Ok(config) => config,

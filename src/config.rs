@@ -27,6 +27,44 @@ pub struct GameConfig {
     pub levels: Vec<LevelConfig>,
     #[serde(default)]
     pub progression: Progression,
+    #[serde(default)]
+    pub party: PartyScaling,
+}
+
+/// How a depth grows with the party, so two or more dwarves get a fight too. Each dwarf after
+/// the first adds these shares. The boss is apart: its health is multiplied by the party size.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct PartyScaling {
+    /// More monsters on each depth, as a share of what one dwarf would meet
+    pub extra_monsters_percent: u32,
+    /// More health for every monster
+    pub extra_health_percent: u32,
+    /// More chests on each depth, so the loot isn't spread thinner
+    pub extra_chests_percent: u32,
+}
+
+impl Default for PartyScaling {
+    fn default() -> Self {
+        Self { extra_monsters_percent: 70, extra_health_percent: 30, extra_chests_percent: 75 }
+    }
+}
+
+impl PartyScaling {
+    /// How many monsters a depth with `solo` for one dwarf has for `party` dwarves
+    pub fn monsters(&self, solo: usize, party: u32) -> usize {
+        grow(solo, self.extra_monsters_percent, party)
+    }
+
+    /// How many chests a depth with `solo` for one dwarf has for `party` dwarves
+    pub fn chests(&self, solo: usize, party: u32) -> usize {
+        grow(solo, self.extra_chests_percent, party)
+    }
+
+    /// A monster's health for `party` dwarves, as a percent of its own
+    pub fn health_percent(&self, party: u32) -> u32 {
+        100 + self.extra_health_percent * party.saturating_sub(1)
+    }
 }
 
 /// How dwarves level up. Killing a monster gives every living dwarf its `xp`
@@ -57,6 +95,12 @@ impl Progression {
         let need = self.xp_first_level as f64 * (growth as f64).powi(level.saturating_sub(1) as i32);
         need.ceil().clamp(1.0, u32::MAX as f64) as u32
     }
+}
+
+/// `solo`, plus `percent`% of it for every dwarf after the first, rounded
+fn grow(solo: usize, percent: u32, party: u32) -> usize {
+    let extra = percent as usize * party.saturating_sub(1) as usize;
+    (solo * (100 + extra) + 50) / 100
 }
 
 impl GameConfig {

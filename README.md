@@ -7,11 +7,13 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 ## Features
 
 - **Three depths and a boss.** Rooms and corridors are generated fresh for each depth (the code and `game_config.toml` call them levels). Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last depth's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from depth 1.
+- **Four kinds of monster.** Orc squires and giant rats are quick and frail, orcs are the steady middle, and trolls (from depth 2) are slow, tough and hit hard. Each depth's mix and how many share a room are its `allowed_monsters` and `min_monsters_per_room`/`max_monsters_per_room` in `game_config.toml`.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
-- **Walk freely, fight in turns.** Out of a fight, each dwarf walks freely and nobody waits for anyone. A dwarf with a monster within 5 tiles (the range at which monsters start chasing) is in a fight: everyone in a fight takes one action, then the monsters take theirs. Walking into range counts as your first fight move, and a dwarf who steps out of range with their fight move can't step back in until the round is over. Dwarves who aren't in the fight keep walking and don't hold it up. While nobody is fighting, the monsters get a round for every step per dwarf in the game, so they still wander; solo, that's every step, as before. A player who drops out is shown as away and doesn't hold up the others.
+- **The dungeon grows with the party.** Each dwarf after the first brings 70% more monsters, 30% more health for every monster and 75% more chests, set by `extra_monsters_percent`, `extra_health_percent` and `extra_chests_percent` in the `[party]` section of `game_config.toml`. A friend who joins mid-depth gets their share at once, the monsters placed out of everyone's reach. Someone leaving doesn't shrink the depth. The Warchief is apart: his health is multiplied by the party size.
+- **Walk freely, fight in turns.** Out of a fight, each dwarf walks freely and nobody waits for anyone. A dwarf with a monster within 5 tiles (the range at which monsters start chasing) is in a fight: everyone in a fight takes one action, then the monsters take theirs. Walking into range counts as your first fight move, and a dwarf who steps out of range with their fight move can't step back in until the round is over. Dwarves who aren't in the fight keep walking and don't hold it up. While nobody is fighting, the monsters get a round for every step per dwarf in the game, so they still wander; solo, that's every step, as before. Space waits: in a fight it's your move for the round (handy when teammates box you in); out of one it lets the monsters take a step. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
-- **Dwarf levels.** Every kill gives the whole party XP (an Orc squire 1, an Orc 3), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
+- **Dwarf levels.** Every kill gives the whole party XP (a giant rat or Orc squire 1, an Orc 3, a troll 6), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
 - **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 12 gold, uncommons 20, rares 35). They show under your stats, with what each does when you hover it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
 - **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range and chance of dropping a potion (`potion_drop_percent`, 25 if left out) are set in `game_config.toml`. Monsters walk around closed chests.
 - **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
@@ -27,7 +29,7 @@ You need Rust (stable) and a modern browser.
 cargo run
 ```
 
-Then open <http://localhost:3000>, choose **Play solo** or **Play with a friend**, and move with the arrow keys or WASD. To try two players on one machine, copy the invite link into a second tab.
+Then open <http://localhost:3000>, choose **Play solo** or **Play with a friend**, and move with the arrow keys or WASD. Space waits a turn. To try two players on one machine, copy the invite link into a second tab.
 
 To use another port, pass it as an argument or set `PORT`:
 
@@ -55,7 +57,11 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 
 Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, and `--fit INDEX:WxH` sets one figure's size by hand.
 
-The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Nothing in the game uses it any more; never send it to an image model.
+The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Only the giant rat and the troll still use it (`monsters.png`), until their own sprites are ready; without the pack they draw as coloured squares. Never send it to an image model.
+
+### Balancing
+
+`cargo run --release -- sim` has bots play thousands of runs with the current config and reports win rates, deaths by depth, damage by source and more. What we aim for, how the bot plays and what it has found are in [docs/design/balance.md](docs/design/balance.md).
 
 ## Editing content
 
@@ -81,6 +87,7 @@ src/
 ├── ai.rs              monster turns and pathfinding
 ├── combat.rs          blows, item effects, burning and bleeding, and every way to die
 ├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
+├── sim.rs             the balance simulator: bots play whole runs (`cargo run --release -- sim`)
 ├── chest.rs, consumable.rs
 ├── shop.rs            vending machines: what they sell, one purchase each
 └── game_object/       data-driven object registry and schema

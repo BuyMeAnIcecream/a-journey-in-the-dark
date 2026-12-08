@@ -1,0 +1,311 @@
+# Balance
+
+How we tune monsters, items and depths: what we're aiming for, the simulator that measures
+it, and what it found.
+
+## Targets
+
+Agreed in December 2026:
+
+- **Solo, a careful player wins about 30% of runs.** Most deaths come on depth 3.
+- **Items snowball, like Risk of Rain 2.** Modest at first, a lucky stack makes you strong by
+  depth 3, and the monsters scale up so it's still a fight.
+- **The bot clears everything:** every monster, every chest, then the stairs. That's how
+  we play.
+- **Co-op: about the same as solo,** with more monsters, more health for each and more
+  chests per extra dwarf (see "Co-op, December 2026").
+
+## The simulator
+
+`src/sim.rs`. Bots play whole runs through the same `GameState` the server uses, with the
+real `game_config.toml`, and a report sums the runs up. Thousands of runs take seconds.
+
+```bash
+cargo run --release -- sim                          # 1000 solo runs
+cargo run --release -- sim --runs 5000 --players 2
+cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 milks
+cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
+```
+
+The report gives:
+
+- the win rate (with its ± margin), and where runs died
+- the party's health, level, items, rounds and kills when it left each depth
+- damage dealt by source: plain blows, crits, and each item effect
+- per-run totals: potions, item healing, spills, canary saves, gold, purchases
+- what killed the party
+- the win rate of runs that ended holding each item
+
+`SIM_DEBUG=1` prints the game state of any run where the bot got stuck.
+
+**The bot:**
+
+- **In a fight:** it hits the weakest monster next to it, closes in otherwise, and goes for a
+  potion within 3 steps when below 60% health.
+- **Out of a fight, in this order:**
+  1. a potion, if hurt
+  2. loot
+  3. chests
+  4. every monster it can reach
+  5. the dearest item the shop sells that it can afford
+  6. the stairs
+- **It never flees,** and it never pulls monsters into a corridor to fight them one at a
+  time. A careful person does better than it, so use its numbers to **compare settings**,
+  not as the win rate players will see.
+
+Bonus damage from items like the morning star and back to the wall is inside the blow
+numbers. To measure what one item is worth, compare a `--give` run against a plain one.
+
+## Baseline, December 2026
+
+The config as merged with the 17 items: 5,000 solo runs, and 2,000 runs each for 2, 3 and 4
+players.
+
+### Solo: too easy overall, and hardest at the start
+
+| | |
+|---|---|
+| Won | **42%** (± 1.4), target 30% |
+| Died on depth 1 | 23% of runs (23% of those who got there) |
+| Died on depth 2 | 24% of runs (**31%** of those who got there) |
+| Died on depth 3 | 12% of runs (22% of those who got there) |
+
+| Leaving depth | Health | Dwarf level | Items | Rounds | Kills |
+|---|---|---|---|---|---|
+| 1 | 60% | 2.2 | 3.3 | 245 | 5.6 |
+| 2 | 56% | 3.9 | 6.8 | 328 | 10.2 |
+| 3 (the win) | 51% | 5.3 | 9.9 | 228 | 13.1 |
+
+The difficulty runs backwards. Depth 2 kills the most players, and depth 3 the fewest of
+those who reach it, because the monsters don't change between depths: the same orc
+(40 health, attack 10, defense 5) and orc squire (20, 5, 3) on all three. Meanwhile a dwarf
+gains about 4 levels (+43 health, +4 attack) and about 10 items.
+
+**Orcs out-trade a new dwarf.** Defense is subtracted from every hit, so a level-1 dwarf deals
+10 − 5 = 5 to an orc (8 hits to kill it) while the orc deals 10 − 3 = 7 back. Orcs land 88%
+of the killing blows. The orc squire lands 7%, and the Warchief 6%.
+
+### Damage: crits dominate, item effects barely register
+
+| Source | Share of damage dealt |
+|---|---|
+| Plain blows | 59% |
+| Crits | **32%** |
+| Porcupine quills | 5.2% |
+| Bleed | 1.4% |
+| Burn | 1.2% |
+| Zap | 0.4% |
+| Gunpowder blast | 0.1% |
+
+- **Crits are worth far more than their 15% chance suggests.** The ×2 applies before defense,
+  so against an orc a crit does 20 − 5 = 15 against a normal 5: three times as much. The same
+  goes for every percentage bonus (loaded die, morning star, back to the wall): defense makes
+  them count double.
+- **The damage items are too weak to feel.** Even together, burn, bleed, zap and blast deal
+  about 3% of the damage.
+
+### Stacking barely happens
+
+A winning run ends with about 10 items, but its most-copied item averages 2.5 copies, and
+only 43% of winners hold any item 3 or more times. With 10 chests and about half a shop
+purchase per run (56 gold found, 0.55 items bought), there aren't enough items for a
+snowball. The shop hardly matters.
+
+### Co-op: far too easy
+
+| Players | Won | Items per dwarf at the end |
+|---|---|---|
+| 1 | 42% | 9.9 |
+| 2 | 91% | 4.8 |
+| 3 | 99% | 3.2 |
+| 4 | 97% (2.5% stuck, see below) | 2.4 |
+
+The monsters don't grow with the party. A dwarf who falls comes back on the next depth, so
+only a wipe ends a run. The items are shared out, so each dwarf's build is thin.
+
+### A bug the simulator found
+
+In a fight, a dwarf boxed in by teammates and walls has no legal move. Bumping a teammate
+does nothing, so the round waits for that dwarf forever and the game is stuck. This happened
+in 2.5% of 4-player runs and 0.2% of 2-player ones. Fixed: space now waits a turn, and the
+bot waits when it has nowhere to step.
+
+## Item power, December 2026
+
+Measured before the retune below; kept to show why each change was made.
+
+Each item was given to the dwarf at the start, at 1, 3 and 5 copies, for 2,000 solo runs per
+setting. The baseline was 5,000 runs with no starting items, which won **41.0%**. The table
+shows how many points each setting adds to that win rate; with 2,000 runs, each number is
+good to about ± 2 points.
+
+| Item | Rarity | ×1 | ×3 | ×5 | Why |
+|---|---|---|---|---|---|
+| Count's tooth | uncommon | **+40** | +53 | +55 | each crit heals 30% of its damage, plus +5% crit chance |
+| Snowflake | uncommon | **+40** | +59 | +59 | slows every monster hitting you by 30% for the whole fight |
+| Morning star | common | +28 | +56 | +59 | +50% on the first hit, doubled again by defense |
+| Canary in a cage | rare | +25 | +54 | +59 | one saved death per depth per copy |
+| Porcupine vest | common | +22 | +48 | +57 | 2 damage per hit taken, ignoring defense; your own blow does 5 |
+| Rage snack | common | +13 | +35 | +50 | stacks well |
+| Trophy belt | uncommon | +13 | +10 | +12 | **doesn't stack:** copies only raise a cap that's never reached |
+| Serrated dagger | common | +12 | +29 | +42 | stacks well |
+| Match box | common | +10 | +23 | +31 | stacks well |
+| Ace of spades | rare | +8 | +19 | +24 | only as good as the other items you hold |
+| Loaded die | common | +7 | +23 | +34 | stacks well |
+| Glass of milk | uncommon | +7 | +21 | +34 | stacks well |
+| Back to the wall | uncommon | +6 | +11 | +14 | the bot rarely has 2+ monsters on it |
+| Key in the thunder | uncommon | +4 | +5 | +12 | 20% for 6 damage, and only with a second monster close by |
+| Prospector's pan | common | +2 | +1 | +1 | gold buys almost nothing (about half an item a run) |
+| Smoking sleepers | uncommon | 0 | −1 | 0 | monsters rarely walk over the trail |
+| Gunpowder pouch | uncommon | −2 | +1 | +3 | 15% for 8 damage, and only to monsters next to the one that died |
+
+**What it says:**
+
+- **Five items are too strong from one copy:** the tooth, snowflake, morning star, canary and
+  vest each add 22 to 40 points. One of them nearly decides a run, and three to five copies
+  win almost every time. For a snowball, one copy should add a few points and the stack
+  should do the rest.
+- **The middle group already plays the way we want:** the rage snack, serrated dagger, match
+  box, loaded die and glass of milk add 7 to 13 points at one copy and 31 to 50 at five.
+- **Four items do almost nothing:** the prospector's pan, smoking sleepers, gunpowder pouch
+  and key in the thunder. The pan needs the shop to matter. The other three need crowds:
+  more monsters per room, or monsters that follow you over the fire.
+- **The trophy belt has a stacking bug in its numbers.** It gives +1 health per kill whatever
+  the copies, so setting `per_stack = 1` would make each copy add 1 per kill.
+- **Defense inflates every percentage.** It's subtracted after bonuses, so +50% on a 10-attack
+  hit against 5 defense doubles the damage. Changing how defense works would shift most of
+  this table.
+
+**Caveats:**
+
+- These numbers are measured against today's monsters, which are too easy and don't scale
+  with depth. Flat-damage items (vest, bleed, burn, zap) will lose value once monsters get
+  more health, and percentage items will keep theirs. So retune the items **after** the
+  monsters scale, then run this table again.
+- A starting copy is worth more than one found on depth 3.
+- The bot doesn't play to an item's strengths: it never lures monsters over fire or into a
+  crowd.
+
+To rerun the table (bash):
+
+```bash
+for id in match_box counts_tooth smoking_sleepers glass_of_milk gunpowder_pouch porcupine_vest loaded_die canary morning_star trophy_belt serrated_dagger prospectors_pan ace_of_spades rage_snack key_in_the_thunder back_to_the_wall snowflake; do
+  for c in 1 3 5; do echo "$id x$c: $(cargo run -q --release -- sim --runs 2000 --give $id:$c | grep '  won')"; done
+done
+```
+
+## Retune, December 2026
+
+Three changes, then the depths tuned back to the target.
+
+**Two new monsters, and more of them.** Every depth now has at least one monster a room.
+
+| Monster | Health | Attack | Defense | Speed | XP | Job |
+|---|---|---|---|---|---|---|
+| Giant rat | 12 | 5 | 0 | 1.5 | 1 | fast fodder in numbers; feeds the on-kill and crowd items |
+| Troll | 60 | 12 | 2 | 0.6 | 6 | slow brute; low defense, so it rewards flat damage over percentages |
+
+| Depth | Monsters a room (was) | Monsters |
+|---|---|---|
+| 1 | 1–2 (0–2) | orc, orc squire, giant rat |
+| 2 | 1–2 (1–2) | orc, orc squire, giant rat, troll |
+| 3 | 2–3 (1–3) | orc, giant rat, troll, and the Warchief |
+
+**Items.** The count's tooth lost its +5% crit chance. Number changes:
+
+| Item | Was | Now |
+|---|---|---|
+| Count's tooth | heals 30% of a crit (+30%) | 10% (+10%) |
+| Snowflake | 30% chill (+30%) | 10% (+10%) |
+| Morning star | +50% (+50%) | +25% (+25%) |
+| Porcupine vest | 2 back (+2) | 1 back (+1) |
+| Trophy belt | +1 a kill whatever the copies | +1 a kill per copy |
+| Gunpowder pouch | 15% (+15%) for 8 | 35% (+25%) for 15 |
+| Key in the thunder | 20% (+10%) for 6 | 30% (+20%) for 10 |
+| Back to the wall | +30% (+30%) | +50% (+50%) |
+| Prospector's pan | 2 gold (+2) | 4 gold (+4) |
+| Smoking sleepers | 20% (+10%), 3 a round | 40% (+20%), 4 a round |
+
+**Result, 4,000 solo runs:** wins **29.5%** (± 1.4). Deaths: 19% of runs on depth 1, 21% on
+depth 2 and 30% on depth 3, so half the runs that reach depth 3 die there. Orcs land 53% of
+the killing blows, trolls 35%, the Warchief 9%.
+
+**Item table after the retune.** Measured with the base at 19% (the troll still had 13
+attack and depth 2 up to 3 monsters a room), the tooth at 15% and the gunpowder at 25% for
+12. Points over that base, ± 2:
+
+| Item | ×1 | ×3 | ×5 |
+|---|---|---|---|
+| Canary in a cage (rare) | +26 | +67 | +79 |
+| Count's tooth | +24 | +54 | +64 |
+| Snowflake | +16 | +47 | +68 |
+| Rage snack | +15 | +45 | +65 |
+| Trophy belt | +15 | +48 | +68 |
+| Ace of spades (rare) | +15 | +28 | +38 |
+| Morning star | +14 | +49 | +72 |
+| Back to the wall | +13 | +19 | +23 |
+| Porcupine vest | +12 | +28 | +40 |
+| Serrated dagger | +10 | +28 | +44 |
+| Glass of milk | +10 | +28 | +42 |
+| Loaded die | +10 | +26 | +39 |
+| Match box | +9 | +21 | +31 |
+| Key in the thunder | +9 | +23 | +35 |
+| Prospector's pan | +4 | +3 | +1 |
+| Smoking sleepers | +4 | +2 | +3 |
+| Gunpowder pouch | +3 | +9 | +11 |
+
+- Most items now add 9 to 16 points from one copy and 30 to 70 from five: the snowball.
+- The tooth was still the strongest uncommon at 15%, so it went down to 10% after this table.
+  The gunpowder went up after it too. Both need the table run again.
+- The pan and the sleepers still do nothing **for the bot**: it spends gold only when it
+  passes a shop, and it never leads monsters over fire. Judge those two by playing.
+
+## Co-op, December 2026
+
+Before: only the Warchief grew with the party, and 2 dwarves won 90%. Now each dwarf after
+the first brings more monsters, more health for each and more chests (`[party]` in `game_config.toml`),
+added when a depth is built and when someone joins mid-depth. 600 runs each, ± 4:
+
+| Extra monsters / health per dwarf, no extra chests | 2 dwarves | 3 | 4 |
+|---|---|---|---|
+| none (before) | 90% | 99% | 97% |
+| +25% / +5% | 71% | 88% | 92% |
+| +30% / +10% | 60% | 66% | 65% |
+| +40% / +10% | 58% | 58% | 52% |
+| +50% / +10% | 51% | 48% | 37% |
+| +60% / +10% | 46% | 40% | 28% |
+| +40% / +15% | 44% | 37% | 23% |
+| +50% / +15% | 44% | 24% | 15% |
+| +50% / +20% | 33% | 15% | 5% |
+
+The game only makes solo and 2-dwarf games (3 or 4 need `?players=` in the URL), so it's
+tuned for 2. At +50% monsters and +20% health, 2 dwarves won 29.6%, but each ended a run with
+about 5 items, half of solo's 10: the chests didn't grow with the party.
+
+So the chests grow too, by 75% per extra dwarf (3 become 5 on depth 1). That lifted 2 dwarves
+to 58% and about 8 items each, and the monsters went up to match (2,000 runs, ± 2):
+
+| Extra monsters / health per dwarf, with +75% chests | 2 dwarves |
+|---|---|
+| +50% / +20% | 58% |
+| +75% / +20% | 47% (1,000 runs) |
+| +60% / +30% | 35% (1,000 runs) |
+| **+70% / +30%** | **31%** |
+| +75% / +30% | 25% |
+
+**Chosen: +70% monsters, +30% health, +75% chests.** Over 3,000 runs, 2 dwarves win **29.1%**
+(± 1.6), the same as solo. 46% of runs die on depth 3. Trolls and orcs each land about 40% of
+the killing blows, the Warchief 18%. Three and four dwarves weren't re-measured; with the
+old +50% / +20% they were already much too hard.
+
+Space now waits a turn. That fixed the bot getting stuck when teammates boxed it in (0.1% of
+2-dwarf runs now). Four-dwarf runs still get stuck 3% of the time, for some other reason.
+
+## Next experiments
+
+1. **Rerun the item table** with the final numbers, and check the tooth and canary.
+2. **Item supply:** more chests, cheaper shop items, or monsters
+   that sometimes drop items, until a winning run often holds 3+ copies of something.
+3. **Depth 1 deaths** are still 19% of solo runs; a gentler first floor would leave more of
+   the difficulty for depth 3.
+4. **3 and 4 dwarves,** if the game ever offers them: a per-party-size table, or a gentler boss.

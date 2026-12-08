@@ -1047,6 +1047,7 @@ const keyMap = {
     's': 'move_down',
     'a': 'move_left',
     'd': 'move_right',
+    ' ': 'wait',
 };
 
 let keysPressed = new Set();
@@ -1108,7 +1109,7 @@ function updateControlsHint() {
     const shop = window.ShopMenu.hint(gameState, myPlayerId);
     let html;
     if (!shop) {
-        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span>`;
+        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>`;
     } else {
         const buy = shop.canBuy
             ? `<span class="group">${key('W')} Buy</span>`
@@ -1200,7 +1201,7 @@ function sendMovementCommand() {
         if (!fighting && stepInFlight && performance.now() - stepInFlight.at < STEP_ACK_TIMEOUT_MS) return;
         sendCommand({ action });
         const me = gameState && gameState.entities.find(e => e.id === myPlayerId);
-        stepInFlight = !fighting && me ? { x: me.x, y: me.y, at: performance.now() } : null;
+        stepInFlight = !fighting && me && STEPS[action] ? { x: me.x, y: me.y, at: performance.now() } : null;
         // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
         // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
         // stop there rather than wait for the server to say so.
@@ -1268,11 +1269,12 @@ function setupInputHandlers() {
             render();
             return;
         }
+        // Only handle movement keys (and space, which mustn't scroll the page)
+        if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
+        e.preventDefault();
+
         // Ignore if key is already pressed
         if (keysPressed.has(e.key)) return;
-        
-        // Only handle movement keys
-        if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
         
         if (!isMyTurn()) return;
         

@@ -551,7 +551,6 @@ mod tests {
             burn_rounds: None,
             range: None,
             cap: None,
-            bonus_crit_percent: None,
             heal_percent: None,
             description: String::new(),
         };
@@ -563,7 +562,7 @@ mod tests {
     fn registry(objects: Vec<GameObject>) -> GameObjectRegistry {
         let mut objects = objects;
         objects.push(GameObject { id: "gold".into(), name: "Gold".into(), object_type: "gold".into(), walkable: true, ..Default::default() });
-        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default() })
+        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default() })
     }
 
     /// A dwarf: attack 10, no spread, no crits, 100 health, no defense
@@ -821,13 +820,13 @@ mod tests {
     fn crits_from_items_and_the_count_s_tooth_heals() {
         let objects = vec![
             item("die", Effect::Crit, 100.0, |_| {}),
-            item("tooth", Effect::CritHeal, 50.0, |s| s.bonus_crit_percent = Some(5)),
+            item("tooth", Effect::CritHeal, 50.0, |_| {}),
         ];
         let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100)]);
         w.entities[0].current_health = 50;
         w.give("dwarf", "die", 1);
         w.give("dwarf", "tooth", 1);
-        assert_eq!(items::bonus_crit(w.get("dwarf"), &w.registry), 105);
+        assert_eq!(items::bonus_crit(w.get("dwarf"), &w.registry), 100, "the tooth adds no crit chance");
         w.fight(|f| melee(f, 0, 1));
         assert_eq!(w.get("o").current_health, 80, "a 20 crit");
         assert_eq!(w.get("dwarf").current_health, 60, "half of it back");

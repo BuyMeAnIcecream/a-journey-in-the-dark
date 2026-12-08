@@ -160,6 +160,52 @@ y = 0
 
 
 [[game_objects]]
+id = "giant_rat"
+name = "Giant rat"
+object_type = "character"
+walkable = false
+health = 12
+attack = 5
+monster = true
+sprite_sheet = "monsters.png"
+defense = 0
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 1.5
+gold_min = 0
+gold_max = 1
+xp = 1
+[[game_objects.sprites]]
+x = 11
+y = 6
+
+
+[[game_objects]]
+id = "troll"
+name = "Troll"
+object_type = "character"
+walkable = false
+health = 60
+attack = 12
+monster = true
+sprite_sheet = "monsters.png"
+defense = 2
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 0.6
+gold_min = 4
+gold_max = 9
+xp = 6
+[[game_objects.sprites]]
+x = 2
+y = 1
+
+
+[[game_objects]]
 id = "stairs"
 name = "Stairs Down"
 object_type = "goal"
@@ -272,10 +318,9 @@ y = 0
 [game_objects.item]
 effect = "crit_heal"
 rarity = "uncommon"
-amount = 30.0
-per_stack = 30.0
-bonus_crit_percent = 5
-description = "+5% crit chance. A crit heals you 30% of the damage it did. +30% per copy."
+amount = 10.0
+per_stack = 10.0
+description = "A crit heals you 10% of the damage it did. +10% per copy."
 
 
 [[game_objects]]
@@ -293,12 +338,12 @@ y = 0
 [game_objects.item]
 effect = "fire_trail"
 rarity = "uncommon"
-amount = 20.0
-per_stack = 10.0
-damage = 3
+amount = 40.0
+per_stack = 20.0
+damage = 4
 rounds = 4
 burn_rounds = 3
-description = "20% chance the tile you step off burns for 4 rounds, setting monsters on it alight. +10% chance per copy."
+description = "40% chance the tile you step off burns for 4 rounds, setting monsters on it alight. +20% chance per copy."
 
 
 [[game_objects]]
@@ -335,10 +380,10 @@ y = 0
 [game_objects.item]
 effect = "explode_on_kill"
 rarity = "uncommon"
-amount = 15.0
-per_stack = 15.0
-damage = 8
-description = "15% chance a kill blows up for 8 on the tiles around it. Blasts can chain. +15% chance per copy."
+amount = 35.0
+per_stack = 25.0
+damage = 15
+description = "35% chance a kill blows up for 15 on the tiles around it. Blasts can chain. +25% chance per copy."
 
 
 [[game_objects]]
@@ -356,9 +401,9 @@ y = 0
 [game_objects.item]
 effect = "thorns"
 rarity = "common"
-amount = 2.0
-per_stack = 2.0
-description = "A monster that hits you takes 2 back. +2 per copy."
+amount = 1.0
+per_stack = 1.0
+description = "A monster that hits you takes 1 back. +1 per copy."
 
 
 [[game_objects]]
@@ -417,9 +462,9 @@ y = 0
 [game_objects.item]
 effect = "opener"
 rarity = "common"
-amount = 50.0
-per_stack = 50.0
-description = "+50% damage against a monster at 90% health or more. +50% per copy."
+amount = 25.0
+per_stack = 25.0
+description = "+25% damage against a monster at 90% health or more. +25% per copy."
 
 
 [[game_objects]]
@@ -438,9 +483,9 @@ y = 0
 effect = "max_hp_on_kill"
 rarity = "uncommon"
 amount = 1.0
-per_stack = 0.0
+per_stack = 1.0
 cap = 20
-description = "+1 max health for every kill, up to 20. 20 more per copy."
+description = "+1 max health for every kill, up to 20. +1 per kill and 20 more per copy."
 
 
 [[game_objects]]
@@ -480,9 +525,9 @@ y = 0
 [game_objects.item]
 effect = "gold_on_kill"
 rarity = "common"
-amount = 2.0
-per_stack = 2.0
-description = "Every kill knocks a 2-gold nugget onto a tile next to the monster. +2 gold per copy."
+amount = 4.0
+per_stack = 4.0
+description = "Every kill knocks a 4-gold nugget onto a tile next to the monster. +4 gold per copy."
 
 
 [[game_objects]]
@@ -540,11 +585,11 @@ y = 0
 [game_objects.item]
 effect = "chain_zap"
 rarity = "uncommon"
-amount = 20.0
-per_stack = 10.0
-damage = 6
+amount = 30.0
+per_stack = 20.0
+damage = 10
 range = 3
-description = "20% chance on hit to zap the nearest other monster within 3 tiles for 6. +10% chance per copy."
+description = "30% chance on hit to zap the nearest other monster within 3 tiles for 10. +20% chance per copy."
 
 
 [[game_objects]]
@@ -562,9 +607,9 @@ y = 0
 [game_objects.item]
 effect = "surrounded"
 rarity = "uncommon"
-amount = 30.0
-per_stack = 30.0
-description = "+30% damage while 2 or more monsters are around you. +30% per copy."
+amount = 50.0
+per_stack = 50.0
+description = "+50% damage while 2 or more monsters are around you. +50% per copy."
 
 
 [[game_objects]]
@@ -582,10 +627,10 @@ y = 0
 [game_objects.item]
 effect = "frost_on_hurt"
 rarity = "uncommon"
-amount = 30.0
-per_stack = 30.0
+amount = 10.0
+per_stack = 10.0
 rounds = 3
-description = "When a blow lands on you, monsters around you are chilled: 30% slower for 3 rounds. +30% per copy."
+description = "When a blow lands on you, monsters around you are chilled: 10% slower for 3 rounds. +10% per copy."
 
 
 # A burning tile (smoking sleepers) and the flames on a burning monster: frames the client cycles
@@ -669,10 +714,10 @@ level_number = 1
 name = "The Upper Halls"
 min_rooms = 5
 max_rooms = 7
-min_monsters_per_room = 0
+min_monsters_per_room = 1
 max_monsters_per_room = 2
 chest_count = 3
-allowed_monsters = [ "orc", "week_ork",]
+allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
 level_number = 2
@@ -682,16 +727,21 @@ max_rooms = 8
 min_monsters_per_room = 1
 max_monsters_per_room = 2
 chest_count = 3
-allowed_monsters = [ "orc", "week_ork",]
+allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
 name = "The Warchief's Hall"
 min_rooms = 7
 max_rooms = 9
-min_monsters_per_room = 1
+min_monsters_per_room = 2
 max_monsters_per_room = 3
 chest_count = 4
-allowed_monsters = [ "orc", "week_ork",]
+allowed_monsters = [ "orc", "giant_rat", "troll",]
 boss = "orc_warchief"
 
+
+[party]
+extra_monsters_percent = 70
+extra_health_percent = 30
+extra_chests_percent = 75

@@ -12,7 +12,7 @@ use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
 use crate::items::{self, Effect, FireTile};
-use crate::config::{LevelConfig, Progression};
+use crate::config::{LevelConfig, PartyScaling, Progression};
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -112,8 +112,21 @@ pub struct GameState {
     pub run: RunStats,
     /// How dwarves earn XP and level up, from the game config
     pub progression: Progression,
+    /// How much a depth grows for each extra dwarf, from the game config
+    pub party_scaling: PartyScaling,
+    /// Monsters this depth was built with, for one dwarf (the boss not counted)
+    solo_monsters: usize,
+    /// Chests this depth was built with, for one dwarf
+    solo_chests: usize,
+    /// The party size this depth's monsters are scaled for
+    scaled_for_party: u32,
     /// Tiles on fire (from the smoking sleepers)
     pub fires: Vec<FireTile>,
+}
+
+/// `value` × `num` / `den`, rounded
+fn scale(value: u32, num: u32, den: u32) -> u32 {
+    ((value as u64 * num as u64 + den as u64 / 2) / den.max(1) as u64) as u32
 }
 
 /// What a run added up to, across its depths.
@@ -176,8 +189,14 @@ impl GameState {
             descended_by: None,
             run: RunStats::default(),
             progression: Progression::default(),
+            party_scaling: PartyScaling::default(),
+            solo_monsters: 0,
+            solo_chests: 0,
+            scaled_for_party: 1,
             fires: Vec::new(),
         };
+        game.solo_monsters = game.entities.iter().filter(|e| e.id != BOSS_ID).count();
+        game.solo_chests = game.chests.len();
         game.maybe_place_shop();
         game
     }
@@ -223,6 +242,7 @@ impl GameState {
             MoveDown => (0, 1),
             MoveLeft => (-1, 0),
             MoveRight => (1, 0),
+            Wait => return self.wait(player_id),
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             Buy { slot } => return self.buy(player_id, slot).into_iter().collect(),
@@ -285,6 +305,22 @@ impl GameState {
             }
         }
         messages
+    }
+
+    /// `player_id` stands still for a moment. In a fight it's their action for the round, so a
+    /// dwarf boxed in by teammates can still let the round go on. Out of one it counts like a
+    /// step, so the monsters wander as if they had walked.
+    fn wait(&mut self, player_id: &str) -> Vec<GameMessage> {
+        if self.turn_phase != TurnPhase::PlayerPhase || self.living_player(player_id).is_none() {
+            return Vec::new();
+        }
+        if !self.in_fight(player_id) {
+            return self.free_move();
+        }
+        if !self.players_acted_this_turn.insert(player_id.to_string()) {
+            return Vec::new();
+        }
+        self.advance_turn_if_ready()
     }
 
     /// Open chest `i`. Its square can be walked onto from now on, and an item drops on it (a
@@ -601,14 +637,59 @@ impl GameState {
         // Monsters, except any on or next to a player's spawn
         let spawns: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y)).collect();
         monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
-        // The boss gets tougher with every dwarf in the party
-        let party = spawns.len().max(1) as u32;
-        if let Some(boss) = monsters.iter_mut().find(|m| m.id == BOSS_ID) {
-            boss.max_health *= party;
-            boss.current_health = boss.max_health;
-        }
+        self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
+        self.solo_chests = self.chests.len();
+        self.scaled_for_party = 1;
         self.entities.extend(monsters);
+        self.fit_depth_to_party();
         self.maybe_place_shop();
+    }
+
+    /// Grow this depth for a bigger party: more monsters, placed well away from every dwarf, more
+    /// health for each (the boss gets its full health again per dwarf), and more chests. Runs when
+    /// a depth is built and when a dwarf joins. A dwarf leaving doesn't shrink it.
+    fn fit_depth_to_party(&mut self) {
+        let party = self.player_count() as u32;
+        let was = self.scaled_for_party;
+        if party <= was {
+            return;
+        }
+        let scaling = self.party_scaling.clone();
+        let (from, to) = (scaling.health_percent(was), scaling.health_percent(party));
+        for m in self.entities.iter_mut().filter(|e| e.controller == EntityController::AI && e.is_alive()) {
+            let (num, den) = if m.id == BOSS_ID { (party, was) } else { (to, from) };
+            m.max_health = scale(m.max_health, num, den);
+            m.current_health = scale(m.current_health, num, den).max(1);
+        }
+
+        let more = scaling.monsters(self.solo_monsters, party) - scaling.monsters(self.solo_monsters, was);
+        let taken: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y))
+            .chain(self.chests.iter().map(|c| (c.x, c.y)))
+            .chain(self.stairs_position)
+            .collect();
+        let dwarves: Vec<(usize, usize)> = self.entities.iter()
+            .filter(|e| e.controller == EntityController::Player)
+            .map(|e| (e.x, e.y))
+            .collect();
+        let level_config = self.level_config(self.level).cloned();
+        let mut extra = MapGenerator::extra_monsters(&self.dungeon, &self.object_registry, level_config.as_ref(),
+            more, &taken, &dwarves, &format!("party{party}_"));
+        for m in &mut extra {
+            m.max_health = scale(m.max_health, to, 100);
+            m.current_health = m.max_health;
+        }
+        self.entities.extend(extra);
+
+        let more_chests = scaling.chests(self.solo_chests, party) - scaling.chests(self.solo_chests, was);
+        let taken: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y))
+            .chain(self.consumables.iter().map(|c| (c.x, c.y)))
+            .chain(self.chests.iter().map(|c| (c.x, c.y)))
+            .chain(self.stairs_position)
+            .collect();
+        let chests = MapGenerator::place_chests(&mut self.dungeon, &self.object_registry, more_chests,
+            &taken, &self.chests, &format!("party{party}_chest_"));
+        self.chests.extend(chests);
+        self.scaled_for_party = party;
     }
 
     /// `near` if nobody stands there, else the nearest free floor square around it. With none
@@ -830,7 +911,9 @@ impl GameState {
         player.name = Some(pick_dwarf_name(&taken_names));
         player.variant = pick_variant(sprites, &taken_variants);
         self.entities.push(player);
-        Some(self.entities.len() - 1)
+        let index = self.entities.len() - 1;
+        self.fit_depth_to_party();
+        Some(index)
     }
 
     /// Remove a player who disconnected. Returns their display name and any messages from the
@@ -1137,6 +1220,33 @@ mod tests {
         assert_eq!(g.current_turn, turn + 1, "both acted: the monsters' turn, then a new round");
         g.handle_command(&cmd("move_up"), "a");
         assert_eq!(pos(&g, "a"), (5, 2));
+    }
+
+    #[test]
+    fn waiting_in_a_fight_is_your_move_for_the_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 1)]);
+        lurker(&mut g, 10, 2);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("wait"), "a");
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2), "waiting doesn't move you");
+        assert_eq!(g.current_turn, turn, "one wait a round, and b still to act");
+        g.handle_command(&cmd("wait"), "b");
+        assert_eq!(g.current_turn, turn + 1, "both waited: the monsters act");
+    }
+
+    #[test]
+    fn waiting_alone_out_of_a_fight_lets_the_monsters_wander() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 30, 2)]);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "a"), (30, 2));
+        assert_eq!(g.current_turn, turn + 1);
     }
 
     #[test]
@@ -1588,6 +1698,22 @@ mod tests {
     }
 
     #[test]
+    fn rats_come_from_the_first_depth_and_trolls_from_the_second() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let allows = |depth: u32, id: &str| {
+            config.levels.iter().find(|l| l.level_number == depth).unwrap().allowed_monsters.iter().any(|m| m == id)
+        };
+        assert!(allows(1, "giant_rat") && !allows(1, "troll"));
+        assert!(allows(2, "troll") && allows(3, "troll"));
+        for level in &config.levels {
+            for id in &level.allowed_monsters {
+                let monster = config.game_objects.iter().find(|o| &o.id == id);
+                assert!(monster.is_some_and(|o| o.monster == Some(true)), "depth {} allows {id}, which is no monster", level.level_number);
+            }
+        }
+    }
+
+    #[test]
     fn one_dwarf_on_the_stairs_takes_the_whole_party_down() {
         let mut g = levelled_game();
         g.add_player("a".into());
@@ -1650,6 +1776,65 @@ mod tests {
         assert_eq!(boss.object_id, "orc_warchief");
         assert_eq!(boss.max_health, 80 * 2, "80 health per dwarf");
         assert_eq!(boss.current_health, boss.max_health);
+    }
+
+    fn monsters(g: &GameState) -> Vec<&Entity> {
+        g.entities.iter().filter(|e| e.controller == EntityController::AI).collect()
+    }
+
+    /// The max health `m` has on its own, before any party scaling
+    fn own_health(g: &GameState, m: &Entity) -> u32 {
+        let object = g.object_registry.get_object(&m.object_id).unwrap();
+        Entity::from_object(object, String::new(), 0, 0, EntityController::AI).max_health
+    }
+
+    #[test]
+    fn a_second_dwarf_joining_brings_more_monsters_out_of_reach_tougher_ones_and_more_chests() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        let solo = monsters(&g).len();
+        let solo_chests = g.chests.len();
+        assert!(monsters(&g).iter().all(|m| m.max_health == own_health(&g, m)), "one dwarf meets them as they are");
+
+        g.add_player("b".into());
+
+        let party = g.party_scaling.clone();
+        assert_eq!(monsters(&g).len(), party.monsters(solo, 2));
+        assert_eq!(g.chests.len(), party.chests(solo_chests, 2));
+        for chest in &g.chests {
+            assert!(g.dungeon.blocked.contains(&(chest.x, chest.y)), "a closed chest is solid");
+            assert!(!g.entities.iter().any(|e| (e.x, e.y) == (chest.x, chest.y)), "nobody stands in a chest");
+        }
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), party.health_percent(2), 100)), "tougher");
+        let dwarves = [player(&g, "a"), player(&g, "b")].map(|p| (p.x, p.y));
+        for m in monsters(&g).iter().filter(|m| m.id.starts_with("party2_")) {
+            assert!(dwarves.iter().all(|&(x, y)| m.x.abs_diff(x).max(m.y.abs_diff(y)) > AGGRO_RANGE), "{} spawned in reach", m.id);
+        }
+    }
+
+    #[test]
+    fn a_dwarf_leaving_and_another_joining_does_not_grow_the_depth_twice() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        let count = (monsters(&g).len(), g.chests.len());
+        g.remove_player("b");
+        assert_eq!((monsters(&g).len(), g.chests.len()), count, "leaving doesn't shrink it");
+        g.add_player("c".into());
+        assert_eq!((monsters(&g).len(), g.chests.len()), count);
+    }
+
+    #[test]
+    fn a_new_depth_is_built_for_the_whole_party() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        stand_on_stairs(&mut g, "a");
+        g.handle_command(&confirm_stairs(), "a");
+        assert_eq!(g.level, 2);
+        assert_eq!(monsters(&g).len(), g.party_scaling.monsters(g.solo_monsters, 2));
+        assert_eq!(g.chests.len(), g.party_scaling.chests(g.solo_chests, 2));
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), g.party_scaling.health_percent(2), 100)));
     }
 
     #[test]
@@ -1749,6 +1934,10 @@ mod tests {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         let xp = |id: &str| config.game_objects.iter().find(|o| o.id == id).unwrap().xp;
         assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
+        assert_eq!(config.party, crate::config::PartyScaling::default(), "the code's defaults are the config's");
+        assert_eq!(config.party.monsters(10, 2), 17, "1.7 times the monsters for two");
+        assert_eq!(config.party.chests(4, 2), 7, "1.75 times the chests");
+        assert_eq!(config.party.health_percent(2), 130);
         let p = &config.progression;
         assert_eq!((p.health_per_level, p.attack_per_level, p.heal_percent), (10, 1, 30));
         let curve: Vec<u32> = (1..=6).map(|l| p.xp_to_next(l)).collect();
