@@ -711,7 +711,7 @@ impl GameState {
     /// Stand a shop on (x, y), stocked with SHOP_SLOTS random items from those that have a price.
     /// None if the config has no shop object or nothing to sell.
     pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
-                let all = self.object_registry.get_all_objects();
+        let all = self.object_registry.get_all_objects();
         let machine = all.iter().find(|o| o.object_type == "shop")?;
         // Anything with a price, picked by rarity (a potion counts as common), all different
         // while there are enough to choose from
