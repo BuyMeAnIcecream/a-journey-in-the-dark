@@ -9,7 +9,7 @@ use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::MapGenerator;
 use crate::combat::attack_entity;
 use crate::ai::{process_ai_turns, MonsterStep};
-use crate::config::LevelConfig;
+use crate::config::{LevelConfig, Progression};
 use crate::map_generator::BOSS_ID;
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
@@ -85,6 +85,8 @@ pub struct GameState {
     pub descended_by: Option<String>,
     /// Totals for this run, from level 1, for the victory screen
     pub run: RunStats,
+    /// How dwarves earn XP and level up, from the game config
+    pub progression: Progression,
 }
 
 /// What a run added up to, across its levels.
@@ -150,6 +152,7 @@ impl GameState {
             victory: false,
             descended_by: None,
             run: RunStats::default(),
+            progression: Progression::default(),
         };
         game.maybe_place_shop();
         game
@@ -294,6 +297,10 @@ impl GameState {
                     }
                     if !self.entities[target_idx].is_alive() {
                         self.run.kills += 1;
+                        let xp = self.object_registry.get_object(&self.entities[target_idx].object_id)
+                            .and_then(|o| o.xp)
+                            .unwrap_or(0);
+                        messages.extend(self.award_xp(xp));
                         if self.entities[target_idx].id == BOSS_ID {
                             self.victory = true;
                             let boss = self.entities[target_idx].display_name(&self.object_registry);
@@ -411,6 +418,34 @@ impl GameState {
         messages
     }
 
+    /// Give every living dwarf `xp` (the whole party shares a kill, so nobody steals one)
+    /// and level up anyone who now has enough. A level up raises max health and attack and
+    /// heals a share of the new max health, all by `self.progression`. Returns a message per
+    /// level gained.
+    pub fn award_xp(&mut self, xp: u32) -> Vec<GameMessage> {
+        let mut messages = Vec::new();
+        if xp == 0 {
+            return messages;
+        }
+        let p = &self.progression;
+        let registry = &self.object_registry;
+        for e in self.entities.iter_mut() {
+            if e.controller != EntityController::Player || !e.is_alive() {
+                continue;
+            }
+            e.xp += xp;
+            while e.xp >= p.xp_to_next(e.level) {
+                e.xp -= p.xp_to_next(e.level);
+                e.level += 1;
+                e.max_health += p.health_per_level;
+                e.attack += p.attack_per_level;
+                e.heal(e.max_health * p.heal_percent / 100);
+                messages.push(GameMessage::level_up(e.display_name(registry), e.id.clone(), e.level, [e.x, e.y]));
+            }
+        }
+        messages
+    }
+
     fn living_players(&self) -> usize {
         self.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).count()
     }
@@ -437,7 +472,7 @@ impl GameState {
         if all_confirmed {
             // Reset the game state
             self.new_run();
-            return Some(GameMessage::level_event("Level restarted!".to_string()));
+            return Some(GameMessage::level_event("Back to depth 1.".to_string()));
         }
         
         None
@@ -462,8 +497,9 @@ impl GameState {
         self.build_level(fresh);
     }
 
-    /// Take the whole party down to the next level. Players keep their health and gold;
-    /// anyone who fell comes back with half their health.
+    /// Take the whole party down to the next level. Players keep their health, gold and
+    /// dwarf level; anyone who fell comes back with half their health and loses the XP they
+    /// had toward their next level.
     pub fn descend(&mut self, leader: Option<String>) {
         let carried: Vec<Entity> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
@@ -471,6 +507,7 @@ impl GameState {
                 let mut p = p.clone();
                 if !p.is_alive() {
                     p.current_health = (p.max_health / 2).max(1);
+                    p.xp = 0;
                 }
                 p
             })
@@ -672,7 +709,7 @@ impl GameState {
             return Some(GameMessage::level_event(format!("{} led the party out of the dark!", name)));
         }
         self.descend(Some(name.clone()));
-        Some(GameMessage::level_event(format!("{} led the party down to level {}.", name, self.level)))
+        Some(GameMessage::level_event(format!("{} led the party down to depth {}.", name, self.level)))
     }
     
     pub fn add_player(&mut self, player_id: String) -> Option<usize> {
@@ -1355,7 +1392,7 @@ mod tests {
         assert_eq!(g.level, 2);
         assert!(g.map_version > version, "a new map goes out");
         assert_eq!(g.descended_by, leader);
-        assert!(messages[0].text.contains("level 2"), "{}", messages[0].text);
+        assert!(messages[0].text.contains("depth 2"), "{}", messages[0].text);
         assert_eq!(player(&g, "a").gold, 7, "gold comes along");
         assert_eq!(player(&g, "b").current_health, 33, "health comes along");
         assert_eq!(g.run.kills, 4, "the run's totals carry on");
@@ -1481,5 +1518,105 @@ mod tests {
         g.handle_command(&cmd("move_down"), "a");
         assert_eq!(g.run.turns, 1);
         assert_eq!(g.run.falls, 1);
+    }
+
+    // ---- Dwarf levels ----
+
+    fn kill_next_to(g: &mut GameState, killer: &str, monster: &str) -> Vec<GameMessage> {
+        let (x, y) = park_below_wall(g, killer);
+        let mut m = Entity::new("m_1".into(), x, y + 1, monster.into(), 1, 0, 0, 0, 100, 1, EntityController::AI);
+        m.speed = 0;  // it never gets to hit back
+        g.entities.push(m);
+        let (messages, _) = g.handle_command(&cmd("move_down"), killer);
+        assert!(!g.entities.iter().find(|e| e.id == "m_1").unwrap().is_alive(), "the monster should die");
+        messages
+    }
+
+    #[test]
+    fn the_config_sets_monster_xp_and_the_level_curve() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let xp = |id: &str| config.game_objects.iter().find(|o| o.id == id).unwrap().xp;
+        assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
+        let p = &config.progression;
+        assert_eq!((p.health_per_level, p.attack_per_level, p.heal_percent), (10, 1, 30));
+        let curve: Vec<u32> = (1..=6).map(|l| p.xp_to_next(l)).collect();
+        assert_eq!(curve, vec![5, 8, 12, 17, 26, 38]);
+    }
+
+    #[test]
+    fn a_kill_gives_its_xp_to_every_living_dwarf_but_not_the_fallen() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        g.add_player("c".into());
+        g.entities.iter_mut().find(|e| e.id == "c").unwrap().current_health = 0;
+        kill_next_to(&mut g, "a", "orc");
+        let xp = |id: &str| player(&g, id).xp;
+        assert_eq!((xp("a"), xp("b"), xp("c")), (3, 3, 0));
+    }
+
+    #[test]
+    fn a_level_up_raises_health_and_attack_and_heals_thirty_percent() {
+        let mut g = game();
+        g.add_player("a".into());
+        {
+            let a = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+            a.xp = 4;  // one short of level 2
+            a.current_health = 50;
+        }
+        let messages = kill_next_to(&mut g, "a", "orc");  // +3 XP: 7, level 2 needs 5
+        let a = player(&g, "a");
+        assert_eq!((a.level, a.xp), (2, 2), "the XP past the level carries over");
+        assert_eq!((a.max_health, a.attack), (110, 11));
+        assert_eq!(a.current_health, 50 + 33, "30% of the new max health");
+        let up = messages.iter().find(|m| m.message_type == crate::message::MessageType::LevelUp).expect("a level-up message");
+        assert_eq!((up.target_id.as_deref(), up.damage), (Some("a"), Some(2)));
+        assert_eq!(up.target_pos, Some([a.x, a.y]));
+    }
+
+    #[test]
+    fn a_level_up_never_heals_past_max_health() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.entities.iter_mut().find(|e| e.id == "a").unwrap().xp = 4;
+        kill_next_to(&mut g, "a", "orc");
+        let a = player(&g, "a");
+        assert_eq!(a.current_health, a.max_health);
+    }
+
+    #[test]
+    fn enough_xp_at_once_gains_several_levels() {
+        let mut g = game();
+        g.add_player("a".into());
+        let messages = g.award_xp(5 + 8 + 12 + 1);
+        let a = player(&g, "a");
+        assert_eq!((a.level, a.xp), (4, 1));
+        assert_eq!((a.max_health, a.attack), (130, 13));
+        assert_eq!(messages.len(), 3);
+    }
+
+    #[test]
+    fn levels_carry_down_the_stairs_and_the_fallen_lose_only_their_progress() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        g.award_xp(5 + 2);  // both: level 2 with 2 XP toward 3
+        g.entities.iter_mut().find(|e| e.id == "b").unwrap().current_health = 0;
+        stand_on_stairs(&mut g, "a");
+        g.handle_command(&confirm_stairs(), "a");
+        assert_eq!(g.level, 2);
+        let (a, b) = (player(&g, "a"), player(&g, "b"));
+        assert_eq!((a.level, a.xp, a.max_health, a.attack), (2, 2, 110, 11));
+        assert_eq!((b.level, b.xp, b.max_health, b.attack), (2, 0, 110, 11));
+    }
+
+    #[test]
+    fn a_new_run_starts_every_dwarf_back_at_level_1() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        g.award_xp(30);
+        g.new_run();
+        let a = player(&g, "a");
+        assert_eq!((a.level, a.xp, a.max_health, a.attack), (1, 0, 100, 10));
     }
 }

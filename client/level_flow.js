@@ -3,7 +3,7 @@
 // - The stairs: standing on them shows a prompt; Enter takes the whole party down. Whoever
 //   stands there decides for everyone; the others see who led them down.
 // - Between levels (and when a run starts over) the view fades to black, the level's card
-//   shows ("LEVEL 2 OF 3 / The Deep Mines / Bivor led the party down."), then the new level
+//   shows ("DEPTH 2 OF 3 / The Deep Mines / Bivor led the party down."), then the new level
 //   fades in. The old picture stays on screen while it darkens, so the new map never flashes.
 // - The boss's health bar, once he's in sight.
 // - The victory screen, with the run's totals and a button to play again.
@@ -54,8 +54,8 @@
 
     // The card's three lines for the level we just arrived on
     function cardText(state, myId, first, previousLevel) {
-        const depth = state.final_level > 1 ? `LEVEL ${state.level} OF ${state.final_level}` : 'THE DUNGEON';
-        const name = state.level_name || `Level ${state.level}`;
+        const depth = state.final_level > 1 ? `DEPTH ${state.level} OF ${state.final_level}` : 'THE DUNGEON';
+        const name = state.level_name || `Depth ${state.level}`;
         let leader = '';
         if (first) {
             leader = state.level === 1 ? 'Your journey into the dark begins.' : '';
@@ -127,7 +127,7 @@
         const show = onStairs && !state.victory && !stairsDismissed && !busy();
         if (show) {
             el('stairsPrompt').querySelector('.where').textContent = state.level < state.final_level
-                ? `Stairs down to level ${state.level + 1}. The whole party goes.`
+                ? `Stairs down to depth ${state.level + 1}. The whole party goes.`
                 : 'The way out of the dark. The whole party goes.';
         }
         el('stairsPrompt').classList.toggle('shown', show);
