@@ -743,6 +743,9 @@ function updateHealthBar() {
         if (document.getElementById('defenseValue')) {
             document.getElementById('defenseValue').textContent = '-';
         }
+        if (document.getElementById('speedValue')) {
+            document.getElementById('speedValue').textContent = '-';
+        }
         if (document.getElementById('critChanceValue')) {
             document.getElementById('critChanceValue').textContent = '-';
         }
@@ -778,6 +781,11 @@ function updateHealthBar() {
     // Update defense value
     if (document.getElementById('defenseValue')) {
         document.getElementById('defenseValue').textContent = (player.defense || 0).toString();
+    }
+    
+    // Update speed: actions per round, sent in hundredths (100 = 1.0)
+    if (document.getElementById('speedValue')) {
+        document.getElementById('speedValue').textContent = ((player.speed ?? 100) / 100).toFixed(1);
     }
     
     // Update crit chance value
