@@ -283,11 +283,13 @@ impl GameState {
                     if !potion_templates.is_empty() {
                         use rand::Rng;
                         let mut rng = rand::thread_rng();
+                        let dropped_from = self.consumables.len();
                         let potion_template = potion_templates[rng.gen_range(0..potion_templates.len())];
                         
                         let consumable = Consumable::new(new_x, new_y, potion_template.id.clone());
                         
                         self.consumables.push(consumable);
+                        self.spread_drops(dropped_from);
                         messages.push(GameMessage::level_event("Chest opened!".to_string()));
                     }
                     acted = true;
@@ -301,9 +303,11 @@ impl GameState {
                     e.controller == EntityController::AI
                 }) {
                     // Attack instead of moving
+                    let dropped_from = self.consumables.len();
                     if let Some(msg) = attack_entity(&mut self.entities, idx, target_idx, &self.object_registry, &mut self.consumables) {
                         messages.push(msg);
                     }
+                    self.spread_drops(dropped_from);
                     if !self.entities[target_idx].is_alive() {
                         self.run.kills += 1;
                         let xp = self.object_registry.get_object(&self.entities[target_idx].object_id)
@@ -464,7 +468,9 @@ impl GameState {
     fn monster_phase(&mut self) -> Vec<GameMessage> {
         self.turn_phase = TurnPhase::AIPhase;
         let standing = self.living_players();
+        let dropped_from = self.consumables.len();
         let (messages, steps) = process_ai_turns(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables);
+        self.spread_drops(dropped_from);
         self.run.falls += (standing - self.living_players()) as u32;
         self.monster_steps.extend(steps);
         self.turn_phase = TurnPhase::PlayerPhase;
@@ -727,6 +733,64 @@ impl GameState {
         self.shops.last()
     }
 
+    /// Loot that just dropped (the consumables from index `from` on) lies side by side instead
+    /// of in a heap: an item that landed where another already lies moves to the nearest free
+    /// floor tile, reached by walking from where it fell, so it never ends up behind a wall.
+    /// If there is no free tile close by it stays where it fell.
+    fn spread_drops(&mut self, from: usize) {
+        for i in from..self.consumables.len() {
+            let (x, y) = (self.consumables[i].x, self.consumables[i].y);
+            let heaped = self.consumables.iter().enumerate().any(|(j, c)| j != i && (c.x, c.y) == (x, y));
+            if heaped {
+                if let Some((nx, ny)) = self.free_drop_tile(x, y, i) {
+                    self.consumables[i].x = nx;
+                    self.consumables[i].y = ny;
+                }
+            }
+        }
+    }
+
+    /// The nearest tile to (x, y), at most DROP_SPREAD steps away, that loot can lie on alone:
+    /// walkable, with no other consumable (ignoring consumable `skip`), no closed chest, no
+    /// living creature standing on it and not the stairs. Neighbours are tried in random order
+    /// so drops don't always spill the same way.
+    fn free_drop_tile(&self, x: usize, y: usize, skip: usize) -> Option<(usize, usize)> {
+        use rand::seq::SliceRandom;
+        const DROP_SPREAD: usize = 3;
+        let free = |tx: usize, ty: usize| {
+            !self.consumables.iter().enumerate().any(|(j, c)| j != skip && (c.x, c.y) == (tx, ty))
+                && !self.chests.iter().any(|c| !c.is_open && (c.x, c.y) == (tx, ty))
+                && !self.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (tx, ty))
+                && self.stairs_position != Some((tx, ty))
+        };
+        let mut seen = std::collections::HashSet::from([(x, y)]);
+        let mut ring = vec![(x, y)];
+        let mut rng = rand::thread_rng();
+        for _ in 0..DROP_SPREAD {
+            let mut next = Vec::new();
+            for &(cx, cy) in &ring {
+                let mut dirs = [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)];
+                dirs.shuffle(&mut rng);
+                for (dx, dy) in dirs {
+                    let (nx, ny) = (cx as i32 + dx, cy as i32 + dy);
+                    if nx < 0 || ny < 0 {
+                        continue;
+                    }
+                    let (nx, ny) = (nx as usize, ny as usize);
+                    if self.dungeon.is_walkable(nx, ny) && seen.insert((nx, ny)) {
+                        next.push((nx, ny));
+                    }
+                }
+            }
+            next.shuffle(&mut rng);
+            if let Some(&spot) = next.iter().find(|&&(tx, ty)| free(tx, ty)) {
+                return Some(spot);
+            }
+            ring = next;
+        }
+        None
+    }
+
     /// `player_id` buys item `slot` from the unsold shop next to them, if they can afford it.
     /// The gold is paid, the shop is spent and the item drops onto its square (which can now be
     /// walked onto), the way a chest's does. Does nothing and returns None if any of that fails.
@@ -743,7 +807,9 @@ impl GameState {
         shop.sold = true;
         let (x, y) = (shop.x, shop.y);
         self.dungeon.blocked.remove(&(x, y));
+        let dropped_from = self.consumables.len();
         self.consumables.push(Consumable::new(x, y, item.object_id.clone()));
+        self.spread_drops(dropped_from);
         let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id);
         Some(GameMessage::level_event(format!(
             "{} bought a {} for {} gold",
@@ -1418,6 +1484,67 @@ mod tests {
         let loot: Vec<_> = messages.iter().filter(|m| m.message_type == crate::message::MessageType::Loot).collect();
         assert_eq!(loot.len(), 2);
         assert!(loot.iter().all(|m| m.target_id.as_deref() == Some("a") && m.target_pos == Some([x, y + 1])));
+    }
+
+    #[test]
+    fn a_monsters_gold_and_potion_land_on_different_tiles() {
+        // The potion is a 25% chance, so kill orcs until one leaves both
+        for _ in 0..400 {
+            let mut g = game();
+            g.add_player("a".into());
+            let (x, y) = park_below_wall(&mut g, "a");
+            let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, 0, 0, 0, 100, 1000, EntityController::AI);
+            orc.current_health = 1;
+            g.entities.push(orc);
+            g.handle_command(&cmd("move_down"), "a");
+            if g.consumables.len() < 2 {
+                continue;
+            }
+            let tiles: std::collections::HashSet<_> = g.consumables.iter().map(|c| (c.x, c.y)).collect();
+            assert_eq!(tiles.len(), g.consumables.len(), "drops share a tile: {:?}", g.consumables);
+            assert!(tiles.contains(&(x, y + 1)), "one drop stays where the orc fell");
+            assert!(tiles.iter().all(|&(tx, ty)| g.dungeon.is_walkable(tx, ty) && (tx, ty) != (x, y)),
+                "drops lie on free floor, not under the player: {:?}", tiles);
+            return;
+        }
+        panic!("no orc dropped a potion in 400 kills");
+    }
+
+    #[test]
+    fn a_drop_spills_onto_the_nearest_free_floor() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let below = (x, y + 1);
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 3));
+        g.consumables.push(Consumable::new(below.0, below.1, "lesser_potion".into()));
+        g.spread_drops(1);
+        assert_eq!((g.consumables[0].x, g.consumables[0].y), below, "what was there first stays");
+        let spot = (g.consumables[1].x, g.consumables[1].y);
+        assert_ne!(spot, below);
+        assert_ne!(spot, (x, y), "not under the player");
+        assert!(g.dungeon.is_walkable(spot.0, spot.1));
+        assert_eq!(spot.0.abs_diff(below.0) + spot.1.abs_diff(below.1), 1, "right next to it: {:?}", spot);
+    }
+
+    #[test]
+    fn a_drop_with_nowhere_to_go_stays_put() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let below = (x, y + 1);
+        // Wall in every tile around except the player's own
+        for ty in below.1.saturating_sub(4)..=below.1 + 4 {
+            for tx in below.0.saturating_sub(4)..=below.0 + 4 {
+                if (tx, ty) != below && (tx, ty) != (x, y) {
+                    g.dungeon.blocked.insert((tx, ty));
+                }
+            }
+        }
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 3));
+        g.consumables.push(Consumable::gold(below.0, below.1, "gold".into(), 2));
+        g.spread_drops(1);
+        assert!(g.consumables.iter().all(|c| (c.x, c.y) == below));
     }
 
     #[test]
