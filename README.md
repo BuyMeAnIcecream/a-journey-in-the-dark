@@ -43,13 +43,7 @@ A player who disconnects keeps their character for two minutes. Set `REJOIN_GRAC
 
 The game runs on [Railway](https://railway.com), in the `a-journey-in-the-dark` project (service `game`), at <https://game-production-fab60a17.up.railway.app>. The `Dockerfile` builds the server and ships it with `game_config.toml`, `client/` and `assets/`; it listens on the `PORT` Railway gives it.
 
-To deploy what's in your checkout (log in once with `railway login`, and link the folder with `railway link` if it isn't yet):
-
-```bash
-railway up
-```
-
-The upload leaves out what git ignores, and `.railwayignore` also leaves out what the server doesn't need (the art sources, docs and tools). Never deploy with `--no-gitignore`: it would send along any 32rogues sheets in your `assets/`, and the server would hand them to anyone who asks, which their license forbids. `.dockerignore` keeps them out of a local `docker build` too.
+Railway deploys `main`: every merge into `main` builds and ships it, and nothing else does (see [Branches and releases](#branches-and-releases)). That needs the `game` service's source set to this repository's `main` branch in Railway's settings; until it is, a merge deploys nothing. Don't deploy from your checkout with `railway up`: it would ship whatever is on your disk, and the next merge into `main` would replace it anyway. The build clones the repo, so it only ever has what git tracks, which keeps any 32rogues sheets in your `assets/` off the server (their license forbids handing them out). `.dockerignore` keeps them out of a local `docker build` too.
 
 Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
 
@@ -77,6 +71,12 @@ The sheets made before this art came from the [32rogues](https://sethbb.itch.io/
 ### Balancing
 
 `cargo run --release -- sim` has bots play thousands of runs with the current config and reports win rates, deaths by depth, damage by source and more. What we aim for, how the bot plays and what it has found are in [docs/design/balance.md](docs/design/balance.md).
+
+## Branches and releases
+
+- **`dev`** is where work lands. Branch from `dev`, and open pull requests into `dev`.
+- **`main`** is what's live. It only changes when `dev` is ready to ship: open a pull request from `dev` into `main` and merge it with a merge commit (not squash or rebase, so `dev`'s commits land on `main` as they are and each release shows as one merge commit). Railway deploys it within a few minutes, which ends any games in progress, so release when nobody is mid-run.
+- Nothing is pushed or merged into `main` directly, fixes included: they go into `dev` first and ship with the next release.
 
 ## Editing content
 
