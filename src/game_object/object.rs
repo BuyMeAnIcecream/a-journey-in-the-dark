@@ -38,6 +38,12 @@ pub struct GameObject {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<f32>,  // Actions per round for characters, 0 to 2 (1.0 when missing). See docs/design/speed.md
     #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gold_min: Option<u32>,  // Least gold a monster drops when killed (0 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gold_max: Option<u32>,  // Most gold a monster drops when killed (gold_min when missing)
+    #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,6 +85,8 @@ impl GameObject {
             monster: None,
             healing_power: None,
             speed: None,
+            gold_min: None,
+            gold_max: None,
             sprites: vec![SpriteCoord { x: sprite_x, y: sprite_y }],
             interactable: None,
             sprite_x: Some(sprite_x),

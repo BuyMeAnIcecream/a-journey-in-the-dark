@@ -42,6 +42,9 @@ function addMessage(message) {
         case 'System':
             className = 'combat';  // Default styling for system messages
             break;
+        case 'Loot':
+            className = 'loot';
+            break;
         default:
             className = '';
     }

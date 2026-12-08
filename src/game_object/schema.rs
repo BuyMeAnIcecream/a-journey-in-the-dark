@@ -115,6 +115,22 @@ impl GameObjectSchema {
                 label: Some("Speed (0-2, actions per round)".to_string()),
             },
             FieldSchema {
+                name: "gold_min".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Gold dropped (min)".to_string()),
+            },
+            FieldSchema {
+                name: "gold_max".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Gold dropped (max)".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

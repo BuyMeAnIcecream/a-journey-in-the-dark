@@ -248,6 +248,17 @@ impl GameState {
                     // Check if player stepped on a consumable
                     let new_x = self.entities[idx].x;
                     let new_y = self.entities[idx].y;
+                    // A monster can leave gold and a potion on one tile, so take everything there.
+                    while let Some(gold_idx) = self.consumables.iter().position(|c| c.x == new_x && c.y == new_y && c.amount > 0) {
+                        let pile = self.consumables.remove(gold_idx);
+                        self.entities[idx].gold += pile.amount;
+                        messages.push(GameMessage::gold(
+                            self.entities[idx].display_name(&self.object_registry),
+                            self.entities[idx].id.clone(),
+                            pile.amount,
+                            [new_x, new_y],
+                        ));
+                    }
                     if let Some(consumable_idx) = self.consumables.iter().position(|c| c.x == new_x && c.y == new_y) {
                         // Player stepped on a consumable - consume it
                         let consumable = &self.consumables[consumable_idx];
@@ -948,5 +959,54 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn monsters_drop_gold_within_their_range() {
+        let g = game();
+        for _ in 0..200 {
+            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0).expect("orcs always drop gold");
+            assert!((2..=5).contains(&orc.amount), "orc dropped {}", orc.amount);
+            assert_eq!(orc.object_id, "gold");
+            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0).expect("squires always drop gold");
+            assert!((1..=2).contains(&goblin.amount), "squire dropped {}", goblin.amount);
+        }
+        // Anything without a gold range drops nothing
+        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0).is_none());
+    }
+
+    #[test]
+    fn stepping_on_gold_picks_up_every_pile_there() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.consumables.push(Consumable::gold(x, y + 1, "gold".into(), 3));
+        g.consumables.push(Consumable::gold(x, y + 1, "gold".into(), 2));
+        g.consumables.push(Consumable::new(x, y + 1, "lesser_potion".into()));
+        let (messages, _, _) = g.handle_command(&cmd("move_down"), "a");
+        let player = g.entities.iter().find(|e| e.id == "a").unwrap();
+        assert_eq!(player.gold, 5);
+        assert!(g.consumables.iter().all(|c| (c.x, c.y) != (x, y + 1)), "everything on the tile was taken");
+        let loot: Vec<_> = messages.iter().filter(|m| m.message_type == crate::message::MessageType::Loot).collect();
+        assert_eq!(loot.len(), 2);
+        assert!(loot.iter().all(|m| m.target_id.as_deref() == Some("a") && m.target_pos == Some([x, y + 1])));
+    }
+
+    #[test]
+    fn a_new_dungeon_starts_with_no_gold() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 10;
+        g.restart_level();
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 0);
+    }
+
+    #[test]
+    fn bigger_piles_show_more_coins() {
+        assert_eq!(Consumable::gold_sprite(1, 3), 0);
+        assert_eq!(Consumable::gold_sprite(2, 3), 1);
+        assert_eq!(Consumable::gold_sprite(3, 3), 1);
+        assert_eq!(Consumable::gold_sprite(5, 3), 2);
+        assert_eq!(Consumable::gold_sprite(5, 1), 0, "never past the sprites the object has");
     }
 }

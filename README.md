@@ -11,7 +11,7 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Turn-based multiplayer.** Everyone in the dungeon takes a turn, then the monsters take theirs. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
-- **Loot.** Chests and healing potions.
+- **Loot.** Chests, healing potions, and gold that monsters drop (each monster's range is set in `game_config.toml`).
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** A WebGL layer adds a pulsing light around the player.

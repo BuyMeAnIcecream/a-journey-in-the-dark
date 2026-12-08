@@ -68,6 +68,7 @@ pub fn attack_entity(
     let health_after = target.current_health;
     let target_died = health_after == 0;
     let was_monster = target.controller == EntityController::AI;
+    let target_object_id = target.object_id.clone();
     
     // If target died and it was a monster, check for potion drop (25% chance)
     if target_died && was_monster {
@@ -93,6 +94,12 @@ pub fn attack_entity(
         }
     }
     
+    if target_died && was_monster {
+        if let Some(pile) = drop_gold(object_registry, &target_object_id, target_x, target_y) {
+            consumables.push(pile);
+        }
+    }
+
     // Update attacker's facing direction based on relative position
     if attacker_x < target_x {
         entities[attacker_idx].facing_right = true;
@@ -128,3 +135,23 @@ pub fn attack_entity(
     Some(message)
 }
 
+
+/// The gold a dead monster leaves behind: a random amount within its object's gold_min..=gold_max,
+/// as a pile on the tile where it fell. None if it carries no gold or there is no gold object.
+pub fn drop_gold(
+    object_registry: &GameObjectRegistry,
+    monster_object_id: &str,
+    x: usize,
+    y: usize,
+) -> Option<Consumable> {
+    use rand::Rng;
+    let monster = object_registry.get_object(monster_object_id)?;
+    let min = monster.gold_min.unwrap_or(0);
+    let max = monster.gold_max.unwrap_or(min).max(min);
+    let amount = rand::thread_rng().gen_range(min..=max);
+    if amount == 0 {
+        return None;
+    }
+    let gold = object_registry.get_all_objects().into_iter().find(|obj| obj.object_type == "gold")?;
+    Some(Consumable::gold(x, y, gold.id.clone(), amount))
+}

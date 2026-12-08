@@ -10,6 +10,8 @@
 // target_pos, damage, is_crit and target_died. Several blows in one update (your swing,
 // then the monster's reply) play one after another; a monster's blow can instead be given
 // its own start time, to land in step with its moves (see monster_steps.js).
+//
+// Picking up gold (a Loot message) floats a gold "+N" and a coin up from the square.
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -18,6 +20,8 @@
     const SPARK_MS = 220;
     const NUMBER_MS = 900;
     const PUFF_MS = 450;
+    const POP_MS = 1000;         // "+N" when gold is picked up
+    const GOLD = '#ffd23f';
 
     const LUNGE_PX = 8;
     const LUNGE_TILT = 0.21;     // radians, about 12 degrees
@@ -26,6 +30,8 @@
 
     // Each blow: { attackerId, targetId, dir: {x, y}, pos: {x, y}, damage, crit, died, start }
     let blows = [];
+    // Each gold pickup: { pos: {x, y}, amount, start }
+    let pops = [];
 
     function now() {
         return performance.now();
@@ -71,6 +77,17 @@
         return added;
     }
 
+    // Queue a "+N" for each gold pickup in this update's messages. Returns true if any.
+    function addLoot(messages) {
+        let added = false;
+        for (const m of messages || []) {
+            if (m.message_type !== 'Loot' || !m.target_pos || !m.damage) continue;
+            pops.push({ pos: { x: m.target_pos[0], y: m.target_pos[1] }, amount: m.damage, start: now() });
+            added = true;
+        }
+        return added;
+    }
+
     function contactTime(b) {
         return b.start + LUNGE_MS * CONTACT;
     }
@@ -81,7 +98,8 @@
 
     function active(t = now()) {
         blows = blows.filter(b => t < endTime(b));
-        return blows.length > 0;
+        pops = pops.filter(p => t < p.start + POP_MS);
+        return blows.length > 0 || pops.length > 0;
     }
 
     // How to draw one character right now: offset in pixels, tilt in radians (around its
@@ -173,6 +191,39 @@
             }
             ctx.restore();
         }
+
+        // Gold picked up: a coin and "+N" drifting up from the square, then fading
+        for (const p of pops) {
+            const u = (t - p.start) / POP_MS;
+            if (u < 0 || u >= 1) continue;
+            const { x, y } = toScreen(p.pos.x, p.pos.y);
+            const cx = x + tile / 2;
+            const baseY = y + 2 - 16 * Math.sin(u * Math.PI / 2);
+            const text = `+${p.amount}`;
+            ctx.save();
+            ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+            ctx.font = 'bold 12px monospace';
+            ctx.textBaseline = 'bottom';
+            const width = ctx.measureText(text).width;
+            const coinR = 3.5;
+            const left = cx - (width + coinR * 2 + 3) / 2;
+            // Coin
+            ctx.beginPath();
+            ctx.arc(left + coinR, baseY - 6, coinR, 0, Math.PI * 2);
+            ctx.fillStyle = GOLD;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#7a4d00';
+            ctx.stroke();
+            // Amount
+            ctx.textAlign = 'left';
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#000000';
+            ctx.strokeText(text, left + coinR * 2 + 3, baseY);
+            ctx.fillStyle = GOLD;
+            ctx.fillText(text, left + coinR * 2 + 3, baseY);
+            ctx.restore();
+        }
     }
 
     // A white copy of a sprite, for the hit flash (one small canvas, reused)
@@ -189,5 +240,5 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, queueEnd, active, pose, drawOverlays, whiteSprite };
+    window.HitEffects = { add, addLoot, queueEnd, active, pose, drawOverlays, whiteSprite };
 })();
