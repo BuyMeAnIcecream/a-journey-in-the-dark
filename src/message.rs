@@ -201,6 +201,8 @@ pub enum PlayerCommand {
     MoveDown,
     MoveLeft,
     MoveRight,
+    /// Let the moment pass without moving (space): your action for the round in a fight
+    Wait,
     /// Buy item `slot` from the shop next to you
     Buy { slot: usize },
     /// Take the whole party down the stairs you stand on

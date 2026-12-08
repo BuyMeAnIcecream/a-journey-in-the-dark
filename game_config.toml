@@ -740,3 +740,8 @@ chest_count = 4
 allowed_monsters = [ "orc", "giant_rat", "troll",]
 boss = "orc_warchief"
 
+
+[party]
+extra_monsters_percent = 70
+extra_health_percent = 30
+extra_chests_percent = 75

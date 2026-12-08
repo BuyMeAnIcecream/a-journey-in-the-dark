@@ -12,8 +12,8 @@ Agreed in December 2026:
   depth 3, and the monsters scale up so it's still a fight.
 - **The bot clears everything:** every monster, every chest, then the stairs. That's how
   we play.
-- **Co-op: undecided.** Spawn more monsters for a bigger party (say 1.7× for two dwarves), or
-  make them beefier. The simulator can compare the two.
+- **Co-op: about the same as solo,** with more monsters, more health for each and more
+  chests per extra dwarf (see "Co-op, December 2026").
 
 ## The simulator
 
@@ -127,8 +127,8 @@ only a wipe ends a run. The items are shared out, so each dwarf's build is thin.
 
 In a fight, a dwarf boxed in by teammates and walls has no legal move. Bumping a teammate
 does nothing, so the round waits for that dwarf forever and the game is stuck. This happened
-in 2.5% of 4-player runs and 0.2% of 2-player ones. A "wait" action, or skipping a dwarf with
-no move, would fix it.
+in 2.5% of 4-player runs and 0.2% of 2-player ones. Fixed: space now waits a turn, and the
+bot waits when it has nowhere to step.
 
 ## Item power, December 2026
 
@@ -260,15 +260,52 @@ attack and depth 2 up to 3 monsters a room), the tooth at 15% and the gunpowder 
 - The pan and the sleepers still do nothing **for the bot**: it spends gold only when it
   passes a shop, and it never leads monsters over fire. Judge those two by playing.
 
-**Co-op is unchanged:** 2 dwarves win 90%, 3 win 99%. A fallen dwarf comes back on the next
-depth, so a run only ends when the whole party falls on one depth.
+## Co-op, December 2026
+
+Before: only the Warchief grew with the party, and 2 dwarves won 90%. Now each dwarf after
+the first brings more monsters, more health for each and more chests (`[party]` in `game_config.toml`),
+added when a depth is built and when someone joins mid-depth. 600 runs each, ± 4:
+
+| Extra monsters / health per dwarf, no extra chests | 2 dwarves | 3 | 4 |
+|---|---|---|---|
+| none (before) | 90% | 99% | 97% |
+| +25% / +5% | 71% | 88% | 92% |
+| +30% / +10% | 60% | 66% | 65% |
+| +40% / +10% | 58% | 58% | 52% |
+| +50% / +10% | 51% | 48% | 37% |
+| +60% / +10% | 46% | 40% | 28% |
+| +40% / +15% | 44% | 37% | 23% |
+| +50% / +15% | 44% | 24% | 15% |
+| +50% / +20% | 33% | 15% | 5% |
+
+The game only makes solo and 2-dwarf games (3 or 4 need `?players=` in the URL), so it's
+tuned for 2. At +50% monsters and +20% health, 2 dwarves won 29.6%, but each ended a run with
+about 5 items, half of solo's 10: the chests didn't grow with the party.
+
+So the chests grow too, by 75% per extra dwarf (3 become 5 on depth 1). That lifted 2 dwarves
+to 58% and about 8 items each, and the monsters went up to match (2,000 runs, ± 2):
+
+| Extra monsters / health per dwarf, with +75% chests | 2 dwarves |
+|---|---|
+| +50% / +20% | 58% |
+| +75% / +20% | 47% (1,000 runs) |
+| +60% / +30% | 35% (1,000 runs) |
+| **+70% / +30%** | **31%** |
+| +75% / +30% | 25% |
+
+**Chosen: +70% monsters, +30% health, +75% chests.** Over 3,000 runs, 2 dwarves win **29.1%**
+(± 1.6), the same as solo. 46% of runs die on depth 3. Trolls and orcs each land about 40% of
+the killing blows, the Warchief 18%. Three and four dwarves weren't re-measured; with the
+old +50% / +20% they were already much too hard.
+
+Space now waits a turn. That fixed the bot getting stuck when teammates boxed it in (0.1% of
+2-dwarf runs now). Four-dwarf runs still get stuck 3% of the time, for some other reason.
 
 ## Next experiments
 
-1. **Co-op:** more or beefier monsters per extra dwarf, or fallen dwarves who stay down, for
-   2 to 4 players.
-2. **Rerun the item table** with the final numbers, and check the tooth and canary.
-3. **Item supply:** more chests, cheaper shop items, or monsters that sometimes drop items,
-   until a winning run often holds 3+ copies of something.
-4. **Depth 1 deaths** are still 19% of runs; a gentler first floor would leave more of the
-   difficulty for depth 3.
+1. **Rerun the item table** with the final numbers, and check the tooth and canary.
+2. **Item supply:** more chests, cheaper shop items, or monsters
+   that sometimes drop items, until a winning run often holds 3+ copies of something.
+3. **Depth 1 deaths** are still 19% of solo runs; a gentler first floor would leave more of
+   the difficulty for depth 3.
+4. **3 and 4 dwarves,** if the game ever offers them: a per-party-size table, or a gentler boss.

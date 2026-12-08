@@ -168,6 +168,7 @@ fn new_game(config: &GameConfig, opts: &Options) -> GameState {
         config.levels.clone(),
     );
     g.progression = config.progression.clone();
+    g.party_scaling = config.party.clone();
     for p in 0..opts.players {
         let id = format!("bot{p}");
         if let Some(i) = g.add_player(id) {
@@ -214,6 +215,14 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
                     m
                 }
                 Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
+            };
+            // A dwarf in a fight with nowhere to step (teammates all around) waits instead, so
+            // the round can go on
+            let messages = if matches!(act, Act::Step(..)) && g.current_turn == before.0 && fingerprint(&g) == before.3
+                && g.in_fight(&id) && !g.players_acted_this_turn.contains(&id) {
+                g.handle_command(&PlayerCommand::Wait, &id)
+            } else {
+                messages
             };
             tally(&mut run, &g, &messages);
             actions += 1;
