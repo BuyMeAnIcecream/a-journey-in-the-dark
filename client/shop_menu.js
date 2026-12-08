@@ -69,13 +69,17 @@
         const count = shop.items.length;
         if (key === 'a' || key === 'ArrowLeft') {
             selected = (selected + count - 1) % count;
+            window.Sound.play('blip');
         } else if (key === 'd' || key === 'ArrowRight') {
             selected = (selected + 1) % count;
+            window.Sound.play('blip');
         } else if (key === 'w' || key === 'ArrowUp' || key === 'Enter') {
             const item = shop.items[selected];
             if (pendingSlot === null && item && myGold(state, myId) >= item.price) {
                 pendingSlot = selected;
-                send(selected);
+                send(selected);  // the "buy" sound plays when the gold goes
+            } else if (pendingSlot === null && item) {
+                window.Sound.play('deny');
             }
         } else if (key === 's' || key === 'ArrowDown' || key === 'Escape') {
             close();
