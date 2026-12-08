@@ -151,6 +151,45 @@
             color: #666;
             font-size: 12px;
             flex-shrink: 0;
+            min-height: 20px;  /* the same height in both modes, so nothing below jumps */
+        }
+        
+        /* Keys drawn as keycaps, so the hint reads at a glance */
+        #controls kbd {
+            display: inline-block;
+            min-width: 14px;
+            padding: 1px 4px;
+            margin: 0 1px;
+            border: 1px solid #444;
+            border-bottom-width: 2px;
+            border-radius: 3px;
+            background: #1e1e1e;
+            color: #bbb;
+            font: 11px monospace;
+            text-align: center;
+        }
+        
+        #controls .group {
+            margin: 0 6px;
+            white-space: nowrap;
+        }
+        
+        /* While the shop menu is open the hint shows its keys, in the menu's gold */
+        #controls.shopping {
+            color: #c9a63a;
+        }
+        
+        #controls.shopping kbd {
+            border-color: #7a6320;
+            color: #ffd23f;
+        }
+        
+        #controls .unavailable {
+            opacity: 0.35;
+        }
+        
+        #controls .need {
+            color: #8a8494;
         }
         
         #console {
@@ -468,7 +507,7 @@
         </div>
     </div>
     <div id="status">Connecting...</div>
-    <div id="controls">Use Arrow Keys or WASD to move</div>
+    <div id="controls"></div>
     <div id="console"></div>
     
     <script src="/client/gameconsole.js"></script>

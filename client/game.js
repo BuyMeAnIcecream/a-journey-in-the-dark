@@ -710,6 +710,8 @@ function render() {
         webglLighting.render(playerX, playerY, viewportMinX, viewportMinY, offsetX, offsetY, TILE_SIZE);
     }
     
+    updateControlsHint();
+    
     // The shop menu, above the lighting so the dark never hides it
     const uiCanvas = document.getElementById('uiOverlay');
     if (uiCanvas) {
@@ -1203,6 +1205,28 @@ function isBlockedMove(action) {
     return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
 }
 
+// The key hint under the game: how to move, or, while the shop menu is open, how to choose,
+// buy and leave. Kept outside the game view so it never covers anything.
+function updateControlsHint() {
+    const el = document.getElementById('controls');
+    if (!el) return;
+    const key = k => `<kbd>${k}</kbd>`;
+    const shop = window.ShopMenu.hint(gameState, myPlayerId);
+    let html;
+    if (!shop) {
+        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span>`;
+    } else {
+        const buy = shop.canBuy
+            ? `<span class="group">${key('W')} Buy</span>`
+            : `<span class="group"><span class="unavailable">${key('W')} Buy</span> <span class="need">need ${shop.missing} more gold</span></span>`;
+        html = `<span class="group">${key('A')}${key('D')} Choose</span>${buy}<span class="group">${key('S')} Leave</span>`;
+    }
+    if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
+    el.dataset.html = html;
+    el.innerHTML = html;
+    el.classList.toggle('shopping', !!shop);
+}
+
 // The unsold shop the move would bump into, if any
 function shopInTheWay(action) {
     if (!gameState || !myPlayerId) return null;
@@ -1378,6 +1402,7 @@ function init() {
     
     // Initial render to show placeholder
     render();
+    updateControlsHint();
     
     // Initialize WebGL lighting overlay (on separate canvas)
     const lightingCanvas = document.getElementById('lightingOverlay');
