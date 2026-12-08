@@ -472,7 +472,7 @@ impl GameState {
         if all_confirmed {
             // Reset the game state
             self.new_run();
-            return Some(GameMessage::level_event("Level restarted!".to_string()));
+            return Some(GameMessage::level_event("Back to depth 1.".to_string()));
         }
         
         None
@@ -709,7 +709,7 @@ impl GameState {
             return Some(GameMessage::level_event(format!("{} led the party out of the dark!", name)));
         }
         self.descend(Some(name.clone()));
-        Some(GameMessage::level_event(format!("{} led the party down to level {}.", name, self.level)))
+        Some(GameMessage::level_event(format!("{} led the party down to depth {}.", name, self.level)))
     }
     
     pub fn add_player(&mut self, player_id: String) -> Option<usize> {
@@ -1392,7 +1392,7 @@ mod tests {
         assert_eq!(g.level, 2);
         assert!(g.map_version > version, "a new map goes out");
         assert_eq!(g.descended_by, leader);
-        assert!(messages[0].text.contains("level 2"), "{}", messages[0].text);
+        assert!(messages[0].text.contains("depth 2"), "{}", messages[0].text);
         assert_eq!(player(&g, "a").gold, 7, "gold comes along");
         assert_eq!(player(&g, "b").current_health, 33, "health comes along");
         assert_eq!(g.run.kills, 4, "the run's totals carry on");

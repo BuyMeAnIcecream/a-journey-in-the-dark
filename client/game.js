@@ -904,7 +904,7 @@ function playRound(messages, steps, entities) {
 // The line under the game: which level, which turn, and whose move it is
 function updateStatus() {
     if (!statusDiv || !gameState) return;
-    const level = `Level ${gameState.level}/${gameState.final_level}`;
+    const level = `Depth ${gameState.level}/${gameState.final_level}`;
     const where = `${level} · Turn ${gameState.current_turn}`;
     if (gameState.victory) {
         statusDiv.textContent = `${level} · Victory!`;
