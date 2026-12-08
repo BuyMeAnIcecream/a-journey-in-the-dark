@@ -110,7 +110,8 @@
             image-rendering: crisp-edges;
             display: block;
             /* 320px of canvas inside a 2px border (box-sizing is border-box), so the
-               320x320 bitmap is drawn 1:1 and the overlay below lines up with it */
+               overlays below line up with it. The bitmap behind those 320px is at the
+               screen's own resolution (see sharpContext in game.js) */
             width: 324px;
             height: 324px;
             flex-shrink: 0;

@@ -170,7 +170,7 @@
         return p;
     }
 
-    // Sparks, damage numbers and dust, drawn over the characters.
+    // Sparks, dust and the level-up ring, drawn over the characters on the game canvas.
     // toScreen(x, y) gives a map square's top-left corner on the canvas.
     function drawOverlays(ctx, toScreen, tile, t = now()) {
         for (const b of blows) {
@@ -212,33 +212,64 @@
                 }
             }
 
-            // Damage number rising from the top of the square
-            if (u0 < NUMBER_MS && b.damage != null) {
-                const u = u0 / NUMBER_MS;
-                const rise = 14 * Math.sin(u * Math.PI / 2);
-                ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
-                ctx.font = b.crit ? 'bold 14px monospace' : 'bold 11px monospace';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'bottom';
-                const text = b.crit ? `${b.damage}!` : `${b.damage}`;
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = '#000000';
-                ctx.strokeText(text, cx, y + 4 - rise);
-                ctx.fillStyle = b.crit ? '#ffd23f' : '#ffffff';
-                ctx.fillText(text, cx, y + 4 - rise);
-            }
+            ctx.restore();
+        }
+        drawLevelUps(ctx, toScreen, tile, t);
+    }
+
+    // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
+    // the lighting, so the dark never dims them.
+    function drawText(ctx, toScreen, tile, t = now()) {
+        const scale = ctx.getTransform().a || 1;
+        const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer
+        const outlined = (text, x, y, fill) => {
+            ctx.lineJoin = 'round';  // no spikes on the outline's corners
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#000000';
+            ctx.strokeText(text, x, y);
+            ctx.fillStyle = fill;
+            ctx.fillText(text, x, y);
+        };
+
+        // Damage number rising from the top of the square
+        for (const b of blows) {
+            const u0 = t - contactTime(b);
+            if (u0 < 0 || u0 >= NUMBER_MS || b.damage == null) continue;
+            const { x, y } = toScreen(b.pos.x, b.pos.y);
+            const u = u0 / NUMBER_MS;
+            const rise = 14 * Math.sin(u * Math.PI / 2);
+            ctx.save();
+            ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+            ctx.font = b.crit ? 'bold 14px monospace' : 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            outlined(b.crit ? `${b.damage}!` : `${b.damage}`, snap(x + tile / 2), snap(y + 4 - rise),
+                b.crit ? '#ffd23f' : '#ffffff');
             ctx.restore();
         }
 
-        drawLevelUps(ctx, toScreen, tile, t);
+        // "LEVEL UP" rising from the top of the square (its ring and motes are in drawOverlays)
+        for (const up of ups) {
+            const u0 = t - up.start;
+            if (u0 < 0 || u0 >= LEVEL_MS) continue;
+            const { x, y } = toScreen(up.pos.x, up.pos.y);
+            const u = u0 / LEVEL_MS;
+            const rise = 18 * Math.sin(Math.min(1, u * 1.6) * Math.PI / 2);
+            ctx.save();
+            ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+            ctx.font = 'bold 12px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            outlined('LEVEL UP', snap(x + tile / 2), snap(y + 2 - rise), LEVEL_COLOR);
+            ctx.restore();
+        }
 
         // Gold picked up: a coin and "+N" drifting up from the square, then fading
         for (const p of pops) {
             const u = (t - p.start) / POP_MS;
             if (u < 0 || u >= 1) continue;
             const { x, y } = toScreen(p.pos.x, p.pos.y);
-            const cx = x + tile / 2;
-            const baseY = y + 2 - 16 * Math.sin(u * Math.PI / 2);
+            const baseY = snap(y + 2 - 16 * Math.sin(u * Math.PI / 2));
             const text = `+${p.amount}`;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
@@ -246,7 +277,7 @@
             ctx.textBaseline = 'bottom';
             const width = ctx.measureText(text).width;
             const coinR = 3.5;
-            const left = cx - (width + coinR * 2 + 3) / 2;
+            const left = snap(x + tile / 2 - (width + coinR * 2 + 3) / 2);
             // Coin
             ctx.beginPath();
             ctx.arc(left + coinR, baseY - 6, coinR, 0, Math.PI * 2);
@@ -257,17 +288,13 @@
             ctx.stroke();
             // Amount
             ctx.textAlign = 'left';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = '#000000';
-            ctx.strokeText(text, left + coinR * 2 + 3, baseY);
-            ctx.fillStyle = GOLD;
-            ctx.fillText(text, left + coinR * 2 + 3, baseY);
+            outlined(text, left + coinR * 2 + 3, baseY, GOLD);
             ctx.restore();
         }
     }
 
-    // Level up: a ring of light spreading from the dwarf's feet, motes drifting up, and
-    // "LEVEL UP" rising over the square
+    // Level up: a ring of light spreading from the dwarf's feet and motes drifting up (the
+    // "LEVEL UP" words are drawn by drawText)
     function drawLevelUps(ctx, toScreen, tile, t) {
         for (const up of ups) {
             const u0 = t - up.start;
@@ -297,19 +324,6 @@
                 ctx.fillRect(Math.round(cx + side), Math.round(feet - 6 - lift), 2, 2);
             }
 
-            // "LEVEL UP" rising from the top of the square
-            const u = u0 / LEVEL_MS;
-            const rise = 18 * Math.sin(Math.min(1, u * 1.6) * Math.PI / 2);
-            ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
-            ctx.font = 'bold 12px monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            const text = 'LEVEL UP';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = '#000000';
-            ctx.strokeText(text, cx, y + 2 - rise);
-            ctx.fillStyle = LEVEL_COLOR;
-            ctx.fillText(text, cx, y + 2 - rise);
             ctx.restore();
         }
     }
@@ -328,5 +342,5 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, whiteSprite };
+    window.HitEffects = { add, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
 })();
