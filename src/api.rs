@@ -115,6 +115,9 @@ pub struct GameUpdate {
     pub entities: Vec<EntityData>,  // All entities (player + AI)
     pub consumables: Vec<ConsumableData>,  // All consumables on the map
     pub chests: Vec<ChestData>,  // All chests on the map
+    /// Vending machines: where, what they sell and for how much, and whether they're spent
+    #[serde(default)]
+    pub shops: Vec<crate::shop::Shop>,
     pub players: Vec<PlayerData>,  // List of all players
     pub current_player_id: Option<String>,  // ID of the current player (for highlighting)
     pub width: usize,
@@ -251,6 +254,7 @@ pub fn game_state_to_update(
         entities,
         consumables,
         chests,
+        shops: game.shops.clone(),
         players,
         current_player_id: player_id.map(|s| s.to_string()),
         width: game.dungeon.width,

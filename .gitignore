@@ -9,6 +9,7 @@ Cargo.lock
 /assets/*.gif
 !assets/.gitkeep
 !/assets/dwarves.png
+!/assets/shop.png
 
 
 

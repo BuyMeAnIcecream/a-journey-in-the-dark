@@ -151,6 +151,16 @@
       "label": "Healing Power"
     },
     {
+      "name": "price",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "consumable"
+      ],
+      "label": "Shop price (gold)"
+    },
+    {
       "name": "sprites",
       "field_type": "Vec<SpriteCoord>",
       "optional": false,
