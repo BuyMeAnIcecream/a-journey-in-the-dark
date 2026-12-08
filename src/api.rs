@@ -23,6 +23,7 @@ fn log_debug(msg: &str) {
 use crate::game_state::{GameState, JoinError, JoinOutcome};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::entity::EntityController;
+use crate::consumable::Consumable;
 use crate::game_object::schema;
 
 pub type SharedState = Arc<Mutex<GameState>>;
@@ -47,6 +48,9 @@ pub struct EntityData {
     /// Which of the object's sprites to draw (left out when it is the first)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub variant: usize,
+    /// Gold carried (players), shown in the Status panel
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub gold: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -55,6 +59,12 @@ pub struct ConsumableData {
     pub object_id: String,  // Reference to GameObject - client looks up sprites from this
     pub x: usize,
     pub y: usize,
+    /// Which of the object's sprites to draw: bigger gold piles show more coins
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub variant: usize,
+    /// Gold in the pile (0, and left out, for anything else)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub amount: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -88,6 +98,10 @@ pub struct TileData {
 }
 
 fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
 
@@ -145,6 +159,7 @@ pub fn game_state_to_update(
                 facing_right: entity.facing_right,
                 speed: entity.speed,
                 variant: entity.variant,
+                gold: entity.gold,
             }
         })
         .collect();
@@ -152,11 +167,16 @@ pub fn game_state_to_update(
     // Convert consumables to ConsumableData
     let consumables: Vec<ConsumableData> = game.consumables.iter()
         .map(|consumable| {
+            let sprite_count = game.object_registry.get_object(&consumable.object_id)
+                .map(|obj| obj.get_sprites_vec().len())
+                .unwrap_or(1);
             ConsumableData {
                 id: consumable.id.clone(),
                 object_id: consumable.object_id.clone(),
                 x: consumable.x,
                 y: consumable.y,
+                variant: if consumable.amount > 0 { Consumable::gold_sprite(consumable.amount, sprite_count) } else { 0 },
+                amount: consumable.amount,
             }
         })
         .collect();
