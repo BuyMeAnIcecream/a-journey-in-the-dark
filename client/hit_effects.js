@@ -42,6 +42,9 @@
     let pops = [];
     // Each level up: { entityId, pos: {x, y}, level, start }
     let ups = [];
+    // Called with (message, when it lands as a performance.now() time) for each blow queued,
+    // so a sound can land with it
+    let onBlow = null;
 
     function now() {
         return performance.now();
@@ -71,7 +74,7 @@
             const scheduled = scheduleFor(m);
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
-            blows.push({
+            const blow = {
                 attackerId: m.attacker_id,
                 targetId: m.target_id,
                 dir,
@@ -80,7 +83,9 @@
                 crit: m.is_crit === true,
                 died: m.target_died === true,
                 start: scheduled ? scheduled.start : start,
-            });
+            };
+            blows.push(blow);
+            if (onBlow) onBlow(m, contactTime(blow));
             added = true;
             if (!scheduled) start += STAGGER_MS;
         }
@@ -342,5 +347,9 @@
         return flashCanvas;
     }
 
-    window.HitEffects = { add, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite };
+    function setOnBlow(fn) {
+        onBlow = fn;
+    }
+
+    window.HitEffects = { add, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();

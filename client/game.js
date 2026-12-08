@@ -771,15 +771,17 @@ function updatePlayerList() {
         const style = isCurrentPlayer ? 'font-weight: bold;' : '';
         const status = player.is_alive ? '●' : '✕';
         
-        // Show turn status
+        // In a fight: whether they still have to act this round. Out of one: walking freely.
         let turnStatus = '';
         if (player.away) {
             turnStatus = ' <span style="color: #888; font-size: 10px;">(away)</span>';
         } else if (player.is_alive) {
-            if (player.has_acted_this_turn) {
-                turnStatus = ' <span style="color: #888; font-size: 10px;">(acted)</span>';
+            if (!player.in_fight) {
+                turnStatus = ' <span style="color: #888; font-size: 10px;">(exploring)</span>';
+            } else if (player.has_acted_this_turn) {
+                turnStatus = ' <span style="color: #888; font-size: 10px;">(fighting, acted)</span>';
             } else if (gameState.turn_phase === 'player') {
-                turnStatus = ' <span style="color: #ffff00; font-size: 10px;">(turn)</span>';
+                turnStatus = ' <span style="color: #ffff00; font-size: 10px;">(fighting, turn)</span>';
             }
         }
         
@@ -904,7 +906,9 @@ function playRound(messages, steps, entities) {
     let playing = window.HitEffects.add(unpaired, entities);
     if (window.HitEffects.addLoot(messages)) playing = true;
     // A level up celebrates once the blow that earned it has landed
-    if (window.HitEffects.addLevelUps(messages, window.HitEffects.queueEnd())) playing = true;
+    const levelUpAt = window.HitEffects.queueEnd();
+    if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
+    playMessageSounds(messages, levelUpAt);
     if (steps.length === 0) return playing;
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd());
     const timing = new Map(scheduled.map(a => [a.step, a]));
@@ -912,20 +916,97 @@ function playRound(messages, steps, entities) {
     return true;
 }
 
-// The line under the game: which level, which turn, and whose move it is
+// --- Sounds (see sound.js) ---
+
+function isPlayerId(id) {
+    return !!(gameState && gameState.players && gameState.players.some(p => p.id === id));
+}
+
+// The sound of one blow, played as it lands (HitEffects calls this as it queues the blow)
+function blowSound(m) {
+    const onDwarf = isPlayerId(m.target_id);
+    if (m.target_died) return onDwarf ? 'death' : 'kill';
+    if (m.is_crit) return 'crit';
+    return onDwarf ? 'hurt' : 'hit';
+}
+
+// Gold picked up, potions drunk and level ups in this update's messages
+function playMessageSounds(messages, levelUpAt) {
+    for (const m of messages) {
+        if (m.message_type === 'Loot') window.Sound.play('coin');
+        // A healing message is a combat message with no attacker and no crit: the potion "did" it
+        if (m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null) window.Sound.play('heal');
+        if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
+    }
+}
+
+function isOpenChest(chest) {
+    return chest.is_open === true || chest.is_open === "true";
+}
+
+// What changed between two updates that the messages don't tell: a chest opened, gold spent,
+// a new depth, victory
+function playStateSounds(prev, next) {
+    if (!prev || !prev.map) return;
+    if (next.map_version !== prev.map_version) {
+        // Down the stairs (a party wipe also makes a new map, back at depth 1: that's silent)
+        if (next.level > prev.level) window.Sound.play('descend');
+        return;
+    }
+    if (next.victory && !prev.victory) window.Sound.play('victory', window.HitEffects.queueEnd());
+    const wasOpen = new Set((prev.chests || []).filter(isOpenChest).map(c => c.id));
+    if ((next.chests || []).some(c => isOpenChest(c) && !wasOpen.has(c.id))) window.Sound.play('chest');
+    const me = s => (s.entities || []).find(e => e.id === myPlayerId);
+    const was = me(prev);
+    const now = me(next);
+    if (!was || !now) return;
+    // Gold only goes down by buying
+    if (now.gold < was.gold) window.Sound.play('buy');
+    // One square further: a footstep, left foot then right
+    if (Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y)) === 1) {
+        leftFoot = !leftFoot;
+        window.Sound.play(leftFoot ? 'step' : 'step2');
+    }
+}
+let leftFoot = false;
+
+// Our own entry in the player list, or null
+function myPlayerInfo() {
+    if (!gameState || !gameState.players || !myPlayerId) return null;
+    return gameState.players.find(p => p.id === myPlayerId) || null;
+}
+
+// Whether we're in a fight (a monster close by): we take turns instead of walking freely
+function inFight() {
+    const me = myPlayerInfo();
+    return !!me && me.is_alive && me.in_fight;
+}
+
+// The line under the game: which level, and whether we're exploring or fighting and, in a
+// fight, whose move it is
 function updateStatus() {
     if (!statusDiv || !gameState) return;
     const level = `Depth ${gameState.level}/${gameState.final_level}`;
-    const where = `${level} · Turn ${gameState.current_turn}`;
+    const me = myPlayerInfo();
+    let text;
     if (gameState.victory) {
-        statusDiv.textContent = `${level} · Victory!`;
+        text = `${level} · Victory!`;
+    } else if (!me || !me.is_alive) {
+        text = level;
+    } else if (!me.in_fight) {
+        text = `${level} · Exploring`;
     } else if (gameState.is_my_turn) {
-        statusDiv.textContent = `${where} - Your turn!`;
-    } else if (gameState.turn_phase === 'ai') {
-        statusDiv.textContent = `${where} - AI phase...`;
+        text = `${level} · Fight! Your move`;
     } else {
-        statusDiv.textContent = `${where} - Waiting for other players...`;
+        const waiting = gameState.players
+            .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && p.in_fight && !p.has_acted_this_turn)
+            .map(p => p.name);
+        text = waiting.length
+            ? `${level} · Fight - waiting for ${waiting.join(', ')}`
+            : `${level} · Fight - monsters' move`;
     }
+    statusDiv.textContent = text;
+    statusDiv.classList.toggle('fighting', !!me && me.is_alive && me.in_fight && !gameState.victory);
 }
 
 // Handle game state updates
@@ -936,6 +1017,7 @@ async function handleGameStateUpdate(newGameState) {
             lastOwnPosition = null;
             window.MonsterSteps.clear();
         }
+        const previousState = gameState;
         gameState = newGameState;
     
     // Store our player ID from the first update (if not already stored)
@@ -943,19 +1025,34 @@ async function handleGameStateUpdate(newGameState) {
         myPlayerId = gameState.current_player_id;
     }
     
-    // Calculate is_my_turn based on our own player data (not the broadcast value)
-    // This ensures each client gets the correct value
-    const myPlayer = gameState.players && myPlayerId 
-        ? gameState.players.find(p => p.id === myPlayerId)
-        : null;
+    // Calculate is_my_turn based on our own player data (not the broadcast value, which is
+    // for whoever's command caused it). Out of a fight we can always move; in one, once a round.
+    const myPlayer = myPlayerInfo();
     
     const calculatedIsMyTurn = myPlayer && 
         gameState.turn_phase === 'player' && 
-        !myPlayer.has_acted_this_turn && 
+        !(myPlayer.in_fight && myPlayer.has_acted_this_turn) && 
         myPlayer.is_alive;
     
     // Override the broadcast is_my_turn with our calculated value
     gameState.is_my_turn = calculatedIsMyTurn || false;
+    
+    // Walking into a fight stops a held key, so we don't keep walking into it by accident
+    const fightingNow = !!myPlayer && myPlayer.is_alive && myPlayer.in_fight;
+    if (fightingNow && !wasInFight) {
+        stopMovementInterval();
+        keysPressed.clear();
+        clearTimeout(queuedSend);
+        queuedSend = null;
+        queuedAction = null;
+    }
+    wasInFight = fightingNow;
+
+    // Our exploring step went through once we stand somewhere else
+    if (stepInFlight) {
+        const me = (gameState.entities || []).find(e => e.id === myPlayerId);
+        if (!me || me.x !== stepInFlight.x || me.y !== stepInFlight.y) stepInFlight = null;
+    }
     
     // Update health bar
     updateHealthBar();
@@ -978,6 +1075,7 @@ async function handleGameStateUpdate(newGameState) {
     if (playRound(gameState.messages || [], gameState.monster_steps || [], gameState.entities)) {
         startAnimationLoop();
     }
+    playStateSounds(previousState, gameState);
     
     // "You died" screen: shown while we're dead, gone when we're back
     window.DeathScreen.update(gameState, myPlayerId);
@@ -1188,9 +1286,32 @@ const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
 let queuedAction = null;
 let queuedSend = null;
 
+// Whether we were in a fight as of the last update, to notice walking into one
+let wasInFight = false;
+
+// An exploring step sent and not yet seen in an update: where we stood and when we sent it.
+// A step that doesn't move us (opening a chest) is given up on after STEP_ACK_TIMEOUT_MS.
+let stepInFlight = null;
+const STEP_ACK_TIMEOUT_MS = 600;
+
 function isOnScreen(x, y) {
     return !lastViewport || (x >= lastViewport.minX && x <= lastViewport.maxX &&
         y >= lastViewport.minY && y <= lastViewport.maxY);
+}
+
+// How close (in tiles, diagonals counting as one) a monster has to be for a dwarf to be in a
+// fight. The server's AGGRO_RANGE (src/ai.rs).
+const AGGRO_RANGE = 5;
+
+// Whether the move would take us within AGGRO_RANGE of a living monster
+function entersFight(action) {
+    if (!gameState || !myPlayerId) return false;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return false;
+    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const x = me.x + dx, y = me.y + dy;
+    return gameState.entities.some(e => e.controller === 'AI' && e.current_health > 0 &&
+        Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) <= AGGRO_RANGE);
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
@@ -1222,6 +1343,7 @@ function updateControlsHint() {
             : `<span class="group"><span class="unavailable">${key('W')} Buy</span> <span class="need">need ${shop.missing} more gold</span></span>`;
         html = `<span class="group">${key('A')}${key('D')} Choose</span>${buy}<span class="group">${key('S')} Leave</span>`;
     }
+    html += `<span class="group">${key('M')} ${window.Sound.isMuted() ? 'Sound on' : 'Mute'}</span>`;
     if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
     el.dataset.html = html;
     el.innerHTML = html;
@@ -1284,9 +1406,9 @@ function sendMovementCommand() {
         return;
     }
     
-    // Let the monsters on screen finish their steps first, then send it straight away,
-    // even if the key was let go meanwhile
-    const wait = window.MonsterSteps.busyFor(isOnScreen);
+    // In a fight, let the monsters on screen finish their steps first, then send it straight
+    // away, even if the key was let go meanwhile. Exploring, monsters wandering don't hold us up.
+    const wait = inFight() ? window.MonsterSteps.busyFor(isOnScreen) : 0;
     if (action && wait > 0) {
         queuedAction = action;
         if (!queuedSend) {
@@ -1305,11 +1427,20 @@ function sendMovementCommand() {
     }
     
     if (action) {
+        const fighting = inFight();
+        // Exploring, one step at a time: the next waits until the server has moved us, so
+        // what we know of where we stand (and how close the monsters are) is never behind
+        if (!fighting && stepInFlight && performance.now() - stepInFlight.at < STEP_ACK_TIMEOUT_MS) return;
         ws.send(JSON.stringify({ action, confirm_stairs: null, confirm_restart: null }));
-        // Stop movement interval after sending command - wait for server response
-        // The interval will restart if it's still our turn
-        stopMovementInterval();
-        keysPressed.clear();
+        const me = gameState && gameState.entities.find(e => e.id === myPlayerId);
+        stepInFlight = !fighting && me ? { x: me.x, y: me.y, at: performance.now() } : null;
+        // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
+        // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
+        // stop there rather than wait for the server to say so.
+        if (fighting || entersFight(action)) {
+            stopMovementInterval();
+            keysPressed.clear();
+        }
     }
 }
 
@@ -1348,6 +1479,15 @@ function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        // M turns the sound on and off, whatever else is open
+        if ((e.key || '').toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            if (!e.repeat) {
+                window.Sound.toggleMuted();
+                updateControlsHint();
+            }
+            e.preventDefault();
+            return;
+        }
         // The stairs prompt, the card between levels and the victory screen come first
         if (window.LevelFlow.handleKey(e)) {
             e.preventDefault();
@@ -1409,6 +1549,9 @@ function init() {
         window.GameConsole.init();
     }
     
+    // Each blow's sound lands with it
+    window.HitEffects.setOnBlow((m, at) => window.Sound.play(blowSound(m), at));
+
     // Initial render to show placeholder
     render();
     updateControlsHint();

@@ -91,6 +91,9 @@ pub struct PlayerData {
     pub name: String,  // Display name (from GameObject or player_id)
     pub is_alive: bool,
     pub has_acted_this_turn: bool,  // Whether this player has taken their turn this round
+    /// A monster is close: this dwarf takes turns (one action, then wait for the round).
+    /// Otherwise they walk freely.
+    pub in_fight: bool,
     pub away: bool,  // Disconnected but can still rejoin; does not hold up the turn
 }
 
@@ -247,15 +250,16 @@ pub fn game_state_to_update(
                 name,
                 is_alive: entity.is_alive(),
                 has_acted_this_turn: has_acted,
+                in_fight: game.in_fight(&entity.id),
                 away: game.away.contains(&entity.id),
             }
         })
         .collect();
     
-    // Determine if it's the current player's turn
+    // Whether the current player can act now: out of a fight always, in one until they've acted
     let is_my_turn = if let Some(pid) = player_id {
         game.turn_phase == crate::game_state::TurnPhase::PlayerPhase &&
-        !game.players_acted_this_turn.contains(pid) &&
+        !(game.in_fight(pid) && game.players_acted_this_turn.contains(pid)) &&
         game.entities.iter().any(|e| e.id == pid && e.controller == EntityController::Player && e.is_alive())
     } else {
         false
