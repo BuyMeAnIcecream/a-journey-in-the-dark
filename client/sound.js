@@ -19,6 +19,7 @@
     //   deltaSlide, pitchJump, pitchJumpTime, repeatTime, noise, modulation, bitCrush,
     //   delay, sustainVolume, decay, tremolo, filter
     // Shapes: 0 sine, 1 triangle, 2 saw, 3 tan, 4 noise, 5 square.
+    // Filter: a cutoff in Hz, positive for high-pass, negative for low-pass.
     function generate(
         volume = 1, randomness = .05, frequency = 220, attack = 0, sustain = 0,
         release = .1, shape = 0, shapeCurve = 1, slide = 0, deltaSlide = 0,
@@ -33,7 +34,7 @@
         const b = [];
         let t = 0, tm = 0, i = 0, j = 1, r = 0, c = 0, s = 0, f;
 
-        // Biquad low-pass (filter > 0) or high-pass (filter < 0)
+        // Biquad high-pass (filter > 0) or low-pass (filter < 0), as in ZzFX
         const quality = 2, w = PI2 * Math.abs(filter) * 2 / sr;
         const cos = Math.cos(w), alpha = Math.sin(w) / 2 / quality;
         const a0 = 1 + alpha, a1 = -2 * cos / a0, a2 = (1 - alpha) / a0;
@@ -101,18 +102,29 @@
         });
     }
 
+    // An 8-bit brass note: a saw wave, bit-crushed to an old console's grainy sample rate,
+    // with the harshest buzz filtered off. It swells in, holds, then fades with an echo.
+    function horn(freq, at, hold, fade = .5, volume = .5) {
+        return { at, p: [volume, 0, freq, .03, hold, fade, 2, 1, 0, 0, 0, 0, 0, 0, 0, .05, .14, .8, .05, 0, -1200] };
+    }
+
+    // An 8-bit drum hit: crushed, low-passed noise with a long tail
+    function drum(at, volume = 1.2) {
+        return { at, p: [volume, .1, 60, .005, .05, .5, 4, 1, 0, 0, 0, 0, 0, 0, 0, .05, .1, 1, 0, 0, -150] };
+    }
+
     // --- The sounds ------------------------------------------------------------------
     // Each is one ZzFX list, or a list of { at: ms, p: ZzFX list } notes.
-    const NOTE = [.5, 0, 0, 0, .06, .14, 5, 1, 0, 0, 0, 0, 0, 0, 0, .02];  // short square blip
     const SOUNDS = {
         // A dwarf's blow lands on a monster: a short crunchy thwack
-        hit:     [1, .1, 200, 0, .02, .1, 4, 1.5, -3, 0, 0, 0, 0, 1, 0, .06],
+        // (The noise-based ones get more pitch randomness: on noise a little barely shows.)
+        hit:     [.6, .25, 200, 0, .02, .1, 4, 1.5, -3, 0, 0, 0, 0, 1, 0, .06],
         // A critical hit: brighter, harder, longer
-        crit:    [1.2, .1, 420, 0, .03, .18, 2, 1, -5, 0, 0, 0, 0, .5, 0, .08, 0, .8],
+        crit:    [.85, .15, 420, 0, .03, .18, 2, 1, -5, 0, 0, 0, 0, .5, 0, .08, 0, .8],
         // A dwarf takes a blow: lower and rougher, so you can tell it's you getting hurt
-        hurt:    [1, .1, 140, 0, .04, .15, 2, 2, -2, 0, 0, 0, 0, .8, 0, .1],
+        hurt:    [.7, .15, 140, 0, .04, .15, 2, 2, -2, 0, 0, 0, 0, .8, 0, .1],
         // A monster dies: a crunchy falling burst
-        kill:    [1.2, .1, 300, 0, .05, .35, 4, 1, -4, 0, 0, 0, 0, 1, 0, .15, 0, .7, .05],
+        kill:    [.9, .25, 300, 0, .05, .35, 4, 1, -4, 0, 0, 0, 0, 1, 0, .15, 0, .7, .05],
         // A dwarf falls: a long low moan sliding down, with an echo
         death:   [1.3, 0, 260, .02, .25, .8, 2, 1.2, -.4, 0, 0, 0, 0, .4, 0, .15, .1, .6, .1],
         // Picking up gold: the classic two-note coin
@@ -120,23 +132,69 @@
         // Spending gold: three quick falling clinks
         buy:     [.8, 0, 1200, 0, .04, .2, 1, 1.8, 0, 0, -400, .05, .1],
         // A chest opens: a low creak sliding up, then a bright glint
-        chest:   [1, .05, 90, .02, .12, .2, 2, 2, 1.5, 0, 500, .14, 0, .4, 0, .08],
+        chest:   [.6, .05, 90, .02, .12, .2, 2, 2, 1.5, 0, 500, .14, 0, .4, 0, .08],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
-        // Your dwarf's footsteps: a soft, low, muffled tap, far quieter than everything else.
-        // Two feet, a touch apart in pitch, and the randomness keeps a long walk from droning.
-        step:    [.12, .25, 70, 0, 0, .035, 4, 1, 0, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0, 0, 350],
-        step2:   [.1, .25, 60, 0, 0, .035, 4, 1, 0, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0, 0, 300],
+        // Your dwarf's footsteps, two layers at once:
+        // - a scuff: a short noise burst through a low-pass filter (the last number,
+        //   negative = low-pass), so it is a muffled "tuk" that laptop speakers can play
+        // - a thud: a low sine under it, for some body on headphones
+        // Two feet, a touch apart. Both stay well below the other sounds.
+        step: [
+            { at: 0, p: [1.2, .2, 150, .003, 0, .05, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -250] },
+            { at: 0, p: [.25, .1, 130, .006, 0, .07, 0, 1, -1.3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -400] },
+        ],
+        step2: [
+            { at: 0, p: [1.1, .2, 150, .003, 0, .05, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -220] },
+            { at: 0, p: [.22, .1, 115, .006, 0, .07, 0, 1, -1.3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -400] },
+        ],
         // Moving along the shop menu, and trying to buy what you can't afford
         blip:    [.4, 0, 900, 0, .01, .03, 1],
         deny:    [.5, 0, 110, 0, .06, .06, 5, 1, 0, 0, 0, 0, 0, 0, 0, .05],
-        // Level up: a quick rising arpeggio (C E G C)
-        levelup: jingle(NOTE, [523, 659, 784, 1047], 70),
+        // Level up: a horn call climbing in fifths and octaves (D, A, D), then a held D major
+        // chord over a low D, landing with a drum
+        levelup: [
+            horn(147, 0, .12, .15),          // D3
+            horn(220, 220, .12, .15),        // A3
+            horn(294, 440, .2, .2),          // D4
+            drum(720),
+            horn(73, 720, .7, .9, .45),      // D2, the floor under the chord
+            horn(147, 720, .7, .9, .35),     // D3
+            horn(220, 720, .7, .9, .3),      // A3
+            horn(294, 720, .7, .9, .35),     // D4
+            horn(370, 720, .7, .9, .25),     // F#4, the major third that makes it shine
+        ],
         // Down the stairs to the next depth: four falling notes
         descend: jingle([.6, 0, 0, .01, .1, .25, 1, 1, 0, 0, 0, 0, 0, 0, 0, .03, .08], [392, 330, 262, 196], 140),
-        // The boss is beaten
-        victory: jingle([.6, 0, 0, 0, .1, .3, 5, 1, 0, 0, 0, 0, 0, 0, 0, .02], [523, 659, 784, 1047, 784, 1047], 120),
+        // The boss is beaten: a drum roll and a horn fanfare up the D major chord (A D F# A),
+        // then the cadence home (G over G, A over A) to a full D major chord ringing out
+        victory: [
+            drum(0, .8), drum(150, .9), drum(300, 1),
+            horn(73, 0, .4, .3, .35),        // D2 under the climb
+            horn(220, 0, .1, .1),            // A3
+            horn(294, 180, .1, .1),          // D4
+            horn(370, 360, .1, .1),          // F#4
+            horn(440, 540, .3, .2),          // A4, held
+            horn(147, 540, .3, .2, .3),      // D3 under it
+            horn(392, 1000, .12, .1),        // G4
+            horn(98, 1000, .12, .1, .35),    // G2
+            horn(440, 1200, .12, .1),        // A4
+            horn(110, 1200, .12, .1, .35),   // A2
+            drum(1400, 1.3),
+            horn(73, 1400, .9, 1.2, .4),     // D2
+            horn(147, 1400, .9, 1.2, .3),    // D3
+            horn(220, 1400, .9, 1.2, .25),   // A3
+            horn(294, 1400, .9, 1.2, .3),    // D4
+            horn(370, 1400, .9, 1.2, .25),   // F#4
+            horn(587, 1400, .9, 1.2, .3),    // D5 on top
+        ],
     };
+
+    // Sounds heard over and over. On top of the pitch randomness in their lists (the second
+    // number), each play is a little quieter or louder, so a long fight or walk doesn't sound
+    // like a machine.
+    const VARIED = new Set(['hit', 'crit', 'hurt', 'kill', 'step', 'step2', 'coin']);
+    const VOLUME_VARIATION = .2;  // up to 20% quieter
 
     // --- Playback --------------------------------------------------------------------
     const MUTE_KEY = 'journey.soundMuted';
@@ -183,7 +241,12 @@
         recent.set(name, when);
         const delay = (when - performance.now()) / 1000;
         const notes = typeof sound[0] === 'object' ? sound : [{ at: 0, p: sound }];
-        for (const note of notes) playSamples(generate(...note.p), delay + note.at / 1000);
+        const gain = VARIED.has(name) ? 1 - Math.random() * VOLUME_VARIATION : 1;
+        for (const note of notes) {
+            const p = note.p.slice();
+            p[0] = (p[0] ?? 1) * gain;
+            playSamples(generate(...p), delay + note.at / 1000);
+        }
     }
 
     function isMuted() {
