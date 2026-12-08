@@ -699,7 +699,7 @@ function render() {
         }
     }
     
-    // Sparks, damage numbers and dust from hits, over the characters
+    // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, (x, y) => ({
         x: (x - viewportMinX) * TILE_SIZE + offsetX,
         y: (y - viewportMinY) * TILE_SIZE + offsetY,
@@ -712,7 +712,8 @@ function render() {
     
     updateControlsHint();
     
-    // The shop menu, above the lighting so the dark never hides it
+    // The UI canvas, above the lighting so the dark never hides it: the shop menu, then
+    // damage numbers and gold pickups
     const uiCanvas = document.getElementById('uiOverlay');
     if (uiCanvas) {
         // At the screen's own resolution (2x on Retina), so the menu's text is sharp, not a
@@ -733,6 +734,10 @@ function render() {
                 sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
             };
         });
+        window.HitEffects.drawText(uiCtx, (x, y) => ({
+            x: (x - viewportMinX) * TILE_SIZE + offsetX,
+            y: (y - viewportMinY) * TILE_SIZE + offsetY,
+        }), TILE_SIZE);
     }
 }
 
