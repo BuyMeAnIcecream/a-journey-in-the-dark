@@ -260,6 +260,12 @@ impl GameState {
             let new_x = (entity.x as i32 + dx) as usize;
             let new_y = (entity.y as i32 + dy) as usize;
             
+            // A dwarf who already took their fight move this round (and stepped out of range
+            // with it) can't step back into a fight before the round is over
+            if self.players_acted_this_turn.contains(player_id) && self.monster_within_range(new_x, new_y) {
+                return (messages, restart_confirmed);
+            }
+            
             // Check bounds
             if new_x < self.dungeon.width && new_y < self.dungeon.height {
                 // Check if there's a closed chest at target position (highest priority)
@@ -407,9 +413,14 @@ impl GameState {
         else {
             return false;
         };
+        self.monster_within_range(p.x, p.y)
+    }
+
+    /// Whether a living monster is within AGGRO_RANGE of (x, y)
+    fn monster_within_range(&self, x: usize, y: usize) -> bool {
         self.entities.iter().any(|m| {
             m.controller == EntityController::AI && m.is_alive()
-                && m.x.abs_diff(p.x).max(m.y.abs_diff(p.y)) <= AGGRO_RANGE
+                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= AGGRO_RANGE
         })
     }
 
@@ -1247,6 +1258,26 @@ mod tests {
         assert_eq!(pos(&g, "a"), (3, 2), "a walks on without waiting");
         g.handle_command(&cmd("move_down"), "b");
         assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn a_dwarf_who_stepped_out_of_the_fight_cannot_step_back_in_that_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        let turn = g.current_turn;
+        g.handle_command(&cmd("move_left"), "a");  // 6 away: out of the fight, a's move for the round
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (4, 2), "back into range would be a second fight move");
+        g.handle_command(&cmd("move_left"), "a");
+        assert_eq!(pos(&g, "a"), (3, 2), "walking on away from it is fine");
+        g.handle_command(&cmd("move_down"), "b");
+        assert_eq!(g.current_turn, turn + 1);
+        g.handle_command(&cmd("move_right"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2), "a new round: a may walk back in");
     }
 
     #[test]

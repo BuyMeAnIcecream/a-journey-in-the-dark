@@ -1047,6 +1047,12 @@ async function handleGameStateUpdate(newGameState) {
         queuedAction = null;
     }
     wasInFight = fightingNow;
+
+    // Our exploring step went through once we stand somewhere else
+    if (stepInFlight) {
+        const me = (gameState.entities || []).find(e => e.id === myPlayerId);
+        if (!me || me.x !== stepInFlight.x || me.y !== stepInFlight.y) stepInFlight = null;
+    }
     
     // Update health bar
     updateHealthBar();
@@ -1283,9 +1289,29 @@ let queuedSend = null;
 // Whether we were in a fight as of the last update, to notice walking into one
 let wasInFight = false;
 
+// An exploring step sent and not yet seen in an update: where we stood and when we sent it.
+// A step that doesn't move us (opening a chest) is given up on after STEP_ACK_TIMEOUT_MS.
+let stepInFlight = null;
+const STEP_ACK_TIMEOUT_MS = 600;
+
 function isOnScreen(x, y) {
     return !lastViewport || (x >= lastViewport.minX && x <= lastViewport.maxX &&
         y >= lastViewport.minY && y <= lastViewport.maxY);
+}
+
+// How close (in tiles, diagonals counting as one) a monster has to be for a dwarf to be in a
+// fight. The server's AGGRO_RANGE (src/ai.rs).
+const AGGRO_RANGE = 5;
+
+// Whether the move would take us within AGGRO_RANGE of a living monster
+function entersFight(action) {
+    if (!gameState || !myPlayerId) return false;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return false;
+    const [dx, dy] = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] }[action] || [0, 0];
+    const x = me.x + dx, y = me.y + dy;
+    return gameState.entities.some(e => e.controller === 'AI' && e.current_health > 0 &&
+        Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) <= AGGRO_RANGE);
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
@@ -1401,10 +1427,17 @@ function sendMovementCommand() {
     }
     
     if (action) {
+        const fighting = inFight();
+        // Exploring, one step at a time: the next waits until the server has moved us, so
+        // what we know of where we stand (and how close the monsters are) is never behind
+        if (!fighting && stepInFlight && performance.now() - stepInFlight.at < STEP_ACK_TIMEOUT_MS) return;
         ws.send(JSON.stringify({ action, confirm_stairs: null, confirm_restart: null }));
+        const me = gameState && gameState.entities.find(e => e.id === myPlayerId);
+        stepInFlight = !fighting && me ? { x: me.x, y: me.y, at: performance.now() } : null;
         // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
-        // walking, one step every MOVEMENT_DELAY.
-        if (inFight()) {
+        // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
+        // stop there rather than wait for the server to say so.
+        if (fighting || entersFight(action)) {
             stopMovementInterval();
             keysPressed.clear();
         }
