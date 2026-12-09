@@ -415,10 +415,11 @@ impl GameState {
             .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
-    /// Whether a living monster is within AGGRO_RANGE of (x, y)
+    /// Whether a living monster is within AGGRO_RANGE of (x, y). Sleeping ones don't count:
+    /// walking past an alcove doesn't start a fight until its monster wakes.
     fn monster_within_range(&self, x: usize, y: usize) -> bool {
         self.entities.iter().any(|m| {
-            m.controller == EntityController::AI && m.is_alive()
+            m.controller == EntityController::AI && m.is_alive() && !m.asleep
                 && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= AGGRO_RANGE
         })
     }
@@ -1289,6 +1290,93 @@ mod tests {
         g.handle_command(&cmd("wait"), "a");
         assert_eq!(pos(&g, "a"), (30, 2));
         assert_eq!(g.current_turn, turn + 1);
+    }
+
+    /// A giant rat asleep at (x, y), quick enough for two actions a round, with a bite that
+    /// would show if it got to use one
+    fn sleeping_rat(g: &mut GameState, x: usize, y: usize) {
+        let mut rat = Entity::new("rat".into(), x, y, "giant_rat".into(), 10, EntityController::AI);
+        rat.attack = 5;
+        rat.speed = crate::entity::MAX_SPEED;
+        rat.asleep = true;
+        g.entities.push(rat);
+    }
+
+    fn rat(g: &GameState) -> &Entity {
+        g.entities.iter().find(|e| e.id == "rat").unwrap()
+    }
+
+    #[test]
+    fn walking_past_a_sleeping_monster_is_not_a_fight() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 13, 2);
+        assert!(!g.in_fight("a"));
+        for _ in 0..5 {
+            g.handle_command(&cmd("wait"), "a");
+        }
+        assert!(rat(&g).asleep, "three squares off, it sleeps on");
+        assert_eq!((rat(&g).x, rat(&g).y), (13, 2), "and doesn't wander");
+    }
+
+    #[test]
+    fn a_sleeping_monster_wakes_when_a_dwarf_steps_next_to_it_and_the_dwarf_strikes_first() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        let health = g.entities.iter().find(|e| e.id == "a").unwrap().current_health;
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(!rat(&g).asleep);
+        assert!(messages.iter().any(|m| m.text.contains("wakes up")), "the log says so");
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().current_health, health, "waking took its whole round");
+        assert!(g.in_fight("a"));
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(rat(&g).current_health < 10, "the dwarf's blow lands first");
+    }
+
+    #[test]
+    fn a_sleeping_monster_hurt_from_afar_wakes_up() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 14, 2);
+        g.entities.iter_mut().find(|e| e.id == "rat").unwrap().current_health = 7;
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!rat(&g).asleep);
+    }
+
+    /// A game on the real depths of game_config.toml, alcoves and all
+    fn game_on_depths() -> GameState {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        GameState::new_with_levels(
+            TileRegistry::load_from_config(&config),
+            GameObjectRegistry::load_from_config(&config),
+            config.levels,
+        )
+    }
+
+    #[test]
+    fn alcoves_are_round_caves_off_the_corridors_with_something_in_the_middle() {
+        let mut g = game_on_depths();
+        let mut found = 0;
+        for _ in 0..20 {
+            g.new_run();
+            let d = &g.dungeon;
+            let sleepers = g.entities.iter().filter(|e| e.asleep).map(|e| (e.x, e.y));
+            let loot = g.consumables.iter().map(|c| (c.x, c.y));
+            for (x, y) in sleepers.chain(loot) {
+                found += 1;
+                assert!(!d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)), "({x}, {y}) is in a room");
+                let open_around = (y - 1..=y + 1).all(|y| (x - 1..=x + 1).all(|x| d.tiles[y][x].walkable));
+                assert!(open_around, "({x}, {y}) is in the middle of a cave, floor all round");
+            }
+            assert!(g.entities.iter().filter(|e| e.asleep).count() + g.consumables.len() <= 3, "depth 1 asks for 3");
+            let (sx, sy) = d.start();
+            assert!(d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&sx) && (r.y..r.y + r.height).contains(&sy)), "players still start in a room");
+        }
+        assert!(found > 20, "alcoves get carved and filled: {found} in 20 dungeons");
     }
 
     #[test]

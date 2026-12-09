@@ -25,6 +25,14 @@ pub struct LevelConfig {
     /// Chance in percent that a corridor is two squares wide
     #[serde(default = "default_wide_corridor_percent")]
     pub wide_corridor_percent: u32,
+    /// Pockets off the corridors with something in them (none if left out)
+    #[serde(default)]
+    pub alcoves: u32,
+    /// What an alcove can hold, by object id, one picked at random for each: a monster
+    /// (asleep), gold (a pile the size of the gold object's `gold_min`..`gold_max`), or
+    /// anything else to pick up, like a potion
+    #[serde(default)]
+    pub alcove_contents: Vec<String>,
 }
 
 fn default_extra_corridors() -> u32 {

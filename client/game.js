@@ -57,7 +57,7 @@ const BOP_PIXELS = 1;
 const REDRAW_MS = 125;
 
 function bopOffset(entity) {
-    if (entity.current_health === 0) return 0;
+    if (entity.current_health === 0 || entity.asleep) return 0;
     // Similar ids (player_0, player_1) must still get very different timings, so mix the hash
     let hash = 0;
     for (const ch of entity.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 2654435761) >>> 0;
@@ -575,7 +575,34 @@ function drawUi() {
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
     });
+    drawSleep(uiCtx);
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
+}
+
+// A "z" drifting up from each monster asleep in an alcove, so a glance down the pocket shows
+// something waiting there. On the UI canvas, so the dark doesn't hide it.
+const SLEEP_Z_MS = 1800;
+function drawSleep(ctx) {
+    ctx.save();
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#000000';
+    ctx.fillStyle = '#cfe3ff';
+    for (const entity of gameState.entities) {
+        if (!entity.asleep || !inView(entity.x, entity.y)) continue;
+        const at = toScreen(entity.x, entity.y);
+        for (const offset of [0, 0.5]) {
+            const u = (performance.now() / SLEEP_Z_MS + offset) % 1;
+            const x = Math.round(at.x + TILE_SIZE * 0.7 + u * 5);
+            const y = Math.round(at.y + 8 - u * 12);
+            ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+            ctx.strokeText('z', x, y);
+            ctx.fillText('z', x, y);
+        }
+    }
+    ctx.restore();
 }
 
 // Update player list

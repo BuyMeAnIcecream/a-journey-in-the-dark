@@ -145,11 +145,117 @@ impl Dungeon {
             .unwrap_or((1, 1))
     }
 
+    /// Up to `count` alcoves: a short passage off the side of a corridor into solid rock that
+    /// opens into a small round cave, so something can wait in it for a dwarf who glances that
+    /// way. Each is walled all round, its middle at least `ALCOVE_SPACING` from the others, and
+    /// none comes before the start (see `start`), so the start stays where it was. Returns the
+    /// middle of each cave. Fewer where the corridors have no room for more.
+    pub fn carve_alcoves(&mut self, count: usize) -> Vec<(usize, usize)> {
+        let mut rng = rand::thread_rng();
+        let start = self.start();
+        let mut plans: Vec<Alcove> = (1..self.height - 1)
+            .flat_map(|y| (1..self.width - 1).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.tiles[y][x].walkable && !self.near_room(x, y))
+            .flat_map(|from| [(0, -1), (0, 1), (-1, 0), (1, 0)].map(|dir| Alcove {
+                from,
+                dir,
+                neck: rng.gen_range(1..=2),
+                radius: rng.gen_range(2..=3),
+            }))
+            .collect();
+        plans.shuffle(&mut rng);
+
+        let mut middles: Vec<(usize, usize)> = Vec::new();
+        for alcove in plans {
+            if middles.len() >= count {
+                break;
+            }
+            let Some(squares) = self.room_for(&alcove) else { continue };
+            let Some(middle) = alcove.square(alcove.middle(), 0) else { continue };
+            let spaced = middles.iter().all(|m| m.0.abs_diff(middle.0).max(m.1.abs_diff(middle.1)) >= ALCOVE_SPACING);
+            let after_start = squares.iter().all(|&(x, y)| (y, x) > (start.1, start.0));
+            if spaced && after_start {
+                let look = self.tiles[alcove.from.1][alcove.from.0].clone();
+                for (x, y) in squares {
+                    self.tiles[y][x] = look.clone();
+                    self.tiles[y][x].randomize_sprite();
+                }
+                middles.push(middle);
+            }
+        }
+        middles
+    }
+
+    /// Whether (x, y) is in or right beside a room's rectangle: alcoves open off corridors only
+    fn near_room(&self, x: usize, y: usize) -> bool {
+        self.rooms.iter().any(|r| x + 1 >= r.x && x <= r.x + r.width && y + 1 >= r.y && y <= r.y + r.height)
+    }
+
+    /// The squares `alcove` would take, if they and every square around them (but the corridor
+    /// it opens off) are solid rock inside the map. None if it doesn't fit.
+    fn room_for(&self, alcove: &Alcove) -> Option<Vec<(usize, usize)>> {
+        let shape = alcove.shape();
+        let rock = |k: i64, side: i64| {
+            alcove.square(k, side).is_some_and(|(x, y)| x < self.width && y < self.height && !self.tiles[y][x].walkable)
+        };
+        for &(k, side) in &shape {
+            for (dk, ds) in (-1..=1).flat_map(|dk| (-1..=1).map(move |ds| (dk, ds))) {
+                let (nk, ns) = (k + dk, side + ds);
+                if nk > 0 && !rock(nk, ns) && !shape.contains(&(nk, ns)) {
+                    return None;
+                }
+            }
+            if !rock(k, side) {
+                return None;
+            }
+        }
+        shape.iter().map(|&(k, side)| alcove.square(k, side)).collect()
+    }
+
     pub fn is_walkable(&self, x: usize, y: usize) -> bool {
         if y >= self.height || x >= self.width {
             return false;
         }
         self.tiles[y][x].walkable && !self.blocked.contains(&(x, y))
+    }
+}
+
+/// The fewest squares (counting diagonals as one) between the middles of two alcoves, so
+/// they're spread along the corridors rather than bunched up
+const ALCOVE_SPACING: usize = 12;
+
+/// A pocket dug from corridor square `from` in direction `dir`: a passage `neck` squares long,
+/// then a round cave `radius` squares from its middle to its edge
+struct Alcove {
+    from: (usize, usize),
+    dir: (i64, i64),
+    neck: i64,
+    radius: i64,
+}
+
+impl Alcove {
+    /// How deep the cave's middle is, counted from the corridor
+    fn middle(&self) -> i64 {
+        self.neck + self.radius + 1
+    }
+
+    /// Every square of the pocket, as (how deep, how far to the side)
+    fn shape(&self) -> Vec<(i64, i64)> {
+        let r = self.radius;
+        let neck = (1..=self.neck).map(|k| (k, 0));
+        // Round: within the radius, plus a little so the edges aren't flat
+        let cave = (-r..=r).flat_map(|a| (-r..=r).map(move |b| (a, b)))
+            .filter(move |&(a, b)| a * a + b * b <= r * r + 1)
+            .map(|(a, b)| (self.middle() + a, b));
+        neck.chain(cave).collect()
+    }
+
+    /// The square `k` deep into the pocket and `side` squares across from its middle line
+    fn square(&self, k: i64, side: i64) -> Option<(usize, usize)> {
+        let (dx, dy) = self.dir;
+        let x = self.from.0 as i64 + dx * k + dy * side;
+        let y = self.from.1 as i64 + dy * k + dx * side;
+        Some((usize::try_from(x).ok()?, usize::try_from(y).ok()?))
     }
 }
 
@@ -269,6 +375,60 @@ mod tests {
     #[test]
     fn no_corridor_is_added_where_it_would_not_shorten_a_walk() {
         assert_eq!(plan_links(&u_of_rooms(), 10).len(), 5, "once the U is a ring, nothing is shorter");
+    }
+
+    /// 40 by 30 of rock with one corridor along row 10, and no rooms
+    fn one_corridor() -> Dungeon {
+        let mut tiles = walls(40);
+        tiles.truncate(30);
+        for x in 1..39 {
+            tiles[10][x] = Tile::new(true, 1, 0);
+        }
+        Dungeon { width: 40, height: 30, tiles, rooms: Vec::new(), blocked: Default::default() }
+    }
+
+    /// Every floor square reachable from `from` without stepping on row 10 (the corridor)
+    fn off_the_corridor(d: &Dungeon, from: (usize, usize)) -> std::collections::HashSet<(usize, usize)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![from];
+        while let Some((x, y)) = todo.pop() {
+            if y == 10 || !d.tiles[y][x].walkable || !seen.insert((x, y)) {
+                continue;
+            }
+            todo.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+        }
+        seen
+    }
+
+    #[test]
+    fn an_alcove_is_a_round_cave_with_its_middle_open_all_round() {
+        for _ in 0..20 {
+            let mut d = one_corridor();
+            let middles = d.carve_alcoves(1);
+            assert_eq!(middles.len(), 1);
+            let (x, y) = middles[0];
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2)] {
+                assert!(d.tiles[(y as i64 + dy) as usize][(x as i64 + dx) as usize].walkable, "floor at ({dx}, {dy}) from the middle");
+            }
+            for (dx, dy) in [(-2, -2), (2, -2), (-2, 2), (2, 2)] {
+                let (cx, cy) = ((x as i64 + dx) as usize, (y as i64 + dy) as usize);
+                let small = !d.tiles[cy][cx].walkable;
+                let big = [(-3, 0), (3, 0), (0, -3), (0, 3)].iter().all(|&(ex, ey)| d.tiles[(y as i64 + ey) as usize][(x as i64 + ex) as usize].walkable);
+                assert!(small || big, "a small cave's corners are cut off; only a big one reaches them");
+            }
+        }
+    }
+
+    #[test]
+    fn an_alcove_opens_onto_its_corridor_through_one_square_and_is_walled_all_round() {
+        for _ in 0..20 {
+            let mut d = one_corridor();
+            let middle = d.carve_alcoves(1)[0];
+            let doorways = (1..39).filter(|&x| d.tiles[9][x].walkable || d.tiles[11][x].walkable).count();
+            assert_eq!(doorways, 1, "one way in");
+            let cave = off_the_corridor(&d, middle);
+            assert!([22, 23, 38, 39].contains(&cave.len()), "a cave of 21 or 37 squares and a passage of 1 or 2: {}", cave.len());
+        }
     }
 
     fn walls(size: usize) -> Vec<Vec<Tile>> {

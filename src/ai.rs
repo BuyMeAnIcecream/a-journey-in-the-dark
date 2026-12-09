@@ -30,6 +30,10 @@ pub struct MonsterStep {
 /// chasing them. A dwarf with a monster this close is in a fight (see `GameState::in_fight`).
 pub const AGGRO_RANGE: usize = 5;
 
+/// How close (counting diagonals as one) a dwarf has to stand to wake a sleeping monster:
+/// right next to it.
+pub const WAKE_RANGE: usize = 1;
+
 /// Run the monster phase. The fight collects the messages and kills; this returns every
 /// monster action in the order it happened.
 pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
@@ -49,6 +53,13 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
         }
         // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
         let actions = f.entities[ai_idx].start_round();
+        // Waking up is all a sleeping monster does this round, however quick it is
+        if f.entities[ai_idx].asleep {
+            if actions > 0 {
+                stir(f, ai_idx);
+            }
+            continue;
+        }
         for action_index in 0..actions {
             if !f.entities[ai_idx].is_alive() {
                 break;
@@ -127,6 +138,19 @@ fn take_ai_action(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])
     // Walking into fire sets it alight
     combat::stepped_onto(f, ai_idx);
     Some((StepKind::Move, [f.entities[ai_idx].x, f.entities[ai_idx].y]))
+}
+
+/// A sleeping monster's round: it wakes if it's been hurt or a dwarf stands next to it.
+fn stir(f: &mut Fight, ai_idx: usize) {
+    let monster = &f.entities[ai_idx];
+    let hurt = monster.current_health < monster.max_health;
+    let dwarf_close = f.entities.iter().any(|e| {
+        e.controller == EntityController::Player && e.is_alive()
+            && e.x.abs_diff(monster.x).max(e.y.abs_diff(monster.y)) <= WAKE_RANGE
+    });
+    if hurt || dwarf_close {
+        f.wake(ai_idx);
+    }
 }
 
 // BFS pathfinding to find the next step towards target

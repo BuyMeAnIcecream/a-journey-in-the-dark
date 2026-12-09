@@ -55,6 +55,7 @@
         canary: { color: '#ffe34d', big: true },
         heal: { color: '#7fe08a', plus: true },
         item: { color: '#ffd23f' },
+        wake: { color: '#ffe680', big: true },
     };
 
     const LUNGE_PX = 8;

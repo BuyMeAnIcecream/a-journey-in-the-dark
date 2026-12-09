@@ -59,6 +59,9 @@ pub struct EntityData {
     pub bleeding: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chilled: bool,
+    /// A monster sleeping in an alcove (see `Entity::asleep`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -198,6 +201,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 burning: entity.statuses.burn.is_some(),
                 bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
                 chilled: entity.statuses.chill.is_some(),
+                asleep: entity.asleep,
             }
         })
         .collect();

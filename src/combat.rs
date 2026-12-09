@@ -53,6 +53,15 @@ impl<'a> Fight<'a> {
         (self.messages, self.kills)
     }
 
+    /// Wake the sleeping monster at `idx`, with a "!" over it and a line in the log
+    pub fn wake(&mut self, idx: usize) {
+        self.entities[idx].asleep = false;
+        let name = self.name(idx);
+        let mut message = GameMessage::effect("wake", format!("{name} wakes up!"), name, self.entities[idx].id.clone(), self.pos(idx));
+        message.float_text = Some("!".into());
+        self.messages.push(message);
+    }
+
     fn name(&self, idx: usize) -> String {
         self.entities[idx].display_name(self.registry)
     }
