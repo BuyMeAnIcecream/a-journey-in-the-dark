@@ -112,7 +112,7 @@ function playerColor(entityId) {
 let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
-let itemInfo = new Map();  // item object_id -> { name, description, rarity, effect }
+let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -160,6 +160,7 @@ async function loadGameConfig() {
                     itemInfo.set(obj.id, {
                         name: obj.name,
                         description: obj.item.description || '',
+                        brokenDescription: obj.item.broken_description || obj.item.description || '',
                         rarity: obj.item.rarity || 'common',
                         effect: obj.item.effect,
                     });
@@ -732,7 +733,7 @@ function updateItemBar(player) {
 
 // One icon in the item bar: `count` copies of item `id`, greyed out if they broke
 function itemSlot(id, count, broken, about) {
-    const info = itemInfo.get(id) || { name: id, description: '', rarity: 'common' };
+    const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
     const sprite = getSpriteInfo(id);
     const slot = document.createElement('div');
     slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
@@ -746,8 +747,7 @@ function itemSlot(id, count, broken, about) {
     }
     const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
     const title = count > 1 ? `${name} x${count}` : name;
-    const text = !broken ? info.description
-        : count > 1 ? "Each took a killing blow for you. Now they're just cages." : "It took a killing blow for you. Now it's just a cage.";
+    const text = broken ? info.brokenDescription : info.description;
     slot.setAttribute('aria-label', `${title}. ${text}`);
     slot.addEventListener('mouseenter', () => {
         if (!about) return;
