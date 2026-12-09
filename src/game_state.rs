@@ -1142,6 +1142,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_room_can_be_reached_from_the_start() {
+        let mut g = game();
+        for _ in 0..30 {
+            g.new_run();
+            let d = &g.dungeon;
+            let mut seen = vec![vec![false; d.width]; d.height];
+            let mut todo = vec![d.start()];
+            while let Some((x, y)) = todo.pop() {
+                if seen[y][x] || !d.tiles[y][x].walkable {
+                    continue;
+                }
+                seen[y][x] = true;
+                todo.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+            }
+            for r in &d.rooms {
+                assert!(seen[r.y + r.height / 2][r.x + r.width / 2], "room at ({}, {}) is cut off", r.x, r.y);
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_corridor_has_room_for_two_dwarves_side_by_side_all_along() {
+        // Every square of corridor (floor outside every room) is in a 2 by 2 of floor
+        use crate::dungeon::Corridors;
+        let g = game();
+        for _ in 0..20 {
+            let d = Dungeon::new_with_room_count(80, 50, &g.tile_registry, 6, 9, Corridors { extra: 2, wide_percent: 100 });
+            let in_room = |x: usize, y: usize| d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y));
+            let floor = |x: usize, y: usize| d.tiles[y][x].walkable;
+            let square_from = |x: usize, y: usize| floor(x, y) && floor(x + 1, y) && floor(x, y + 1) && floor(x + 1, y + 1);
+            for y in 1..d.height - 1 {
+                for x in 1..d.width - 1 {
+                    if floor(x, y) && !in_room(x, y) {
+                        let wide = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].iter().any(|&(x, y)| square_from(x, y));
+                        assert!(wide, "corridor at ({x}, {y}) is one square across");
+                    }
+                }
+            }
+        }
+    }
+
     /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the
     /// players, moved to the given spots. No monsters, chests, loot, shop or stairs.
     fn hall(g: &mut GameState, spots: &[(&str, usize, usize)]) {

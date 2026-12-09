@@ -1,7 +1,7 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
 
-use crate::dungeon::{Dungeon, Room};
+use crate::dungeon::{Corridors, Dungeon, Room};
 use crate::tile_registry::TileRegistry;
 use crate::game_object::{GameObject, GameObjectRegistry};
 use crate::entity::{Entity, EntityController};
@@ -34,7 +34,8 @@ impl MapGenerator {
         level_config: Option<&LevelConfig>,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
-        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms);
+        let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
+        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
 
