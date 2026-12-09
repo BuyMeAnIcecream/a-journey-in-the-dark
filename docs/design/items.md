@@ -25,7 +25,8 @@ first and makes it stronger. A small chance on one copy becomes a real plan at t
   - `damage_per_stack`: each copy after the first adds that much to `damage`, and
     `per_stack = 0` keeps the chance where it is. The serrated dagger and the gunpowder.
 - **Broken items.** A canary that saves you breaks: it leaves your items and shows greyed
-  out after them, doing nothing. A new run clears them.
+  out after them, doing nothing. A new run clears them. Its tooltip is the item's
+  `broken_description`, or its `description` when it has none.
 - **Where the numbers live.** Every item is a game object with `object_type = "item"` in
   `game_config.toml`, and its numbers are in an `[game_objects.item]` table under it. The code in
   `src/items.rs` and `src/combat.rs` only knows the effects; changing a number needs no code.

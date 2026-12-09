@@ -1795,13 +1795,22 @@ mod tests {
         assert_eq!(kinds.len(), FeatureKind::ALL.len(), "{kinds:?}");
     }
 
+    /// Take every feature off the map and put new ones in the same rooms: far quicker than a
+    /// new run when a test needs many rolls of the features
+    fn refurnish(g: &mut GameState) {
+        for f in std::mem::take(&mut g.features) {
+            g.dungeon.blocked.remove(&(f.x, f.y));
+        }
+        g.furnish_rooms();
+    }
+
     #[test]
     fn shrines_turn_up_half_as_often_as_the_other_features() {
         let mut g = game();
         g.add_player("a".into());
         let (mut shrines, mut shops) = (0, 0);
         for _ in 0..200 {
-            g.new_run();
+            refurnish(&mut g);
             shrines += g.features.iter().filter(|f| f.kind == FeatureKind::Shrine).count();
             shops += g.features.iter().filter(|f| f.kind == FeatureKind::Shop).count();
         }
@@ -1815,7 +1824,7 @@ mod tests {
         g.room_features.shrine_weight = 0;
         g.add_player("a".into());
         for _ in 0..20 {
-            g.new_run();
+            refurnish(&mut g);
             assert!(g.features.iter().all(|f| f.kind != FeatureKind::Shrine));
         }
     }

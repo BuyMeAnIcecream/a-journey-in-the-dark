@@ -108,7 +108,8 @@ pub struct ItemStats {
     /// Damage each copy after the first adds to `damage`; none when left out
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_per_stack: Option<u32>,
-    /// How much slower a chill makes a monster, in percent (the snowflake)
+    /// How much slower a chill makes a monster, in percent. A snowflake without it chills
+    /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slow_percent: Option<u32>,
     /// How many rounds a status or burning tile lasts
@@ -129,6 +130,9 @@ pub struct ItemStats {
     /// One line for the item bar's tooltip
     #[serde(default)]
     pub description: String,
+    /// The tooltip once the item has broken (the canary); `description` when left out
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken_description: Option<String>,
 }
 
 fn is_linear(s: &Stacking) -> bool {
@@ -345,6 +349,7 @@ mod tests {
             cap: None,
             heal_percent: None,
             description: String::new(),
+            broken_description: None,
         }
     }
 

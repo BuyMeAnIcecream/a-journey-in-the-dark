@@ -594,6 +594,7 @@ rarity = "rare"
 amount = 1.0
 heal_percent = 10
 description = "Takes a killing blow for you, once. Poor bird."
+broken_description = "It took a killing blow for you. Now it's just a cage."
 
 
 [[game_objects]]

@@ -277,10 +277,10 @@ fn answer(f: &mut Fight, a: usize, t: usize) {
 
     // Snowflake: a chance to chill everything around the target
     if f.entities[t].is_alive() {
-        if let Some(h) = items::held(&f.entities[t], reg, Effect::FrostOnHurt)
-            .filter(|h| items::roll(h.chance(), items::luck(&f.entities[t], reg)))
+        if let Some((h, percent)) = items::held(&f.entities[t], reg, Effect::FrostOnHurt)
+            .and_then(|h| Some((h, h.stats.slow_percent?.min(MAX_CHILL_PERCENT))))
+            .filter(|(h, _)| items::roll(h.chance(), items::luck(&f.entities[t], reg)))
         {
-            let percent = h.stats.slow_percent.unwrap_or(25).min(MAX_CHILL_PERCENT);
             let rounds = h.rounds();
             let [x, y] = f.pos(t);
             let around = f.foes_around(x, y, f.entities[t].controller);
@@ -572,6 +572,7 @@ mod tests {
             cap: None,
             heal_percent: None,
             description: String::new(),
+            broken_description: None,
         };
         more(&mut stats);
         o.item = Some(stats);
@@ -877,6 +878,15 @@ mod tests {
         w.give("dwarf", "flake", 1);
         w.fight(|f| melee(f, 1, 0));
         assert_eq!(w.get("o").effective_speed(), 20);
+    }
+
+    #[test]
+    fn a_snowflake_without_a_slow_chills_nothing() {
+        let objects = vec![item("flake", Effect::FrostOnHurt, 100.0, |_| {})];
+        let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100)]);
+        w.give("dwarf", "flake", 1);
+        w.fight(|f| melee(f, 1, 0));
+        assert!(w.get("o").statuses.chill.is_none());
     }
 
     #[test]
