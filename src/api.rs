@@ -49,9 +49,9 @@ pub struct EntityData {
     /// Items carried: item object id -> copies (players; left out when empty)
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub items: crate::items::Inventory,
-    /// Canary saves left on this depth (left out at 0)
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
-    pub canaries_left: u32,
+    /// Items that broke (a canary that saved you), to show greyed out (left out when empty)
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub broken_items: crate::items::Inventory,
     /// Burning, bleeding (stacks) and chilled, for the client to show
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub burning: bool,
@@ -59,6 +59,9 @@ pub struct EntityData {
     pub bleeding: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chilled: bool,
+    /// A monster sleeping in an alcove (see `Entity::asleep`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -128,9 +131,11 @@ pub struct GameUpdate {
     pub entities: Vec<EntityData>,  // All entities (player + AI)
     pub consumables: Vec<ConsumableData>,  // All consumables on the map
     pub chests: Vec<ChestData>,  // All chests on the map
-    /// Vending machines: where, what they sell and for how much, and whether they're spent
+    /// Vending machines, gambling machines, shrines and anvils: where, which kind, what they
+    /// offer, a gambling machine's next price, and whether they're spent. A client names one
+    /// by its index here.
     #[serde(default)]
-    pub shops: Vec<crate::shop::Shop>,
+    pub features: Vec<crate::feature::Feature>,
     /// Tiles on fire, and how many rounds each has left
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fires: Vec<crate::items::FireTile>,
@@ -194,10 +199,11 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 xp: is_player.then_some(entity.xp),
                 xp_next: is_player.then(|| game.progression.xp_to_next(entity.level)),
                 items: entity.items.clone(),
-                canaries_left: crate::items::canaries_left(entity, &game.object_registry),
+                broken_items: entity.broken_items.clone(),
                 burning: entity.statuses.burn.is_some(),
                 bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
                 chilled: entity.statuses.chill.is_some(),
+                asleep: entity.asleep,
             }
         })
         .collect();
@@ -271,7 +277,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         entities,
         consumables,
         chests,
-        shops: game.shops.clone(),
+        features: game.features.clone(),
         fires: game.fires.clone(),
         players,
         width: game.dungeon.width,
@@ -411,15 +417,11 @@ impl AppState {
     fn room(&self, code: &str, capacity: usize) -> Arc<Room> {
         let mut rooms = self.rooms.lock().unwrap();
         rooms.entry(code.to_string()).or_insert_with(|| {
-            let mut game = GameState::new_with_levels(
-                crate::tile_registry::TileRegistry::load_from_config(&self.config),
-                crate::game_object::GameObjectRegistry::load_from_config(&self.config),
-                self.config.levels.clone(),
-            );
-            game.progression = self.config.progression.clone();
-            game.party_scaling = self.config.party.clone();
+            // SANDBOX=1: every game starts in the test room with all the room features
+            let sandbox = std::env::var("SANDBOX").is_ok_and(|v| v == "1");
+            let mut game = if sandbox { GameState::sandbox(&self.config) } else { GameState::from_config(&self.config) };
             game.capacity = capacity;
-            eprintln!("[ROOM] Created room {} for {} player(s)", code, capacity);
+            eprintln!("[ROOM] Created room {} for {} player(s){}", code, capacity, if sandbox { " in the test room" } else { "" });
             let (tx, _rx) = broadcast::channel(100);
             Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
         }).clone()

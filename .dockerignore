@@ -1,5 +1,4 @@
-# What a Docker build leaves out of its context: what the server doesn't need (as in
-# .railwayignore), and the 32rogues sheets an old checkout may still have in assets/. Their
+# What a Docker build leaves out of its context: what the server doesn't need, and the 32rogues sheets an old checkout may still have in assets/. Their
 # license forbids sharing them, and the server would serve anything in assets/.
 target/
 .git/

@@ -39,16 +39,19 @@ pub struct GameObject {
     pub speed: Option<f32>,  // Actions per round for characters, 0 to 2 (1.0 when missing). See docs/design/speed.md
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gold_min: Option<u32>,  // Least gold a monster drops when killed (0 when missing)
+    pub gold_min: Option<u32>,  // Least gold a monster drops when killed, or in a pile of this gold found in an alcove (0 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gold_max: Option<u32>,  // Most gold a monster drops when killed (gold_min when missing)
+    pub gold_max: Option<u32>,  // Most gold a monster drops when killed, or in an alcove's pile (gold_min when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub xp: Option<u32>,  // XP every living dwarf gets when this monster is killed (0 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub potion_drop_percent: Option<u32>,  // Chance this monster leaves a potion when killed (25 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_drop_percent: Option<u32>,  // Chance this monster leaves an item when killed (0 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one

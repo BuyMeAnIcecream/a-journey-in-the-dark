@@ -7,7 +7,8 @@ it, and what it found.
 
 Agreed in December 2026:
 
-- **Solo, a careful player wins about 30% of runs.** Most deaths come on depth 3.
+- **Solo, the bot wins about 10% of runs** (it was 30% until the great rebalance), with
+  deaths spread over all three depths.
 - **Items snowball, like Risk of Rain 2.** Modest at first, a lucky stack makes you strong by
   depth 3, and the monsters scale up so it's still a fight.
 - **The bot clears everything:** every monster, every chest, then the stairs. That's how
@@ -25,6 +26,8 @@ cargo run --release -- sim                          # 1000 solo runs
 cargo run --release -- sim --runs 5000 --players 2
 cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 milks
 cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
+cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
+cargo run --release -- sim --config try.toml        # try numbers without editing the real file
 ```
 
 The report gives:
@@ -47,10 +50,23 @@ The report gives:
   2. loot
   3. chests
   4. every monster it can reach
-  5. the dearest item the shop sells that it can afford
+  5. the room features, nearest first:
+     - a vending machine: the dearest item it can afford
+     - a gambling machine: pull while an item from it costs, on average, no more than the
+       vending machines' average price
+     - a shrine: pray only at 75% health or more
+     - an anvil: trade only for an item clearly worth more than what the anvil may take,
+       judged by rarity and counting the stacks it may break
   6. the stairs
+- **Items change how it fights:**
+  - With the **smoking sleepers**, when a monster next to it isn't burning yet and is no
+    faster than it, it steps away (if it isn't hurt), so the monster follows over the fire.
+  - With **back to the wall**, it hunts monsters that have company first, and in a fight
+    against one monster with more coming it steps out of a corridor into open floor.
 - **It never flees,** and it never pulls monsters into a corridor to fight them one at a
-  time. A careful person does better than it, so use its numbers to **compare settings**,
+  time. It judges items by rarity, which is a poor guide (the morning star is common and
+  one of the best), so it plays the anvil badly: see "The great rebalance". A careful
+  person does better than it, so use its numbers to **compare settings**,
   not as the win rate players will see.
 
 Bonus damage from items like the morning star and back to the wall is inside the blow
@@ -301,11 +317,187 @@ old +50% / +20% they were already much too hard.
 Space now waits a turn. That fixed the bot getting stuck when teammates boxed it in (0.1% of
 2-dwarf runs now). Four-dwarf runs still get stuck 3% of the time, for some other reason.
 
+## The great rebalance, December 2026
+
+Solo had drifted to about 50% after the room features and mimics came in. The new target is
+**about 10%**, reached mostly by toning down items, features and level-ups. First, where the
+power comes from. The bot now uses the room features; all numbers below are with
+`--skip anvil` (see the anvil, below). Solo, ± 2 unless noted.
+
+**Base: 55.2%** (8,000 runs, ± 1.1).
+
+### Level-ups and potions: the biggest levers
+
+| Change | Won | Points |
+|---|---|---|
+| No healing on level-up (`heal_percent` 30 → 0) | 5% | −50 |
+| No attack per level (1 → 0) | 10% | −45 |
+| No health per level (10 → 0) | 32% | −24 |
+| Lesser potion heals 10, not 20 | 20% | −35 |
+| No levels at all | 0% | −55 |
+
+### Room features
+
+| Change | Won | Points |
+|---|---|---|
+| No room features at all | 38% | −17 |
+| Bot skips the vending machine (4,000 runs, anvil on) | 41% | −7 |
+| Bot skips the gambling machine (same) | 44% | −4 |
+| Bot skips the shrine (same; it prays 0.2 times a run) | 45% | −2 |
+| Shrine gives no attack | 54% | −1 |
+| No mimics | 62% | **+7** |
+| Bot skips the anvil (4,000 runs) | 56% | **+8** |
+
+- **The anvil:** the bot judges items by rarity, so its trades throw away good commons and
+  it does better without it. A player who knows the items can funnel junk into their best
+  stack, so it's likely strong in people's hands; judge it by playing.
+- **Mimics** cost more than the item they drop.
+
+### Crits
+
+| Change | Won | Points |
+|---|---|---|
+| Dwarf crit chance 15% → 10% | 44% | −12 |
+| Dwarf crit damage ×2 → ×1.5 | 39% | −16 |
+
+### Items
+
+Starting with 1 or 3 copies, 2,000 runs each; points over the 55.2% base. A higher base
+squeezes these, so they read lower than the same items would at 10%.
+
+| Item | Rarity | ×1 | ×3 |
+|---|---|---|---|
+| Canary in a cage | rare | **+24** | **+43** (98% won) |
+| Snowflake | uncommon | +15 | +37 |
+| Morning star | common | +15 | +35 |
+| Trophy belt | uncommon | +14 | +33 |
+| Rage snack | common | +14 | +33 |
+| Count's tooth | uncommon | +14 | +26 |
+| Porcupine vest | common | +12 | +28 |
+| Serrated dagger | common | +11 | +27 |
+| Glass of milk | uncommon | +10 | +23 |
+| Ace of spades | rare | +9 | +17 |
+| Key in the thunder | uncommon | +9 | +18 |
+| Match box | common | +9 | +21 |
+| Loaded die | common | +8 | +20 |
+| Back to the wall | uncommon | +8 | +12 |
+| Prospector's pan | common | +5 | +9 |
+| Gunpowder pouch | uncommon | +3 | +8 |
+| Smoking sleepers | uncommon | +1 | −1 |
+
+### First item changes
+
+The canary breaks after one save, the snowflake has a chance to chill (25% slower) instead
+of always chilling, the trophy belt stops at 10 a copy, the dagger and gunpowder stack
+damage instead of chance (the gunpowder always goes off), and back to the wall gives +25%
+(+10% a copy). The bot kites with the sleepers and seeks crowds with back to the wall (see
+"The bot"). Then the table again, with 10 copies to show how far each stacks. Base
+**50.0%** (8,000 runs), anvil off; points over it, ± 2:
+
+| Item | ×1 | ×3 | ×10 |
+|---|---|---|---|
+| Canary in a cage | **+22** | +43 | +50 (every run won) |
+| Morning star | +15 | +38 | +50 (every run won) |
+| Rage snack | +15 | +37 | +50 (every run won) |
+| Ace of spades | +14 | +22 | +29 |
+| Count's tooth | +13 | +30 | +42 |
+| Porcupine vest | +13 | +29 | +46 |
+| Serrated dagger | +12 | +17 | +29 |
+| Snowflake | +11 | +20 | +27 |
+| Trophy belt | +10 | +17 | +18 |
+| Glass of milk | +9 | +25 | +46 |
+| Loaded die | +9 | +22 | +46 |
+| Match box | +8 | +23 | +36 |
+| Key in the thunder | +8 | +19 | +22 |
+| Prospector's pan | +7 | +7 | +8 |
+| Smoking sleepers | +7 | +13 | +14 |
+| Back to the wall | +5 | +5 | +12 |
+| Gunpowder pouch | +3 | +7 | +19 |
+
+- **The canary is still the strongest item.** One save is worth almost as much as one save
+  per depth was (+24): the bot mostly needs it once.
+- **Linear stacks run away:** the morning star, rage snack, vest, loaded die and tooth win
+  nearly every run at 10 copies. With more depths, those need a curve.
+- **Kiting works:** with the sleepers the bot takes about 17 kiting steps a run and burns do
+  3 times the damage (6% of it, from 2%); the item went from +1 to +7.
+- **Crowds don't form:** with back to the wall the bot steps into the open and hunts groups,
+  but only about 6% of its blows have 2 or more monsters around, with or without the item.
+  Rooms hold 1 to 3 monsters, spread out.
+
+### The result
+
+From the 45% that the item changes above left (with the latest `dev`: the anvil offers one
+item, the shrine gives defense), each candidate measured solo:
+
+| Candidate | Won |
+|---|---|
+| The item changes above | 45% |
+| E: curves for the rage snack, loaded die, count's tooth, match box and key; canary leaves 10%; level-up heals 25%; potion drops 20%; mimics drop an item half the time; shop prices ×1.5; gambling wins 30% | 20% |
+| F: E, plus smaller numbers for the strongest items and potion drops at 15% | **9.3%** (10,000 runs, ± 0.6) |
+
+The item table on E, which decided F's cuts (points over its 19% base, ± 2): the tooth
++13 / +30 (one copy / three), canary +10 / +31, ace +11 / +23, rage snack +9 / +24, morning
+star +9 / +19, vest +8 / +25, match box +8 / +13, milk +7 / +24; the rest +2 to +7 from one
+copy. So F took the tooth to 5, the rage snack and match box to 7, the morning star to 18 and
+the milk to 4 (all curved), and made the vest uncommon.
+
+**Chosen: F.** What changed, from before the rebalance:
+
+| Setting | Was | Now |
+|---|---|---|
+| Level-up heal (`heal_percent` in `[progression]`) | 30% | 25% |
+| Monster potion drop (`potion_drop_percent`, each monster) | 25% | 15% |
+| Mimic item drop | 100% | 50% |
+| Gambling win (`gamble_win_percent`) | 40% | 30% |
+| Shop prices: common / uncommon / rare | 12 / 20 / 35 | 18 / 30 / 50 |
+| Canary leaves you at | 20% | 10% |
+| Count's tooth | 10% (+10%) | 5%, curved |
+| Rage snack | 10% (+10%) | 7%, curved |
+| Match box | 10% (+10%) | 7%, curved |
+| Loaded die | 4% (+4%) | 5%, curved |
+| Key in the thunder | 30% (+20%) | 23%, curved |
+| Morning star | 20%, curved (25) | 15%, curved (18) |
+| Glass of milk | about 5%, curved | about 4%, curved |
+| Porcupine vest | common | uncommon |
+
+Solo, 10,000 runs: **9.3%** won (± 0.6). Deaths: 30% of runs on depth 1, 32% on depth 2,
+29% on depth 3. A run ends with about 5 items (it was 8), finds 74 gold and drinks 4
+potions. Orcs land half the killing blows, trolls 30%, mimics 8%.
+
+**Fewer shrines.** After playing it, shrines felt too common, so they now have half the weight of
+the other features (`shrine_weight = 1`, the rest 2): one feature in seven instead of one in
+four. Solo moved from 9.3% to 9.9% (± 0.6, 10,000 runs), within reach of noise; the extra
+vending machines, gambling machines and anvils help a little more than the lost shrines did.
+
+### Co-op, retuned
+
+With the solo numbers above and the old `[party]` (+70% monsters, +30% health, +75% chests per
+extra dwarf), 2 dwarves won 2.8%. Each dwarf left depth 2 with about 6 items to solo's 8: the
+dearer shops and rarer drops are shared out between two. The chests stayed at +75%; the
+monsters came down (2,000 runs each, ± 2):
+
+| Extra monsters / health per dwarf | +10% health | +20% | +30% |
+|---|---|---|---|
+| +30% | 37.0% | 21.7% | 9.6% |
+| +40% | 29.0% | 16.2% | 7.4% |
+| +50% | 25.9% | 12.2% | 4.9% |
+| +60% | 21.2% | 9.2% | 3.4% |
+| +70% | 17.3% | 8.4% | 2.8% |
+
+Monster health matters more than their number. At 5,000 runs with +20% health: +60% monsters
+won 10.2% (± 0.8), +65% 8.2%, +70% 7.2%.
+
+**Chosen: +60% monsters, +20% health, +75% chests.** 2 dwarves win **10.2%** (± 0.8), the
+same as solo. They die later than a solo dwarf: 11% of runs end on depth 1, 27% on depth 2 and
+52% on depth 3, where orcs and trolls land 80% of the killing blows and the Warchief 10%.
+With these numbers 3 dwarves win 7.0% and 4 win 1.8% (1,000 runs each).
+
 ## Next experiments
 
-1. **Rerun the item table** with the final numbers, and check the tooth and canary.
-2. **Item supply:** more chests, cheaper shop items, or monsters
-   that sometimes drop items, until a winning run often holds 3+ copies of something.
-3. **Depth 1 deaths** are still 19% of solo runs; a gentler first floor would leave more of
-   the difficulty for depth 3.
-4. **3 and 4 dwarves,** if the game ever offers them: a per-party-size table, or a gentler boss.
+1. **Rerun the item table** on the final numbers.
+2. **Co-op deaths pile up on depth 3** (half of all 2-dwarf runs). Fewer extra monsters on
+   depth 3, or more on depth 1, would spread them out like solo's.
+3. **Depth 1 deaths** are 30% of solo runs, as many as on depth 3. Items barely help there
+   (a run holds about 3 when it leaves depth 1), so a gentler first floor would leave more
+   of the difficulty for later.
+4. **3 and 4 dwarves** (7% and 1.8%), if the game ever offers them: a per-party-size table, or a gentler boss.

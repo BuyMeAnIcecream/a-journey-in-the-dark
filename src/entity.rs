@@ -49,12 +49,16 @@ pub struct Entity {
     /// Burning, bleeding and chilled
     #[serde(default)]
     pub statuses: crate::items::Statuses,
-    /// Canary saves used on this depth
+    /// Items that broke (a canary that saved you): kept to show, greyed out; they do nothing
     #[serde(default)]
-    pub canaries_used: u32,
+    pub broken_items: crate::items::Inventory,
     /// Max health the trophy belt has added so far
     #[serde(default)]
     pub trophy_health: u32,
+    /// A monster asleep in an alcove: it does nothing until a dwarf stands next to it or it
+    /// gets hurt, and waking takes its turn, so a dwarf who creeps up gets the first blow.
+    #[serde(default)]
+    pub asleep: bool,
 }
 
 fn first_level() -> u32 {
@@ -113,14 +117,14 @@ impl Entity {
             xp: 0,
             items: Default::default(),
             statuses: Default::default(),
-            canaries_used: 0,
+            broken_items: Default::default(),
             trophy_health: 0,
+            asleep: false,
         }
     }
 
     /// A new entity with full health and the stats of its GameObject `obj`. Stats the object
-    /// leaves out get defaults, sturdier for a dwarf than for a monster. Monsters take their
-    /// speed from it too; players always act once a round for now (see docs/design/speed.md).
+    /// leaves out get defaults, sturdier for a dwarf than for a monster.
     pub fn from_object(obj: &GameObject, id: String, x: usize, y: usize, controller: EntityController) -> Self {
         let (health, attack) = match controller {
             EntityController::Player => (100, 10),
@@ -132,9 +136,7 @@ impl Entity {
         e.attack_spread_percent = obj.attack_spread_percent.unwrap_or(20);
         e.crit_chance_percent = obj.crit_chance_percent.unwrap_or(0);
         e.crit_damage_percent = obj.crit_damage_percent.unwrap_or(150);
-        if controller == EntityController::AI {
-            e.speed = speed_from_config(obj.speed);
-        }
+        e.speed = speed_from_config(obj.speed);
         e
     }
 
@@ -163,6 +165,11 @@ impl Entity {
 
     pub fn is_alive(&self) -> bool {
         self.current_health > 0
+    }
+
+    /// Below full health. A sleeping monster that's been hurt wakes on its next round.
+    pub fn is_hurt(&self) -> bool {
+        self.current_health < self.max_health
     }
     
     pub fn heal(&mut self, amount: u32) {

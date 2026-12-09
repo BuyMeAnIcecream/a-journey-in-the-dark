@@ -30,6 +30,11 @@ One figure Gemini drew too big for the others (the potion, as tall as a dwarf) g
 size with --fit INDEX:WxH, counting from 0:
 
     python3 tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20
+
+Figures that touch, with no empty column between them, are cut into equal columns with
+--cells N instead:
+
+    python3 tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2
 """
 import argparse
 
@@ -139,6 +144,9 @@ def main():
     parser.add_argument('--same-scale', action='store_true',
                         help='with --grid: shrink every figure as much as the biggest, so a '
                              'small one stays smaller than a big one')
+    parser.add_argument('--cells', type=int,
+                        help='cut the picture into this many equal columns, for figures that '
+                             'touch (a tail under the next one\'s club) instead of finding gaps')
     parser.add_argument('--fit', metavar='INDEX:WxH', action='append', default=[],
                         help='with --grid: drop lines until figure INDEX (from 0) is WxH, for '
                              'one Gemini drew too big for the rest; repeat for more')
@@ -154,7 +162,11 @@ def main():
         min_width = max(1, round(args.min_width * cols / im.width))
         im = sample_grid(im, cols, rows)
     key_out_magenta(im, exact=bool(args.grid))
-    runs = find_figures(im, min_width)
+    if args.cells:
+        runs = [(round(i * im.width / args.cells), round((i + 1) * im.width / args.cells))
+                for i in range(args.cells)]
+    else:
+        runs = find_figures(im, min_width)
     if not runs:
         raise SystemExit('No figures found. Is the background flat magenta?')
 

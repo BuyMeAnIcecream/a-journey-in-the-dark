@@ -10,10 +10,12 @@ Cargo.lock
 !assets/.gitkeep
 !/assets/dwarves.png
 !/assets/orcs.png
+!/assets/beasts.png
 !/assets/dungeon.png
 !/assets/objects.png
 !/assets/flames.png
 !/assets/shop.png
+!/assets/features.png
 !/assets/item_icons.png
 
 

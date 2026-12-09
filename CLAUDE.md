@@ -1,5 +1,19 @@
 # Notes for Claude
 
+## Branches: work goes into `dev`, `main` is live
+
+Every merge into `main` deploys to Railway and ends the games people are playing.
+
+- Start work from `origin/dev`, not `main` (`git fetch origin && git switch -c <branch> origin/dev`).
+  A worktree that was cut from `main` gets rebased onto `origin/dev` before its first commit.
+- Open pull requests into `dev`: `gh pr create --base dev`. Never leave the base to the
+  default, and never open one into `main` for feature work or a fix.
+- Never push or merge into `main` yourself. A release is a pull request from `dev` into
+  `main`, opened only when the user asks for a release, and merged with a merge commit
+  (`gh pr merge --merge`), never squash or rebase.
+- Don't deploy with `railway up`; Railway builds `main` on its own.
+- The README's "Branches and releases" section is the same process for people.
+
 ## Before you call a change done
 
 - `cargo test` passes and `cargo build` has no warnings. Don't add `cargo clippy` warnings
@@ -15,7 +29,7 @@
 - The server decides everything. The client sends commands and draws what comes back; it
   never works out a game rule itself (damage, who moves, what is walkable).
 - Commands are the `PlayerCommand` enum in `src/message.rs`, sent as
-  `{"action":"move_up"}` or `{"action":"buy","slot":1}`. A new one is a new variant there and
+  `{"action":"move_up"}` or `{"action":"use_feature","feature":2,"slot":1}`. A new one is a new variant there and
   a `sendCommand(...)` call on the client. Anything that doesn't parse is ignored.
 - One update (`GameUpdate` in `src/api.rs`) goes to every client in a room, so it never holds
   a value that differs per player. The client knows its own ID from the welcome message and
@@ -32,6 +46,14 @@
   must say "depth" for the first. Code still calls depths `level` in places (`GameState::level`,
   `LevelConfig`); in new code name it `depth`.
 - Players are dwarves, `EntityController::Player`; monsters are `EntityController::AI`.
+- The game's voice is fantasy that doesn't take itself too seriously, in the spirit of the
+  Munchkin card game: dry jokes, puns, a wink at the player. Write our own jokes, never lines
+  from Munchkin or any other game, and no ad slogans.
+- An item's `description` is what the item does, in plain words, then a short joke:
+  "Chance on hit to set a monster on fire. Orcs are mostly grease anyway." No numbers and no
+  stacking math, the way Risk of Rain 2 shows items; the numbers live in
+  `docs/design/items.md`. A player should still know what the item does from the first
+  sentence alone.
 
 ## Writing code here
 
@@ -46,7 +68,7 @@
 - Delete code you replace. No "Deprecated - no longer used" fields, no "for now" empty
   blocks, no debug borders or `console.log` left in. Git has the old version.
 - Keep functions small enough to read in one screen. `handle_command` hands each command to
-  its own function (`player_step`, `buy`, `confirm_stairs`), and `render()` draws one layer per
+  its own function (`player_step`, `use_feature`, `confirm_stairs`), and `render()` draws one layer per
   function; add new behaviour the same way rather than growing them.
 - Server logs go to stderr with a tag (`eprintln!("[WS] ...")`). Don't write log files.
 - A client feature is its own file: an IIFE that sets `window.Name` and has

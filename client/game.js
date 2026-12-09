@@ -1,5 +1,5 @@
 // The game client: the connection to the server, input, the HUD and drawing the game view.
-// Feature-sized parts live in their own files (level_flow.js, shop_menu.js, ...), loaded first.
+// Feature-sized parts live in their own files (level_flow.js, feature_menu.js, ...), loaded first.
 
 const TILE_SIZE = 32;
 const SPRITE_SHEET_TILE_SIZE = 32;
@@ -57,7 +57,7 @@ const BOP_PIXELS = 1;
 const REDRAW_MS = 125;
 
 function bopOffset(entity) {
-    if (entity.current_health === 0) return 0;
+    if (entity.current_health === 0 || entity.asleep) return 0;
     // Similar ids (player_0, player_1) must still get very different timings, so mix the hash
     let hash = 0;
     for (const ch of entity.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 2654435761) >>> 0;
@@ -112,7 +112,7 @@ function playerColor(entityId) {
 let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
-let itemInfo = new Map();  // item object_id -> { name, description, rarity, effect }
+let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -160,6 +160,7 @@ async function loadGameConfig() {
                     itemInfo.set(obj.id, {
                         name: obj.name,
                         description: obj.item.description || '',
+                        brokenDescription: obj.item.broken_description || obj.item.description || '',
                         rarity: obj.item.rarity || 'common',
                         effect: obj.item.effect,
                     });
@@ -350,15 +351,15 @@ function render() {
     if (webglLighting) webglLighting.resize();
 
     drawTiles(ctx);
-    // On the floor, from the bottom up: stairs, chests, shops (under the item a purchase
-    // drops onto them), then items (a chest's potion shows on the chest)
+    // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
+    // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
     if (gameState.stairs_position) {
         const [x, y] = gameState.stairs_position;
         if (inView(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
     }
     drawChests(ctx);
     drawFires(ctx);
-    drawShops(ctx);
+    drawFeatures(ctx);
     drawItems(ctx);
     drawCharacters(ctx);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
@@ -377,22 +378,70 @@ function drawTiles(ctx) {
     const v = lastViewport;
     for (let y = v.minY; y <= v.maxY; y++) {
         for (let x = v.minX; x <= v.maxX; x++) {
-            const tile = gameState.map[y] && gameState.map[y][x];
-            const at = toScreen(x, y);
-            const src = tile && spriteSource(getTileSpriteInfo(tile));
-            if (src) {
-                ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                    at.x, at.y, TILE_SIZE, TILE_SIZE);
-                continue;
-            }
-            const floor = tile && tile.walkable;
-            ctx.fillStyle = floor ? '#555555' : '#222222';
-            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
-            ctx.strokeStyle = floor ? '#777777' : '#444444';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+            const tile = tileAt(x, y);
+            if (!tile) continue;
+            if (!spriteSource(getTileSpriteInfo(tile))) drawPlainTile(ctx, tile, x, y);
+            else if (tile.walkable) drawFloor(ctx, tile, x, y);
+            else drawWall(ctx, tile, x, y);
         }
     }
+}
+
+function tileAt(x, y) {
+    return gameState.map[y] && gameState.map[y][x];
+}
+
+// Off the map counts as rock too
+function isRock(x, y) {
+    const tile = tileAt(x, y);
+    return !tile || !tile.walkable;
+}
+
+function drawPlainTile(ctx, tile, x, y) {
+    const at = toScreen(x, y);
+    ctx.fillStyle = tile.walkable ? '#555555' : '#222222';
+    ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+    ctx.strokeStyle = tile.walkable ? '#777777' : '#444444';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+}
+
+// A wall's face casts a shadow on the floor at its foot
+function drawFloor(ctx, tile, x, y) {
+    drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
+}
+
+// We look at the map from above and a little from the south. A wall with a room south of it
+// shows its front face; any other wall beside a room shows its top, with a lit rim on each
+// side that faces the room. Solid rock away from the rooms stays black, so the rooms stand out.
+function drawWall(ctx, tile, x, y) {
+    if (!isRock(x, y + 1)) {
+        drawSprite(ctx, wallLook('wall_face', x, y), x, y);
+        return;
+    }
+    if (!besideRoom(x, y)) return;
+    drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    if (!isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_rim_north'), x, y);
+    if (!isRock(x - 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_west'), x, y);
+    if (!isRock(x + 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_east'), x, y);
+}
+
+function besideRoom(x, y) {
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if (!isRock(x + dx, y + dy)) return true;
+        }
+    }
+    return false;
+}
+
+// A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
+// wall keeps its look as the view moves
+function wallLook(objectId, x, y) {
+    const looks = spriteFrames.get(objectId) || 1;
+    const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+    return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -417,12 +466,13 @@ function drawFires(ctx) {
     }
 }
 
-// A spent vending machine is dimmed like an opened chest
-function drawShops(ctx) {
-    for (const shop of gameState.shops || []) {
-        if (!inView(shop.x, shop.y)) continue;
-        drawSprite(ctx, getSpriteInfo(shop.object_id), shop.x, shop.y,
-            { brightness: shop.sold ? OPEN_CHEST_BRIGHTNESS : 1 });
+// Vending machines, gambling machines, shrines and anvils. A spent one (a vending machine that
+// sold its item, a shrine that gave its blessing) is dimmed like an opened chest.
+function drawFeatures(ctx) {
+    for (const feature of gameState.features || []) {
+        if (!inView(feature.x, feature.y)) continue;
+        drawSprite(ctx, getSpriteInfo(feature.object_id), feature.x, feature.y,
+            { brightness: feature.spent ? OPEN_CHEST_BRIGHTNESS : 1 });
     }
 }
 
@@ -515,11 +565,11 @@ function drawStatuses(ctx, entity, x, y) {
     }
 }
 
-// The UI canvas, above the lighting so the dark never hides it: the shop menu, then damage
+// The UI canvas, above the lighting so the dark never hides it: a feature's menu, then damage
 // numbers and gold pickups
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
-    window.ShopMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
+    window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
         const info = getSpriteInfo(objectId);
         return {
             sheet: getSpriteSheet(info.sprite_sheet),
@@ -527,6 +577,7 @@ function drawUi() {
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
     });
+    window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
@@ -658,54 +709,55 @@ function updateHealthBar() {
     updateItemBar(player);
 }
 
-// The items you carry, as icons with a count, under your stats. Hovering one says what it does.
-// Rebuilt only when what you carry changes. Dead players aren't sent, so a fallen dwarf's
-// bar stays as it was.
+// The items you carry, as icons with a count, under your stats, then the ones that broke (a
+// canary that saved you), greyed out. Hovering one says what it does. Rebuilt only when what
+// you carry changes. Dead players aren't sent, so a fallen dwarf's bar stays as it was.
 function updateItemBar(player) {
     const bar = document.getElementById('itemBar');
     if (!bar) return;
     const items = Object.entries(player.items || {});
-    const key = JSON.stringify([items, player.canaries_left || 0]);
+    const broken = Object.entries(player.broken_items || {});
+    const key = JSON.stringify([items, broken]);
     if (bar.dataset.key === key) return;
     bar.dataset.key = key;
     bar.innerHTML = '';
     const about = document.getElementById('itemAbout');
-    if (about) about.textContent = items.length ? 'Hover an item to see what it does.' : '';
-    if (items.length === 0) {
-        bar.innerHTML = '<div class="item-empty">None yet. Chests and the vending machine have them.</div>';
+    if (about) about.textContent = items.length || broken.length ? 'Hover an item to see what it does.' : '';
+    if (items.length === 0 && broken.length === 0) {
+        bar.innerHTML = '<div class="item-empty">None yet. Chests, machines and anvils have them.</div>';
         return;
     }
-    for (const [id, count] of items) {
-        const info = itemInfo.get(id) || { name: id, description: '', rarity: 'common' };
-        const sprite = getSpriteInfo(id);
-        const slot = document.createElement('div');
-        slot.className = `item-slot ${info.rarity}`;
-        slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
-        slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
-        let extra = '';
-        if (info.effect === 'cheat_death') {
-            const left = player.canaries_left || 0;
-            extra = ` ${left} left on this depth.`;
-            if (left === 0) slot.classList.add('spent');
-        }
-        if (count > 1) {
-            const badge = document.createElement('span');
-            badge.className = 'item-count';
-            badge.textContent = `x${count}`;
-            slot.appendChild(badge);
-        }
-        const title = count > 1 ? `${info.name} x${count}` : info.name;
-        slot.setAttribute('aria-label', `${title}. ${info.description}${extra}`);
-        slot.addEventListener('mouseenter', () => {
-            if (!about) return;
-            about.innerHTML = '';
-            const name = document.createElement('b');
-            name.className = info.rarity;
-            name.textContent = title;
-            about.append(name, document.createElement('br'), info.description + extra);
-        });
-        bar.appendChild(slot);
+    for (const [id, count] of items) bar.appendChild(itemSlot(id, count, false, about));
+    for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
+}
+
+// One icon in the item bar: `count` copies of item `id`, greyed out if they broke
+function itemSlot(id, count, broken, about) {
+    const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
+    const sprite = getSpriteInfo(id);
+    const slot = document.createElement('div');
+    slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
+    slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
+    slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
+    if (count > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'item-count';
+        badge.textContent = `x${count}`;
+        slot.appendChild(badge);
     }
+    const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
+    const title = count > 1 ? `${name} x${count}` : name;
+    const text = broken ? info.brokenDescription : info.description;
+    slot.setAttribute('aria-label', `${title}. ${text}`);
+    slot.addEventListener('mouseenter', () => {
+        if (!about) return;
+        about.innerHTML = '';
+        const label = document.createElement('b');
+        label.className = info.rarity;
+        label.textContent = title;
+        about.append(label, document.createElement('br'), text);
+    });
+    return slot;
 }
 
 // Play what happened since the last update: first any blows the players struck, then the
@@ -791,7 +843,7 @@ function playStateSounds(prev, next) {
     const was = me(prev);
     const now = me(next);
     if (!was || !now) return;
-    // Gold only goes down by buying
+    // Gold only goes down by buying or gambling
     if (now.gold < was.gold) window.Sound.play('buy');
     // One square further: a footstep, left foot then right
     if (Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y)) === 1) {
@@ -876,15 +928,18 @@ function spriteSheetsFor(state) {
     }
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);
+    for (const piece of ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow']) {
+        names.add(getSpriteInfo(piece).sprite_sheet);
+    }
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);
     names.add(getSpriteInfo('burning').sprite_sheet);
     for (const e of state.entities) names.add(getVariantSpriteInfo(e.object_id, e.variant).sprite_sheet);
     for (const c of state.consumables) names.add(getSpriteInfo(c.object_id).sprite_sheet);
     for (const c of state.chests) names.add(getSpriteInfo(c.object_id, c.is_open).sprite_sheet);
-    for (const shop of state.shops || []) {
-        names.add(getSpriteInfo(shop.object_id).sprite_sheet);
-        for (const item of shop.items) names.add(getSpriteInfo(item.object_id).sprite_sheet);
+    for (const feature of state.features || []) {
+        names.add(getSpriteInfo(feature.object_id).sprite_sheet);
+        for (const item of feature.items) names.add(getSpriteInfo(item.object_id).sprite_sheet);
     }
     return names;
 }
@@ -921,8 +976,8 @@ async function handleGameStateUpdate(newGameState) {
 
     // "You died" screen: shown while we're dead, gone when we're back
     window.DeathScreen.update(gameState, myPlayerId);
-    // The shop menu closes once its shop is spent or we've left it
-    window.ShopMenu.update(gameState, myPlayerId);
+    // A feature's menu closes once it's spent or we've left it
+    window.FeatureMenu.update(gameState, myPlayerId);
     // The stairs prompt, the card between levels, the boss's health and the victory screen
     window.LevelFlow.update(gameState, myPlayerId);
 
@@ -932,7 +987,7 @@ async function handleGameStateUpdate(newGameState) {
     render();
 }
 
-// Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'buy', slot: 1 }
+// Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'use_feature', feature: 2, slot: 1 }
 function sendCommand(command) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command));
 }
@@ -1100,36 +1155,38 @@ function isBlockedMove(action) {
     return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
 }
 
-// The key hint under the game: how to move, or, while the shop menu is open, how to choose,
-// buy and leave. Kept outside the game view so it never covers anything.
+// The key hint under the game: how to move, or, while a feature's menu is open, how to
+// choose, use it and leave. Kept outside the game view so it never covers anything.
 function updateControlsHint() {
     const el = document.getElementById('controls');
     if (!el) return;
     const key = k => `<kbd>${k}</kbd>`;
-    const shop = window.ShopMenu.hint(gameState, myPlayerId);
+    const menu = window.FeatureMenu.hint(gameState, myPlayerId);
     let html;
-    if (!shop) {
+    if (!menu) {
         html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>`;
     } else {
-        const buy = shop.canBuy
-            ? `<span class="group">${key('W')} Buy</span>`
-            : `<span class="group"><span class="unavailable">${key('W')} Buy</span> <span class="need">need ${shop.missing} more gold</span></span>`;
-        html = `<span class="group">${key('A')}${key('D')} Choose</span>${buy}<span class="group">${key('S')} Leave</span>`;
+        const note = menu.note ? ` <span class="need">${menu.note}</span>` : '';
+        const use = menu.ok
+            ? `<span class="group">${key('Space')} ${menu.verb}${note}</span>`
+            : `<span class="group"><span class="unavailable">${key('Space')} ${menu.verb}</span> <span class="need">${menu.why}</span></span>`;
+        const choose = menu.choose ? `<span class="group">${key('A')}${key('D')} Choose</span>` : '';
+        html = `${choose}${use}<span class="group">${key('Esc')} Leave</span>`;
     }
     html += `<span class="group">${key('M')} ${window.Sound.isMuted() ? 'Sound on' : 'Mute'}</span>`;
     if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
     el.dataset.html = html;
     el.innerHTML = html;
-    el.classList.toggle('shopping', !!shop);
+    el.classList.toggle('using-feature', !!menu);
 }
 
-// The unsold shop the move would bump into, if any
-function shopInTheWay(action) {
-    if (!gameState || !myPlayerId) return null;
+// The index of the unspent room feature the move would bump into, or -1
+function featureInTheWay(action) {
+    if (!gameState || !myPlayerId) return -1;
     const me = gameState.entities.find(e => e.id === myPlayerId);
-    if (!me) return null;
+    if (!me) return -1;
     const [dx, dy] = STEPS[action] || [0, 0];
-    return (gameState.shops || []).find(s => !s.sold && s.x === me.x + dx && s.y === me.y + dy) || null;
+    return (gameState.features || []).findIndex(f => !f.spent && f.x === me.x + dx && f.y === me.y + dy);
 }
 
 function sendMovementCommand() {
@@ -1160,10 +1217,10 @@ function sendMovementCommand() {
         }
     }
     
-    // Bumping into a vending machine opens its menu instead of moving
-    const shop = action && shopInTheWay(action);
-    if (shop) {
-        window.ShopMenu.open(shop);
+    // Bumping into a room feature opens its menu instead of moving
+    const feature = action ? featureInTheWay(action) : -1;
+    if (feature >= 0) {
+        window.FeatureMenu.open(feature);
         stopMovementInterval();
         keysPressed.clear();
         render();
@@ -1239,7 +1296,7 @@ function stopMovementInterval() {
 }
 
 function setupInputHandlers() {
-    const keysFromMenu = new Set();  // keys pressed while the shop menu was open, until let go
+    const keysFromMenu = new Set();  // keys pressed while a feature's menu was open, until let go
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
@@ -1259,12 +1316,13 @@ function setupInputHandlers() {
             keysPressed.clear();
             return;
         }
-        // A key pressed in the shop menu (S to leave, say) doesn't walk once the menu closes,
-        // even while it's still held
-        if (keysFromMenu.has(e.key) && !window.ShopMenu.isOpen()) return;
-        // While the shop menu is open, it has the controls and the game waits
-        if (window.ShopMenu.isOpen()) keysFromMenu.add(e.key);
-        if (window.ShopMenu.handleKey(e, gameState, myPlayerId, (slot) => sendCommand({ action: 'buy', slot }))) {
+        // A key pressed in a feature's menu (Space to use it, say) doesn't wait or walk once the menu
+        // closes, even while it's still held
+        if (keysFromMenu.has(e.key) && !window.FeatureMenu.isOpen()) return;
+        // While a feature's menu is open, it has the controls and the game waits
+        if (window.FeatureMenu.isOpen()) keysFromMenu.add(e.key);
+        const useFeature = (feature, slot) => sendCommand({ action: 'use_feature', feature, slot });
+        if (window.FeatureMenu.handleKey(e, gameState, myPlayerId, useFeature)) {
             e.preventDefault();
             render();
             return;

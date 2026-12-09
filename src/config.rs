@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use crate::dungeon::Corridors;
+use crate::feature::FeatureKind;
 use crate::game_object::GameObject;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -18,6 +20,34 @@ pub struct LevelConfig {
     /// wins the game, so it belongs on the last level. Its health is multiplied by the party size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boss: Option<String>,
+    /// Corridors added once every room can be reached, so there's a way round
+    #[serde(default = "default_extra_corridors")]
+    pub extra_corridors: u32,
+    /// Chance in percent that a corridor is two squares wide
+    #[serde(default = "default_wide_corridor_percent")]
+    pub wide_corridor_percent: u32,
+    /// Pockets off the corridors with something in them (none if left out)
+    #[serde(default)]
+    pub alcoves: u32,
+    /// What an alcove can hold, by object id, one picked at random for each: a monster
+    /// (asleep), gold (a pile the size of the gold object's `gold_min`..`gold_max`), or
+    /// anything else to pick up, like a potion
+    #[serde(default)]
+    pub alcove_contents: Vec<String>,
+}
+
+fn default_extra_corridors() -> u32 {
+    Corridors::default().extra
+}
+
+fn default_wide_corridor_percent() -> u32 {
+    Corridors::default().wide_percent
+}
+
+impl LevelConfig {
+    pub fn corridors(&self) -> Corridors {
+        Corridors { extra: self.extra_corridors, wide_percent: self.wide_corridor_percent }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -29,6 +59,78 @@ pub struct GameConfig {
     pub progression: Progression,
     #[serde(default)]
     pub party: PartyScaling,
+    #[serde(default)]
+    pub room_features: RoomFeatures,
+}
+
+/// What stands in the rooms besides chests, and the numbers each feature uses.
+/// See docs/design/rooms.md.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct RoomFeatures {
+    /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine
+    /// or an anvil, picked at random. Chests are placed apart from this.
+    pub percent: u32,
+    /// How likely each kind is when a room gets a feature, against the others: a kind with
+    /// weight 2 turns up twice as often as one with weight 1, and 0 leaves it out.
+    pub shop_weight: u32,
+    pub gamble_weight: u32,
+    pub shrine_weight: u32,
+    pub anvil_weight: u32,
+    /// How many items a vending machine offers to choose from
+    pub shop_items: usize,
+    /// How many items an anvil offers to choose from
+    pub anvil_items: usize,
+    /// Share of chests that are mimics: a monster that wakes when you try to open it
+    pub mimic_percent: u32,
+    /// What a gambling machine's first pull costs. Every pull doubles it, whoever pulls.
+    pub gamble_first_price: u32,
+    /// Chance a pull wins an item (picked by rarity, like a chest's)
+    pub gamble_win_percent: u32,
+    /// How many items a gambling machine pays out before it's used up
+    pub gamble_prizes: u32,
+    /// Share of your max health a shrine takes, out of your current health (max health stays).
+    /// It never takes your last point.
+    pub shrine_sacrifice_percent: u32,
+    /// The shrine's blessings; you get one of the three at random
+    pub shrine_defense: i32,
+    pub shrine_max_health: u32,
+    /// Added to the dwarf's speed (1.0 = one action a round, at most 2)
+    pub shrine_speed: f32,
+}
+
+impl RoomFeatures {
+    /// How likely `kind` is when a room gets a feature, against the other kinds
+    pub fn weight(&self, kind: FeatureKind) -> u32 {
+        match kind {
+            FeatureKind::Shop => self.shop_weight,
+            FeatureKind::Gamble => self.gamble_weight,
+            FeatureKind::Shrine => self.shrine_weight,
+            FeatureKind::Anvil => self.anvil_weight,
+        }
+    }
+}
+
+impl Default for RoomFeatures {
+    fn default() -> Self {
+        Self {
+            percent: 85,
+            shop_weight: 2,
+            gamble_weight: 2,
+            shrine_weight: 1,
+            anvil_weight: 2,
+            mimic_percent: 20,
+            shop_items: 3,
+            anvil_items: 1,
+            gamble_first_price: 5,
+            gamble_win_percent: 30,
+            gamble_prizes: 2,
+            shrine_sacrifice_percent: 40,
+            shrine_defense: 2,
+            shrine_max_health: 15,
+            shrine_speed: 0.1,
+        }
+    }
 }
 
 /// How a depth grows with the party, so two or more dwarves get a fight too. Each dwarf after
@@ -46,7 +148,7 @@ pub struct PartyScaling {
 
 impl Default for PartyScaling {
     fn default() -> Self {
-        Self { extra_monsters_percent: 70, extra_health_percent: 30, extra_chests_percent: 75 }
+        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75 }
     }
 }
 
@@ -84,7 +186,7 @@ pub struct Progression {
 
 impl Default for Progression {
     fn default() -> Self {
-        Self { xp_first_level: 5, xp_growth: 1.5, health_per_level: 10, attack_per_level: 1, heal_percent: 30 }
+        Self { xp_first_level: 5, xp_growth: 1.5, health_per_level: 10, attack_per_level: 1, heal_percent: 25 }
     }
 }
 

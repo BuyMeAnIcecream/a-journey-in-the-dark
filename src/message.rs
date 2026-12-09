@@ -35,7 +35,7 @@ pub struct GameMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_pos: Option<[usize; 2]>,
     /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
-    /// "ignite", "frost", "spilled", "canary", "heal", "item"
+    /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
     /// A short word to float over the tile instead of the number ("Spilled!", "SAVED")
@@ -193,7 +193,7 @@ impl GameMessage {
 }
 
 /// What a client can ask for, as JSON with its name in "action": `{"action":"move_up"}`,
-/// `{"action":"buy","slot":1}`. Anything else doesn't parse and is ignored.
+/// `{"action":"use_feature","feature":2,"slot":1}`. Anything else doesn't parse and is ignored.
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PlayerCommand {
@@ -203,8 +203,9 @@ pub enum PlayerCommand {
     MoveRight,
     /// Let the moment pass without moving (space): your action for the round in a fight
     Wait,
-    /// Buy item `slot` from the shop next to you
-    Buy { slot: usize },
+    /// Use room feature number `feature` (its index in the update's `features`), standing next
+    /// to it: buy or trade for its item `slot`, pull the gambling machine, pray at the shrine
+    UseFeature { feature: usize, #[serde(default)] slot: usize },
     /// Take the whole party down the stairs you stand on
     ConfirmStairs,
     /// After a win: start a new run

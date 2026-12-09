@@ -7,16 +7,19 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 ## Features
 
 - **Three depths and a boss.** Rooms and corridors are generated fresh for each depth (the code and `game_config.toml` call them levels). Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last depth's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from depth 1.
+- **Corridors with a way round.** Once every room can be reached, a few more corridors join rooms that are close together but a long walk apart, so a dead end rarely means walking all the way back, and in co-op you can split up or come at a fight from behind. About a third of corridors are two squares wide, room for two dwarves to pass. Each depth sets these with `extra_corridors` and `wide_corridor_percent` in `game_config.toml` (2 and 33 if left out).
+- **Alcoves.** Small round caves off the corridors, 5 or 7 squares across, each reached by a passage a square or two long and with something in the middle: a pile of gold, a potion, or a giant rat asleep. A sleeping monster does nothing and doesn't start a fight until a dwarf stands right next to it or it gets hurt, and waking takes its turn, so creeping up on it gets you the first blow. Each depth sets how many with `alcoves` and what they can hold with `alcove_contents` (object ids; a monster sleeps, gold is a pile of `gold_min` to `gold_max` from the gold object, anything else lies there to pick up). Left out, a depth has none.
 - **Four kinds of monster.** Orc squires and giant rats are quick and frail, orcs are the steady middle, and trolls (from depth 2) are slow, tough and hit hard. Each depth's mix and how many share a room are its `allowed_monsters` and `min_monsters_per_room`/`max_monsters_per_room` in `game_config.toml`.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
-- **The dungeon grows with the party.** Each dwarf after the first brings 70% more monsters, 30% more health for every monster and 75% more chests, set by `extra_monsters_percent`, `extra_health_percent` and `extra_chests_percent` in the `[party]` section of `game_config.toml`. A friend who joins mid-depth gets their share at once, the monsters placed out of everyone's reach. Someone leaving doesn't shrink the depth. The Warchief is apart: his health is multiplied by the party size.
+- **The dungeon grows with the party.** Each dwarf after the first brings 60% more monsters, 20% more health for every monster and 75% more chests, set by `extra_monsters_percent`, `extra_health_percent` and `extra_chests_percent` in the `[party]` section of `game_config.toml`. A friend who joins mid-depth gets their share at once, the monsters placed out of everyone's reach. Someone leaving doesn't shrink the depth. The Warchief is apart: his health is multiplied by the party size.
 - **Walk freely, fight in turns.** Out of a fight, each dwarf walks freely and nobody waits for anyone. A dwarf with a monster within 5 tiles (the range at which monsters start chasing) is in a fight: everyone in a fight takes one action, then the monsters take theirs. Walking into range counts as your first fight move, and a dwarf who steps out of range with their fight move can't step back in until the round is over. Dwarves who aren't in the fight keep walking and don't hold it up. While nobody is fighting, the monsters get a round for every step per dwarf in the game, so they still wander; solo, that's every step, as before. Space waits: in a fight it's your move for the round (handy when teammates box you in); out of one it lets the monsters take a step. A player who drops out is shown as away and doesn't hold up the others.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
-- **Dwarf levels.** Every kill gives the whole party XP (a giant rat or Orc squire 1, an Orc 3, a troll 6), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
-- **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 12 gold, uncommons 20, rares 35). They show under your stats, with what each does when you hover it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
-- **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range and chance of dropping a potion (`potion_drop_percent`, 25 if left out) are set in `game_config.toml`. Monsters walk around closed chests.
-- **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
+- **Dwarf levels.** Every kill gives the whole party XP (a giant rat or Orc squire 1, an Orc 3, a troll 6), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 25% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
+- **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 18 gold, uncommons 30, rares 50). They show under your stats; hovering one says what it does, without numbers, the way Risk of Rain 2 does it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
+- **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range, chance of dropping a potion (`potion_drop_percent`, 25 if left out; every monster sets 15 now) and chance of dropping an item (`item_drop_percent`, 0 if left out) are set in `game_config.toml`. Monsters walk around closed chests and room features.
+- **Room features.** 85% of rooms have one of four things to use (shrines turn up half as often as the others; the `*_weight` settings set the mix). Bump into it to open its menu: A and D choose, Space uses it, Esc leaves, and none of it uses your turn (with no menu open, Space is still Wait). A **vending machine** sells one of three items (anything with a `price` in `game_config.toml`), then goes dark and drops the item onto itself. A **gambling machine** costs 5 gold a pull, doubling with every pull, for a 30% chance of an item, until it has paid out 2. Anything used up is greyed out and can be walked over, like an opened chest. A **shrine** takes health worth 40% of your max health (your max stays the same) for one random blessing (+2 defense, +15 max health or +0.1 speed), once. An **anvil** offers one item and swaps a random item of yours for it, as often as you like. The numbers are in the `[room_features]` section of `game_config.toml`; the rules are in [docs/design/rooms.md](docs/design/rooms.md).
+- **Mimics.** About one chest in five is a mimic (`mimic_percent`). Try to open it and it becomes a monster that fights you; killing it drops an item half the time (`item_drop_percent` on the `mimic` object).
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** A WebGL layer adds a pulsing light around the player.
@@ -39,17 +42,17 @@ cargo run -- 3001
 
 A player who disconnects keeps their character for two minutes. Set `REJOIN_GRACE_SECS` to change that.
 
+To try the room features by hand, set `SANDBOX=1`. Every new game then starts in one quiet room with a vending machine, a gambling machine, two shrines, an anvil, a chest and a mimic, and each dwarf arrives with 500 gold and three items. Its stairs lead to the real depth 2.
+
+```bash
+SANDBOX=1 cargo run -- 3001
+```
+
 ### Hosting
 
 The game runs on [Railway](https://railway.com), in the `a-journey-in-the-dark` project (service `game`), at <https://game-production-fab60a17.up.railway.app>. The `Dockerfile` builds the server and ships it with `game_config.toml`, `client/` and `assets/`; it listens on the `PORT` Railway gives it.
 
-To deploy what's in your checkout (log in once with `railway login`, and link the folder with `railway link` if it isn't yet):
-
-```bash
-railway up
-```
-
-The upload leaves out what git ignores, and `.railwayignore` also leaves out what the server doesn't need (the art sources, docs and tools). Never deploy with `--no-gitignore`: it would send along any 32rogues sheets in your `assets/`, and the server would hand them to anyone who asks, which their license forbids. `.dockerignore` keeps them out of a local `docker build` too.
+Railway deploys `main`: every merge into `main` builds and ships it, and nothing else does (see [Branches and releases](#branches-and-releases)). That needs the `game` service's source set to this repository's `main` branch in Railway's settings; until it is, a merge deploys nothing. Don't deploy from your checkout with `railway up`: it would ship whatever is on your disk, and the next merge into `main` would replace it anyway. The build clones the repo, so it only ever has what git tracks, which keeps any 32rogues sheets in your `assets/` off the server (their license forbids handing them out). `.dockerignore` keeps them out of a local `docker build` too.
 
 Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
 
@@ -63,19 +66,29 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 |---|---|---|---|
 | `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
 | `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
-| `dungeon.png` | the wall, eight floors, the stairs | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
+| `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
+| `dungeon.png` | eight floors and the stairs; the wall pieces: three wall tops, four front faces, three lit rims and the shadow under a face | floors and stairs: `art/tiles-source.jpeg`; wall pieces: drawn pixel by pixel in palette colors | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png`, then `python3 tools/draw_walls.py` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
 | `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
+| `features.png` | the gambling machine, the shrine, the anvil and the mimic | `art/features-source.jpeg` | `tools/cut_sprites.py art/features-source.jpeg assets/features.png --grid 128x32 --same-scale` |
 
-Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, and `--fit INDEX:WxH` sets one figure's size by hand.
+Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
 
-The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Only the giant rat and the troll still use it (`monsters.png`), until their own sprites are ready; without the pack they draw as coloured squares. Never send it to an image model.
+The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The floors are cut one palette step lighter than drawn, so the shadow shows on them.
+
+The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Nothing in the game uses it any more; never send it to an image model.
 
 ### Balancing
 
 `cargo run --release -- sim` has bots play thousands of runs with the current config and reports win rates, deaths by depth, damage by source and more. What we aim for, how the bot plays and what it has found are in [docs/design/balance.md](docs/design/balance.md).
+
+## Branches and releases
+
+- **`dev`** is where work lands. Branch from `dev`, and open pull requests into `dev`.
+- **`main`** is what's live. It only changes when `dev` is ready to ship: open a pull request from `dev` into `main` and merge it with a merge commit (not squash or rebase, so `dev`'s commits land on `main` as they are and each release shows as one merge commit). Railway deploys it within a few minutes, which ends any games in progress, so release when nobody is mid-run.
+- Nothing is pushed or merged into `main` directly, fixes included: they go into `dev` first and ship with the next release.
 
 ## Editing content
 
@@ -86,7 +99,7 @@ The sheets made before this art came from the [32rogues](https://sethbb.itch.io/
 The script creates a Python virtual environment in `tools/` and opens the editor. It has two tabs:
 
 - **Game Objects:** edit tiles, characters, items and their properties, and click on the sprite sheet to pick each object's sprite.
-- **Level Editor:** set room counts, monsters per room, chest counts and which monsters can appear on each level, and preview a generated map.
+- **Level Editor:** set room counts, monsters per room, chest counts, extra and wide corridors, alcoves and what's in them, and which monsters can appear on each level, and preview a generated map.
 
 Changes are saved to `game_config.toml`, which the server reads on startup (it won't start without it). Saving drops any comments in the file.
 
@@ -97,13 +110,15 @@ src/
 ├── main.rs            HTTP and WebSocket server (axum), port selection
 ├── api.rs             rooms, WebSocket session per player, rejoin tokens
 ├── game_state.rs      turns, players, levels, restarts
+├── game_state/features.rs  placing room features and mimics, and using each kind
+├── game_state/sandbox.rs   the test room you get with `SANDBOX=1`
 ├── map_generator.rs   dungeon generation and monster and chest placement
 ├── ai.rs              monster turns and pathfinding
 ├── combat.rs          blows, item effects, burning and bleeding, and every way to die
 ├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
 ├── sim.rs             the balance simulator: bots play whole runs (`cargo run --release -- sim`)
 ├── chest.rs, consumable.rs
-├── shop.rs            vending machines: what they sell, one purchase each
+├── feature.rs         room features: vending machine, gambling machine, shrine, anvil
 └── game_object/       data-driven object registry and schema
 client/
 ├── session.js         start screen, room codes, rejoin token
@@ -111,15 +126,18 @@ client/
 ├── gameconsole.js     the message log
 ├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── death_screen.js    the "You died" screen
-├── shop_menu.js       the vending machine's pick-one menu
+├── feature_menu.js    the menu a room feature opens: buy, pull, pray or trade
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
+├── sleep_marks.js     the "z" over a monster asleep in an alcove
 ├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  lighting overlay
 tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
+├── cut_tiles.py       cuts the generated map tiles into dungeon.png
+├── draw_walls.py      draws the wall pieces into dungeon.png
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites

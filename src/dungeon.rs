@@ -1,3 +1,4 @@
+use rand::seq::SliceRandom;
 use rand::Rng;
 use crate::tile::Tile;
 use crate::tile_registry::TileRegistry;
@@ -8,6 +9,29 @@ pub struct Room {
     pub y: usize,
     pub width: usize,
     pub height: usize,
+}
+
+impl Room {
+    fn center(&self) -> (usize, usize) {
+        (self.x + self.width / 2, self.y + self.height / 2)
+    }
+}
+
+/// How a depth's rooms are joined (`extra_corridors` and `wide_corridor_percent` in a level
+/// of game_config.toml).
+#[derive(Clone, Copy, Debug)]
+pub struct Corridors {
+    /// Corridors added once every room is reachable, so there's a way round instead of
+    /// walking back down the corridor you came by
+    pub extra: u32,
+    /// Chance in percent that a corridor is two squares wide, room for dwarves to pass
+    pub wide_percent: u32,
+}
+
+impl Default for Corridors {
+    fn default() -> Self {
+        Self { extra: 2, wide_percent: 33 }
+    }
 }
 
 #[derive(Clone)]
@@ -22,23 +46,23 @@ pub struct Dungeon {
 }
 
 impl Dungeon {
-    
-    pub fn new_with_room_count(width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Self {
-        // Get all wall tiles from registry, default to wall_dirt_top if none found
-        let wall_tiles = registry.get_wall_tiles();
-        let default_wall = if wall_tiles.is_empty() {
-            registry.get_wall_dirt_top()
-        } else {
-            // Use first wall tile as default
-            wall_tiles[0].clone()
-        };
-        
-        let mut tiles = vec![vec![default_wall; width]; height];
-        let rooms = Self::generate_rooms(&mut tiles, width, height, registry, min_rooms, max_rooms);
+    pub fn new_with_room_count(width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32, corridors: Corridors) -> Self {
+        let wall = registry.get_wall_tiles().into_iter().next().unwrap_or_else(|| registry.get_wall_dirt_top());
+        let mut floors = registry.get_walkable_tiles();
+        if floors.is_empty() {
+            floors.push(registry.get_floor_dark());
+        }
+        let mut tiles = vec![vec![wall; width]; height];
+        let rooms = Self::generate_rooms(&mut tiles, width, height, &floors, min_rooms, max_rooms);
+        let mut rng = rand::thread_rng();
+        for (a, b) in plan_links(&rooms, corridors.extra as usize) {
+            let wide = rng.gen_ratio(corridors.wide_percent.min(100), 100);
+            carve_corridor(&mut tiles, rooms[a].center(), rooms[b].center(), wide, &floors);
+        }
         Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new() }
     }
 
-    fn generate_rooms(tiles: &mut [Vec<Tile>], width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32) -> Vec<Room> {
+    fn generate_rooms(tiles: &mut [Vec<Tile>], width: usize, height: usize, floors: &[Tile], min_rooms: u32, max_rooms: u32) -> Vec<Room> {
         let mut rng = rand::thread_rng();
         // Generate rooms based on level config
         let num_rooms = rng.gen_range(min_rooms..=max_rooms) as usize;
@@ -92,195 +116,23 @@ impl Dungeon {
             });
 
             if !overlaps {
-                // Carve out oval/elliptical room using all walkable tiles from registry
-                let floor_tiles = registry.get_walkable_tiles();
-                
-                // Calculate ellipse center and radii
+                // An oval room
                 let center_x = x as f32 + room_width as f32 / 2.0;
                 let center_y = y as f32 + room_height as f32 / 2.0;
                 let radius_x = room_width as f32 / 2.0;
                 let radius_y = room_height as f32 / 2.0;
-                
-                // Carve out oval shape
-                if !floor_tiles.is_empty() {
-                    for dy in 0..room_height {
-                        for dx in 0..room_width {
-                            // Check if point is inside ellipse: ((x-cx)^2/rx^2) + ((y-cy)^2/ry^2) <= 1
-                            let px = x as f32 + dx as f32 + 0.5;
-                            let py = y as f32 + dy as f32 + 0.5;
-                            let dx_norm = (px - center_x) / radius_x;
-                            let dy_norm = (py - center_y) / radius_y;
-                            let dist_sq = dx_norm * dx_norm + dy_norm * dy_norm;
-                            
-                            // Only carve if inside ellipse (with slight margin for smoother edges)
-                            if dist_sq <= 1.0 {
-                                // Randomly select from all available floor tiles
-                                let floor_idx = rng.gen_range(0..floor_tiles.len());
-                                let mut tile = floor_tiles[floor_idx].clone();
-                                // Randomize sprite if tile has multiple sprites
-                                tile.randomize_sprite();
-                                tiles[y + dy][x + dx] = tile;
-                            }
-                        }
-                    }
-                } else {
-                    // Fallback: use default floor if no walkable tiles found
-                    let mut default_floor = registry.get_floor_dark();
-                    default_floor.randomize_sprite();
-                    for dy in 0..room_height {
-                        for dx in 0..room_width {
-                            // Check if point is inside ellipse
-                            let px = x as f32 + dx as f32 + 0.5;
-                            let py = y as f32 + dy as f32 + 0.5;
-                            let dx_norm = (px - center_x) / radius_x;
-                            let dy_norm = (py - center_y) / radius_y;
-                            let dist_sq = dx_norm * dx_norm + dy_norm * dy_norm;
-                            
-                            if dist_sq <= 1.0 {
-                                tiles[y + dy][x + dx] = default_floor.clone();
-                                tiles[y + dy][x + dx].randomize_sprite();
-                            }
+                for dy in 0..room_height {
+                    for dx in 0..room_width {
+                        let dx_norm = (x as f32 + dx as f32 + 0.5 - center_x) / radius_x;
+                        let dy_norm = (y as f32 + dy as f32 + 0.5 - center_y) / radius_y;
+                        if dx_norm * dx_norm + dy_norm * dy_norm <= 1.0 {
+                            tiles[y + dy][x + dx] = random_floor(floors);
                         }
                     }
                 }
                 rooms.push(room);
             }
         }
-        
-        // Connect rooms with corridors using minimum spanning tree (MST) for shorter paths
-        // This ensures all rooms are connected with minimal total path length
-        if rooms.len() > 1 {
-            let floor_tiles = registry.get_walkable_tiles();
-            let default_floor = if floor_tiles.is_empty() {
-                registry.get_floor_dark()
-            } else {
-                floor_tiles[0].clone()
-            };
-            
-            // Calculate distances between all room pairs
-            let mut distances: Vec<(usize, usize, usize)> = Vec::new();
-            for i in 0..rooms.len() {
-                for j in (i + 1)..rooms.len() {
-                    let center1_x = rooms[i].x + rooms[i].width / 2;
-                    let center1_y = rooms[i].y + rooms[i].height / 2;
-                    let center2_x = rooms[j].x + rooms[j].width / 2;
-                    let center2_y = rooms[j].y + rooms[j].height / 2;
-                    
-                    // Use Manhattan distance (L1) for path length estimation
-                    let dx = center1_x.abs_diff(center2_x);
-                    let dy = center1_y.abs_diff(center2_y);
-                    let distance = dx + dy;
-                    
-                    distances.push((i, j, distance));
-                }
-            }
-            
-            // Sort by distance (shortest first)
-            distances.sort_by_key(|&(_, _, dist)| dist);
-            
-            // Use Union-Find (Disjoint Set Union) for MST
-            let mut parent: Vec<usize> = (0..rooms.len()).collect();
-            
-            fn find(parent: &mut [usize], x: usize) -> usize {
-                if parent[x] != x {
-                    parent[x] = find(parent, parent[x]);
-                }
-                parent[x]
-            }
-            
-            fn union(parent: &mut [usize], x: usize, y: usize) -> bool {
-                let root_x = find(parent, x);
-                let root_y = find(parent, y);
-                if root_x != root_y {
-                    parent[root_y] = root_x;
-                    true
-                } else {
-                    false
-                }
-            }
-            
-            // Build MST: connect rooms with shortest paths first
-            for (i, j, _) in distances {
-                if union(&mut parent, i, j) {
-                    // Connect these two rooms
-                    let room1 = &rooms[i];
-                    let room2 = &rooms[j];
-                    
-                    let center1_x = room1.x + room1.width / 2;
-                    let center1_y = room1.y + room1.height / 2;
-                    let center2_x = room2.x + room2.width / 2;
-                    let center2_y = room2.y + room2.height / 2;
-                    
-                    // L-shaped corridor (choose direction that minimizes path)
-                    let dx = center2_x.abs_diff(center1_x);
-                    let dy = center2_y.abs_diff(center1_y);
-                    
-                    // Choose direction that creates shorter path
-                    if dx < dy {
-                        // Horizontal then vertical
-                        let start_x = center1_x.min(center2_x);
-                        let end_x = center1_x.max(center2_x);
-                        for x in start_x..=end_x {
-                            if center1_y < tiles.len() && x < tiles[0].len() {
-                                let mut tile = if !floor_tiles.is_empty() {
-                                    let floor_idx = rng.gen_range(0..floor_tiles.len());
-                                    floor_tiles[floor_idx].clone()
-                                } else {
-                                    default_floor.clone()
-                                };
-                                tile.randomize_sprite();
-                                tiles[center1_y][x] = tile;
-                            }
-                        }
-                        let start_y = center1_y.min(center2_y);
-                        let end_y = center1_y.max(center2_y);
-                        for y in start_y..=end_y {
-                            if y < tiles.len() && center2_x < tiles[0].len() {
-                                let mut tile = if !floor_tiles.is_empty() {
-                                    let floor_idx = rng.gen_range(0..floor_tiles.len());
-                                    floor_tiles[floor_idx].clone()
-                                } else {
-                                    default_floor.clone()
-                                };
-                                tile.randomize_sprite();
-                                tiles[y][center2_x] = tile;
-                            }
-                        }
-                    } else {
-                        // Vertical then horizontal
-                        let start_y = center1_y.min(center2_y);
-                        let end_y = center1_y.max(center2_y);
-                        for y in start_y..=end_y {
-                            if y < tiles.len() && center1_x < tiles[0].len() {
-                                let mut tile = if !floor_tiles.is_empty() {
-                                    let floor_idx = rng.gen_range(0..floor_tiles.len());
-                                    floor_tiles[floor_idx].clone()
-                                } else {
-                                    default_floor.clone()
-                                };
-                                tile.randomize_sprite();
-                                tiles[y][center1_x] = tile;
-                            }
-                        }
-                        let start_x = center1_x.min(center2_x);
-                        let end_x = center1_x.max(center2_x);
-                        for x in start_x..=end_x {
-                            if center2_y < tiles.len() && x < tiles[0].len() {
-                                let mut tile = if !floor_tiles.is_empty() {
-                                    let floor_idx = rng.gen_range(0..floor_tiles.len());
-                                    floor_tiles[floor_idx].clone()
-                                } else {
-                                    default_floor.clone()
-                                };
-                                tile.randomize_sprite();
-                                tiles[center2_y][x] = tile;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
         rooms
     }
 
@@ -293,6 +145,73 @@ impl Dungeon {
             .unwrap_or((1, 1))
     }
 
+    /// Up to `count` alcoves: a short passage off the side of a corridor into solid rock that
+    /// opens into a small round cave, so something can wait in it for a dwarf who glances that
+    /// way. Each is walled all round, its middle at least `ALCOVE_SPACING` from the others, and
+    /// none comes before the start (see `start`), so the start stays where it was. Returns the
+    /// middle of each cave. Fewer where the corridors have no room for more.
+    pub fn carve_alcoves(&mut self, count: usize) -> Vec<(usize, usize)> {
+        let mut rng = rand::thread_rng();
+        let start = self.start();
+        let mut plans: Vec<Alcove> = (1..self.height - 1)
+            .flat_map(|y| (1..self.width - 1).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.tiles[y][x].walkable && !self.near_room(x, y))
+            .flat_map(|from| [(0, -1), (0, 1), (-1, 0), (1, 0)].map(|dir| Alcove {
+                from,
+                dir,
+                neck: rng.gen_range(1..=2),
+                radius: rng.gen_range(2..=3),
+            }))
+            .collect();
+        plans.shuffle(&mut rng);
+
+        let mut middles: Vec<(usize, usize)> = Vec::new();
+        for alcove in plans {
+            if middles.len() >= count {
+                break;
+            }
+            let Some(squares) = self.room_for(&alcove) else { continue };
+            let Some(middle) = alcove.square(alcove.middle(), 0) else { continue };
+            let spaced = middles.iter().all(|m| m.0.abs_diff(middle.0).max(m.1.abs_diff(middle.1)) >= ALCOVE_SPACING);
+            let after_start = squares.iter().all(|&(x, y)| (y, x) > (start.1, start.0));
+            if spaced && after_start {
+                let look = self.tiles[alcove.from.1][alcove.from.0].clone();
+                for (x, y) in squares {
+                    self.tiles[y][x] = look.clone();
+                    self.tiles[y][x].randomize_sprite();
+                }
+                middles.push(middle);
+            }
+        }
+        middles
+    }
+
+    /// Whether (x, y) is in or right beside a room's rectangle: alcoves open off corridors only
+    fn near_room(&self, x: usize, y: usize) -> bool {
+        self.rooms.iter().any(|r| x + 1 >= r.x && x <= r.x + r.width && y + 1 >= r.y && y <= r.y + r.height)
+    }
+
+    /// The squares `alcove` would take, if they and every square around them (but the corridor
+    /// it opens off) are solid rock inside the map. None if it doesn't fit.
+    fn room_for(&self, alcove: &Alcove) -> Option<Vec<(usize, usize)>> {
+        let shape = alcove.shape();
+        let rock = |k: i64, side: i64| {
+            alcove.square(k, side).is_some_and(|(x, y)| x < self.width && y < self.height && !self.tiles[y][x].walkable)
+        };
+        for &(k, side) in &shape {
+            for (dk, ds) in (-1..=1).flat_map(|dk| (-1..=1).map(move |ds| (dk, ds))) {
+                let (nk, ns) = (k + dk, side + ds);
+                if nk > 0 && !rock(nk, ns) && !shape.contains(&(nk, ns)) {
+                    return None;
+                }
+            }
+            if !rock(k, side) {
+                return None;
+            }
+        }
+        shape.iter().map(|&(k, side)| alcove.square(k, side)).collect()
+    }
+
     pub fn is_walkable(&self, x: usize, y: usize) -> bool {
         if y >= self.height || x >= self.width {
             return false;
@@ -301,3 +220,239 @@ impl Dungeon {
     }
 }
 
+/// The fewest squares (counting diagonals as one) between the middles of two alcoves, so
+/// they're spread along the corridors rather than bunched up
+const ALCOVE_SPACING: usize = 12;
+
+/// A pocket dug from corridor square `from` in direction `dir`: a passage `neck` squares long,
+/// then a round cave `radius` squares from its middle to its edge
+struct Alcove {
+    from: (usize, usize),
+    dir: (i64, i64),
+    neck: i64,
+    radius: i64,
+}
+
+impl Alcove {
+    /// How deep the cave's middle is, counted from the corridor
+    fn middle(&self) -> i64 {
+        self.neck + self.radius + 1
+    }
+
+    /// Every square of the pocket, as (how deep, how far to the side)
+    fn shape(&self) -> Vec<(i64, i64)> {
+        let r = self.radius;
+        let neck = (1..=self.neck).map(|k| (k, 0));
+        // Round: within the radius, plus a little so the edges aren't flat
+        let cave = (-r..=r).flat_map(|a| (-r..=r).map(move |b| (a, b)))
+            .filter(move |&(a, b)| a * a + b * b <= r * r + 1)
+            .map(|(a, b)| (self.middle() + a, b));
+        neck.chain(cave).collect()
+    }
+
+    /// The square `k` deep into the pocket and `side` squares across from its middle line
+    fn square(&self, k: i64, side: i64) -> Option<(usize, usize)> {
+        let (dx, dy) = self.dir;
+        let x = self.from.0 as i64 + dx * k + dy * side;
+        let y = self.from.1 as i64 + dy * k + dx * side;
+        Some((usize::try_from(x).ok()?, usize::try_from(y).ok()?))
+    }
+}
+
+/// A floor square in one of the floor looks, picked at random
+fn random_floor(floors: &[Tile]) -> Tile {
+    let mut tile = floors.choose(&mut rand::thread_rng()).expect("at least one floor look").clone();
+    tile.randomize_sprite();
+    tile
+}
+
+/// Which rooms get a corridor between them. First a tree that reaches every room by the
+/// shortest corridors. Then `extra` more, each between the two rooms whose walk round is
+/// longest compared to the straight way, which tends to be neighbours the tree didn't join.
+fn plan_links(rooms: &[Room], extra: usize) -> Vec<(usize, usize)> {
+    let n = rooms.len();
+    let straight = |a: usize, b: usize| {
+        let ((ax, ay), (bx, by)) = (rooms[a].center(), rooms[b].center());
+        ax.abs_diff(bx) + ay.abs_diff(by)
+    };
+    let mut pairs: Vec<(usize, usize)> = (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b))).collect();
+    pairs.sort_by_key(|&(a, b)| straight(a, b));
+
+    // The tree: the shortest pair that joins two parts not yet joined, until all are one
+    let mut group: Vec<usize> = (0..n).collect();
+    let mut links = Vec::new();
+    for &(a, b) in &pairs {
+        let (ga, gb) = (group[a], group[b]);
+        if ga != gb {
+            group.iter_mut().filter(|g| **g == gb).for_each(|g| *g = ga);
+            links.push((a, b));
+        }
+    }
+
+    for _ in 0..extra {
+        let walk = walking_distances(n, &links, straight);
+        let best = pairs
+            .iter()
+            .filter(|&&(a, b)| walk[a][b] > straight(a, b))
+            .max_by(|&&(a, b), &&(c, d)| (walk[a][b] * straight(c, d)).cmp(&(walk[c][d] * straight(a, b))));
+        match best {
+            Some(&pair) => links.push(pair),
+            None => break,
+        }
+    }
+    links
+}
+
+/// How far it is from each room to each other along the corridors in `links`
+fn walking_distances(n: usize, links: &[(usize, usize)], straight: impl Fn(usize, usize) -> usize) -> Vec<Vec<usize>> {
+    let far = usize::MAX / 4;
+    let mut walk = vec![vec![far; n]; n];
+    for (i, row) in walk.iter_mut().enumerate() {
+        row[i] = 0;
+    }
+    for &(a, b) in links {
+        walk[a][b] = straight(a, b);
+        walk[b][a] = straight(a, b);
+    }
+    for k in 0..n {
+        for i in 0..n {
+            for j in 0..n {
+                walk[i][j] = walk[i][j].min(walk[i][k] + walk[k][j]);
+            }
+        }
+    }
+    walk
+}
+
+/// An L-shaped corridor from `from` to `to`, one or two squares wide, along the shorter
+/// side first. Never touches the map's edge, so the map stays closed.
+fn carve_corridor(tiles: &mut [Vec<Tile>], from: (usize, usize), to: (usize, usize), wide: bool, floors: &[Tile]) {
+    let ((x1, y1), (x2, y2)) = (from, to);
+    let w = usize::from(wide);
+    let (xs, ys) = (x1.min(x2)..=x1.max(x2) + w, y1.min(y2)..=y1.max(y2) + w);
+    if x1.abs_diff(x2) < y1.abs_diff(y2) {
+        carve(tiles, xs, y1..=y1 + w, floors);
+        carve(tiles, x2..=x2 + w, ys, floors);
+    } else {
+        carve(tiles, x1..=x1 + w, ys, floors);
+        carve(tiles, xs, y2..=y2 + w, floors);
+    }
+}
+
+/// Turn the walls in a rectangle into floor, leaving the map's edge alone
+fn carve(tiles: &mut [Vec<Tile>], xs: std::ops::RangeInclusive<usize>, ys: std::ops::RangeInclusive<usize>, floors: &[Tile]) {
+    let (height, width) = (tiles.len(), tiles[0].len());
+    for y in ys.filter(|&y| y > 0 && y < height - 1) {
+        for x in xs.clone().filter(|&x| x > 0 && x < width - 1) {
+            if !tiles[y][x].walkable {
+                tiles[y][x] = random_floor(floors);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room(x: usize, y: usize) -> Room {
+        Room { x, y, width: 4, height: 4 }
+    }
+
+    /// Five rooms in a U, 20 squares apart: the tree runs round the U, leaving its two tips
+    /// side by side but 80 squares apart on foot.
+    fn u_of_rooms() -> Vec<Room> {
+        vec![room(0, 0), room(0, 20), room(20, 20), room(40, 20), room(40, 0)]
+    }
+
+    #[test]
+    fn an_extra_corridor_joins_rooms_that_are_close_but_a_long_walk_apart() {
+        let links = plan_links(&u_of_rooms(), 1);
+        assert_eq!(links.len(), 5, "the four of the tree and one more");
+        assert_eq!(links[4], (0, 4), "the tips of the U");
+    }
+
+    #[test]
+    fn no_corridor_is_added_where_it_would_not_shorten_a_walk() {
+        assert_eq!(plan_links(&u_of_rooms(), 10).len(), 5, "once the U is a ring, nothing is shorter");
+    }
+
+    /// 40 by 30 of rock with one corridor along row 10, and no rooms
+    fn one_corridor() -> Dungeon {
+        let mut tiles = walls(40);
+        tiles.truncate(30);
+        for x in 1..39 {
+            tiles[10][x] = Tile::new(true, 1, 0);
+        }
+        Dungeon { width: 40, height: 30, tiles, rooms: Vec::new(), blocked: Default::default() }
+    }
+
+    /// Every floor square reachable from `from` without stepping on row 10 (the corridor)
+    fn off_the_corridor(d: &Dungeon, from: (usize, usize)) -> std::collections::HashSet<(usize, usize)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![from];
+        while let Some((x, y)) = todo.pop() {
+            if y == 10 || !d.tiles[y][x].walkable || !seen.insert((x, y)) {
+                continue;
+            }
+            todo.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+        }
+        seen
+    }
+
+    #[test]
+    fn an_alcove_is_a_round_cave_with_its_middle_open_all_round() {
+        for _ in 0..20 {
+            let mut d = one_corridor();
+            let middles = d.carve_alcoves(1);
+            assert_eq!(middles.len(), 1);
+            let (x, y) = middles[0];
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2)] {
+                assert!(d.tiles[(y as i64 + dy) as usize][(x as i64 + dx) as usize].walkable, "floor at ({dx}, {dy}) from the middle");
+            }
+            for (dx, dy) in [(-2, -2), (2, -2), (-2, 2), (2, 2)] {
+                let (cx, cy) = ((x as i64 + dx) as usize, (y as i64 + dy) as usize);
+                let small = !d.tiles[cy][cx].walkable;
+                let big = [(-3, 0), (3, 0), (0, -3), (0, 3)].iter().all(|&(ex, ey)| d.tiles[(y as i64 + ey) as usize][(x as i64 + ex) as usize].walkable);
+                assert!(small || big, "a small cave's corners are cut off; only a big one reaches them");
+            }
+        }
+    }
+
+    #[test]
+    fn an_alcove_opens_onto_its_corridor_through_one_square_and_is_walled_all_round() {
+        for _ in 0..20 {
+            let mut d = one_corridor();
+            let middle = d.carve_alcoves(1)[0];
+            let doorways = (1..39).filter(|&x| d.tiles[9][x].walkable || d.tiles[11][x].walkable).count();
+            assert_eq!(doorways, 1, "one way in");
+            let cave = off_the_corridor(&d, middle);
+            assert!([22, 23, 38, 39].contains(&cave.len()), "a cave of 21 or 37 squares and a passage of 1 or 2: {}", cave.len());
+        }
+    }
+
+    fn walls(size: usize) -> Vec<Vec<Tile>> {
+        vec![vec![Tile::new(false, 0, 0); size]; size]
+    }
+
+    #[test]
+    fn a_wide_corridor_is_two_squares_across_all_the_way() {
+        let mut tiles = walls(12);
+        carve_corridor(&mut tiles, (2, 2), (8, 6), true, &[Tile::new(true, 1, 0)]);
+        for x in 2..=8 {
+            assert!(tiles[6][x].walkable && tiles[7][x].walkable, "across at x {x}");
+        }
+        for y in 2..=6 {
+            assert!(tiles[y][2].walkable && tiles[y][3].walkable, "down at y {y}");
+        }
+    }
+
+    #[test]
+    fn a_corridor_never_opens_the_edge_of_the_map() {
+        let mut tiles = walls(10);
+        carve_corridor(&mut tiles, (1, 1), (8, 8), true, &[Tile::new(true, 1, 0)]);
+        for i in 0..10 {
+            assert!(!tiles[0][i].walkable && !tiles[9][i].walkable && !tiles[i][0].walkable && !tiles[i][9].walkable);
+        }
+    }
+}
