@@ -148,7 +148,7 @@ pub struct PartyScaling {
 
 impl Default for PartyScaling {
     fn default() -> Self {
-        Self { extra_monsters_percent: 70, extra_health_percent: 30, extra_chests_percent: 75 }
+        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75 }
     }
 }
 
