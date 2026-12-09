@@ -41,7 +41,7 @@ Speed is deterministic, with no dice roll. Players can learn a monster's rhythm 
 
 Only dwarves in a fight (a monster within `AGGRO_RANGE`) take part in a round; the rest walk freely, and their steps tick the monsters only while nobody is fighting (see the README).
 
-Dwarves use the same energy rule as monsters. A dwarf's first fight action in a round adds their speed to their energy and gives them that many actions (always at least one); the round waits until every dwarf in the fight has used theirs. At 1.0 that is one action a round, as before. A dwarf blessed to 1.2 by a shrine gets a second action every fifth round, before the monsters move (`spend_fight_action` in `src/game_state.rs`). Energy starts half full on every depth.
+Dwarves use the same energy rule as monsters. A dwarf's first fight action in a round adds their speed to their energy and gives them that many actions (always at least one); the round waits until every dwarf in the fight has used theirs. At 1.0 that is one action a round, as before. A dwarf blessed to 1.1 by a shrine gets a second action every tenth round, before the monsters move (`spend_fight_action` in `src/game_state.rs`). Energy starts half full on every depth.
 
 ## Showing speed
 

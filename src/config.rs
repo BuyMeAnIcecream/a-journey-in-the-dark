@@ -78,10 +78,11 @@ pub struct RoomFeatures {
     pub gamble_win_percent: u32,
     /// How many items a gambling machine pays out before it's used up
     pub gamble_prizes: u32,
-    /// Share of your current health a shrine takes. It never takes your last point.
+    /// Share of your max health a shrine takes, out of your current health (max health stays).
+    /// It never takes your last point.
     pub shrine_sacrifice_percent: u32,
     /// The shrine's blessings; you get one of the three at random
-    pub shrine_attack: i32,
+    pub shrine_defense: i32,
     pub shrine_max_health: u32,
     /// Added to the dwarf's speed (1.0 = one action a round, at most 2)
     pub shrine_speed: f32,
@@ -96,9 +97,9 @@ impl Default for RoomFeatures {
             gamble_win_percent: 40,
             gamble_prizes: 2,
             shrine_sacrifice_percent: 40,
-            shrine_attack: 2,
+            shrine_defense: 2,
             shrine_max_health: 15,
-            shrine_speed: 0.2,
+            shrine_speed: 0.1,
         }
     }
 }
