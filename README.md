@@ -7,6 +7,8 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 ## Features
 
 - **Three depths and a boss.** Rooms and corridors are generated fresh for each depth (the code and `game_config.toml` call them levels). Whoever reaches the stairs can take the whole party down (Enter); everyone else sees who led them. Health and gold come along, and anyone who fell comes back at half health. The Orc Warchief waits in the last depth's farthest room, with 80 health per dwarf in the party. Killing him wins the game; if everyone falls, the run starts over from depth 1.
+- **Corridors with a way round.** Once every room can be reached, a few more corridors join rooms that are close together but a long walk apart, so a dead end rarely means walking all the way back, and in co-op you can split up or come at a fight from behind. About a third of corridors are two squares wide, room for two dwarves to pass. Each depth sets these with `extra_corridors` and `wide_corridor_percent` in `game_config.toml` (2 and 33 if left out).
+- **Alcoves.** Small round caves off the corridors, 5 or 7 squares across, each reached by a passage a square or two long and with something in the middle: a pile of gold, a potion, or a giant rat asleep. A sleeping monster does nothing and doesn't start a fight until a dwarf stands right next to it or it gets hurt, and waking takes its turn, so creeping up on it gets you the first blow. Each depth sets how many with `alcoves` and what they can hold with `alcove_contents` (object ids; a monster sleeps, gold is a pile of `gold_min` to `gold_max` from the gold object, anything else lies there to pick up). Left out, a depth has none.
 - **Four kinds of monster.** Orc squires and giant rats are quick and frail, orcs are the steady middle, and trolls (from depth 2) are slow, tough and hit hard. Each depth's mix and how many share a room are its `allowed_monsters` and `min_monsters_per_room`/`max_monsters_per_room` in `game_config.toml`.
 - **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
 - **The dungeon grows with the party.** Each dwarf after the first brings 70% more monsters, 30% more health for every monster and 75% more chests, set by `extra_monsters_percent`, `extra_health_percent` and `extra_chests_percent` in the `[party]` section of `game_config.toml`. A friend who joins mid-depth gets their share at once, the monsters placed out of everyone's reach. Someone leaving doesn't shrink the depth. The Warchief is apart: his health is multiplied by the party size.
@@ -89,7 +91,7 @@ The sheets made before this art came from the [32rogues](https://sethbb.itch.io/
 The script creates a Python virtual environment in `tools/` and opens the editor. It has two tabs:
 
 - **Game Objects:** edit tiles, characters, items and their properties, and click on the sprite sheet to pick each object's sprite.
-- **Level Editor:** set room counts, monsters per room, chest counts and which monsters can appear on each level, and preview a generated map.
+- **Level Editor:** set room counts, monsters per room, chest counts, extra and wide corridors, alcoves and what's in them, and which monsters can appear on each level, and preview a generated map.
 
 Changes are saved to `game_config.toml`, which the server reads on startup (it won't start without it). Saving drops any comments in the file.
 
@@ -117,6 +119,7 @@ client/
 ├── shop_menu.js       the vending machine's pick-one menu
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
+├── sleep_marks.js     the "z" over a monster asleep in an alcove
 ├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  lighting overlay
 tools/

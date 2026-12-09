@@ -57,7 +57,7 @@ const BOP_PIXELS = 1;
 const REDRAW_MS = 125;
 
 function bopOffset(entity) {
-    if (entity.current_health === 0) return 0;
+    if (entity.current_health === 0 || entity.asleep) return 0;
     // Similar ids (player_0, player_1) must still get very different timings, so mix the hash
     let hash = 0;
     for (const ch of entity.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 2654435761) >>> 0;
@@ -575,6 +575,7 @@ function drawUi() {
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
     });
+    window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 

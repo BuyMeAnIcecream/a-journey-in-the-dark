@@ -1,7 +1,7 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
 
-use crate::dungeon::{Dungeon, Room};
+use crate::dungeon::{Corridors, Dungeon, Room};
 use crate::tile_registry::TileRegistry;
 use crate::game_object::{GameObject, GameObjectRegistry};
 use crate::entity::{Entity, EntityController};
@@ -34,7 +34,8 @@ impl MapGenerator {
         level_config: Option<&LevelConfig>,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
-        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms);
+        let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
+        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
 
@@ -73,8 +74,11 @@ impl MapGenerator {
             stairs = None;
         }
 
-        // Consumables only drop from monsters, chests and shops, so a new map has none
-        let consumables = Vec::new();
+        let mut consumables = Vec::new();
+        if let Some(depth) = level_config {
+            let ends = dungeon.carve_alcoves(depth.alcoves as usize);
+            Self::fill_alcoves(&ends, object_registry, &depth.alcove_contents, &mut monsters, &mut consumables);
+        }
 
         // Chests: at most one per room, in as many rooms as the level asks for
         let target = level_config.map_or(dungeon.rooms.len() / 2, |l| l.chest_count as usize);
@@ -132,6 +136,31 @@ impl MapGenerator {
             }
         }
         chests
+    }
+
+    /// Put one of `contents` (object ids) at each of `ends`: a monster lies there asleep, gold
+    /// is a pile, and anything else lies there to be picked up. An id the registry doesn't
+    /// know leaves that alcove empty.
+    fn fill_alcoves(
+        ends: &[(usize, usize)],
+        registry: &GameObjectRegistry,
+        contents: &[String],
+        monsters: &mut Vec<Entity>,
+        consumables: &mut Vec<Consumable>,
+    ) {
+        let mut rng = rand::thread_rng();
+        for (i, &(x, y)) in ends.iter().enumerate() {
+            let Some(object) = contents.choose(&mut rng).and_then(|id| registry.get_object(id)) else { continue };
+            match object.object_type.as_str() {
+                "character" => {
+                    let mut sleeper = Entity::from_object(object, format!("sleeper_{i}"), x, y, EntityController::AI);
+                    sleeper.asleep = true;
+                    monsters.push(sleeper);
+                }
+                "gold" => consumables.extend(crate::combat::drop_gold(registry, &object.id, x, y)),
+                _ => consumables.push(Consumable::new(x, y, object.id.clone())),
+            }
+        }
     }
 
     /// The monsters a level allows (all of them with no level config)

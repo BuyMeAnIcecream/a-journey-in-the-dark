@@ -126,9 +126,10 @@
       "optional": true,
       "default": null,
       "show_for_types": [
-        "character"
+        "character",
+        "gold"
       ],
-      "label": "Gold dropped (min)"
+      "label": "Gold dropped, or in an alcove's pile (min)"
     },
     {
       "name": "gold_max",
@@ -136,9 +137,10 @@
       "optional": true,
       "default": null,
       "show_for_types": [
-        "character"
+        "character",
+        "gold"
       ],
-      "label": "Gold dropped (max)"
+      "label": "Gold dropped, or in an alcove's pile (max)"
     },
     {
       "name": "xp",
