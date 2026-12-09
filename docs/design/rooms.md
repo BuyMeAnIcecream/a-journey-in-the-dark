@@ -85,9 +85,9 @@ chests a bigger party gets can be mimics too.
 
 ## Not done yet
 
-- **The balance bot** (`cargo run --release -- sim`) still only uses vending machines. It
-  opens mimics like chests and fights them, but it never gambles, prays or trades, so its
-  numbers don't show what those are worth yet.
+- **The balance bot** (`cargo run --release -- sim`) uses all four features now (see
+  [balance.md](balance.md)), but it judges items by rarity, so its anvil trades lose more
+  than they win. Measure the others with `--skip anvil`.
 - **A sound** for the shrine and the anvil, and for a mimic waking.
 - **A wake animation** for the mimic: it swaps from the chest sprite to its own at once.
 

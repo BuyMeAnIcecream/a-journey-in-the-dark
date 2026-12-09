@@ -25,6 +25,8 @@ cargo run --release -- sim                          # 1000 solo runs
 cargo run --release -- sim --runs 5000 --players 2
 cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 milks
 cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
+cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
+cargo run --release -- sim --config try.toml        # try numbers without editing the real file
 ```
 
 The report gives:
@@ -47,10 +49,18 @@ The report gives:
   2. loot
   3. chests
   4. every monster it can reach
-  5. the dearest item the shop sells that it can afford
+  5. the room features, nearest first:
+     - a vending machine: the dearest item it can afford
+     - a gambling machine: pull while a pull costs at most 30 gold per item it can expect
+       to win (5 and 10 gold at a 40% win chance)
+     - a shrine: pray only at 75% health or more
+     - an anvil: trade only for an item clearly worth more than what the anvil may take,
+       judged by rarity and counting the stacks it may break
   6. the stairs
 - **It never flees,** and it never pulls monsters into a corridor to fight them one at a
-  time. A careful person does better than it, so use its numbers to **compare settings**,
+  time. It judges items by rarity, which is a poor guide (the morning star is common and
+  one of the best), so it plays the anvil badly: see "The great rebalance". A careful
+  person does better than it, so use its numbers to **compare settings**,
   not as the win rate players will see.
 
 Bonus damage from items like the morning star and back to the wall is inside the blow
@@ -300,6 +310,74 @@ old +50% / +20% they were already much too hard.
 
 Space now waits a turn. That fixed the bot getting stuck when teammates boxed it in (0.1% of
 2-dwarf runs now). Four-dwarf runs still get stuck 3% of the time, for some other reason.
+
+## The great rebalance, December 2026
+
+Solo had drifted to about 50% after the room features and mimics came in. The new target is
+**about 10%**, reached mostly by toning down items, features and level-ups. First, where the
+power comes from. The bot now uses the room features; all numbers below are with
+`--skip anvil` (see the anvil, below). Solo, ± 2 unless noted.
+
+**Base: 55.2%** (8,000 runs, ± 1.1).
+
+### Level-ups and potions: the biggest levers
+
+| Change | Won | Points |
+|---|---|---|
+| No healing on level-up (`heal_percent` 30 → 0) | 5% | −50 |
+| No attack per level (1 → 0) | 10% | −45 |
+| No health per level (10 → 0) | 32% | −24 |
+| Lesser potion heals 10, not 20 | 20% | −35 |
+| No levels at all | 0% | −55 |
+
+### Room features
+
+| Change | Won | Points |
+|---|---|---|
+| No room features at all | 38% | −17 |
+| Bot skips the vending machine (4,000 runs, anvil on) | 41% | −7 |
+| Bot skips the gambling machine (same) | 44% | −4 |
+| Bot skips the shrine (same; it prays 0.2 times a run) | 45% | −2 |
+| Shrine gives no attack | 54% | −1 |
+| No mimics | 62% | **+7** |
+| Bot skips the anvil (4,000 runs) | 56% | **+8** |
+
+- **The anvil:** the bot judges items by rarity, so its trades throw away good commons and
+  it does better without it. A player who knows the items can funnel junk into their best
+  stack, so it's likely strong in people's hands; judge it by playing.
+- **Mimics** cost more than the item they drop.
+
+### Crits
+
+| Change | Won | Points |
+|---|---|---|
+| Dwarf crit chance 15% → 10% | 44% | −12 |
+| Dwarf crit damage ×2 → ×1.5 | 39% | −16 |
+
+### Items
+
+Starting with 1 or 3 copies, 2,000 runs each; points over the 55.2% base. A higher base
+squeezes these, so they read lower than the same items would at 10%.
+
+| Item | Rarity | ×1 | ×3 |
+|---|---|---|---|
+| Canary in a cage | rare | **+24** | **+43** (98% won) |
+| Snowflake | uncommon | +15 | +37 |
+| Morning star | common | +15 | +35 |
+| Trophy belt | uncommon | +14 | +33 |
+| Rage snack | common | +14 | +33 |
+| Count's tooth | uncommon | +14 | +26 |
+| Porcupine vest | common | +12 | +28 |
+| Serrated dagger | common | +11 | +27 |
+| Glass of milk | uncommon | +10 | +23 |
+| Ace of spades | rare | +9 | +17 |
+| Key in the thunder | uncommon | +9 | +18 |
+| Match box | common | +9 | +21 |
+| Loaded die | common | +8 | +20 |
+| Back to the wall | uncommon | +8 | +12 |
+| Prospector's pan | common | +5 | +9 |
+| Gunpowder pouch | uncommon | +3 | +8 |
+| Smoking sleepers | uncommon | +1 | −1 |
 
 ## Next experiments
 

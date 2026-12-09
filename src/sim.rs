@@ -5,10 +5,12 @@
 //!     cargo run --release -- sim --runs 5000 --players 2
 //!     cargo run --release -- sim --give glass_of_milk:5  # start every dwarf with 5 milks
 //!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
+//!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
+//!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
-//! hunts every monster it can reach, drinks potions when hurt, buys the dearest item it can
-//! afford once the depth is clear, then takes the stairs. It never flees and doesn't use
+//! hunts every monster it can reach, drinks potions when hurt, uses the room features once the
+//! depth is clear (see `feature_to_use`), then takes the stairs. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
 
@@ -37,6 +39,9 @@ pub struct Options {
     pub threads: usize,
     pub give: Vec<(String, u32)>,
     pub csv: Option<String>,
+    pub config: String,
+    /// Feature kinds the bot never uses, to measure what each one is worth
+    pub skip: Vec<FeatureKind>,
 }
 
 impl Options {
@@ -47,6 +52,8 @@ impl Options {
             threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
             give: Vec::new(),
             csv: None,
+            config: "game_config.toml".into(),
+            skip: Vec::new(),
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
@@ -56,6 +63,14 @@ impl Options {
                 "--players" => o.players = value()?.parse().map_err(|_| "--players takes a number")?,
                 "--threads" => o.threads = value()?.parse().map_err(|_| "--threads takes a number")?,
                 "--csv" => o.csv = Some(value()?),
+                "--config" => o.config = value()?,
+                "--skip" => {
+                    for name in value()?.split(',') {
+                        let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
+                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil"))?;
+                        o.skip.push(kind);
+                    }
+                }
                 "--give" => {
                     for part in value()?.split(',') {
                         let (id, n) = part.split_once(':').unwrap_or((part, "1"));
@@ -105,13 +120,17 @@ struct Run {
     items: BTreeMap<String, u32>,
     gold_earned: u32,
     bought: u32,
+    /// Uses of each kind of room feature that went through (a pull, a prayer, a trade)
+    used: BTreeMap<&'static str, u32>,
+    gamble_wins: u32,
 }
 
 /// One bot move
 enum Act {
     Step(i32, i32),
-    /// Buy item `slot` (the second) from vending machine number `feature` (the first)
-    Buy(usize, usize),
+    /// Use room feature number `feature` (the first), choosing `slot` (the second) where it
+    /// offers items
+    Use(usize, usize),
     Stairs,
 }
 
@@ -119,14 +138,14 @@ pub fn main(args: &[String]) {
     let opts = match Options::parse(args) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--csv file]");
+            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil] [--config file] [--csv file]");
             std::process::exit(2);
         }
     };
-    let config = match GameConfig::load("game_config.toml") {
+    let config = match GameConfig::load(&opts.config) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("can't load game_config.toml: {e}");
+            eprintln!("can't load {}: {e}", opts.config);
             std::process::exit(1);
         }
     };
@@ -194,21 +213,13 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         let mut acted = false;
         for p in 0..opts.players {
             let id = format!("bot{p}");
-            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE) else { continue };
+            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE, &opts.skip) else { continue };
             let depth_before = g.level;
             let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
-                Act::Buy(feature, slot) => {
-                    let price = g.features[feature].items.get(slot).map_or(0, |i| i.price);
-                    let m = g.handle_command(&PlayerCommand::UseFeature { feature, slot }, &id);
-                    if !m.is_empty() {
-                        run.bought += 1;
-                        run.gold_earned += price;
-                    }
-                    m
-                }
+                Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
                 Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
             };
             // A dwarf in a fight with nowhere to step (teammates all around) waits instead, so
@@ -255,6 +266,31 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
     run
 }
 
+/// The bot uses feature `feature`, and the run counts it: gold spent counts as gold found
+fn use_feature(g: &mut GameState, run: &mut Run, id: &str, feature: usize, slot: usize) -> Vec<GameMessage> {
+    let f = &g.features[feature];
+    let kind = f.kind;
+    let gold_paid = match kind {
+        FeatureKind::Shop => f.items.get(slot).map_or(0, |i| i.price),
+        FeatureKind::Gamble => f.price,
+        FeatureKind::Shrine | FeatureKind::Anvil => 0,
+    };
+    let held = |g: &GameState| players(g).find(|e| e.id == id).map_or(0, |e| e.items.values().sum::<u32>());
+    let items_before = held(g);
+    let messages = g.handle_command(&PlayerCommand::UseFeature { feature, slot }, id);
+    if !messages.is_empty() {
+        *run.used.entry(kind.object_type()).or_default() += 1;
+        run.gold_earned += gold_paid;
+        if kind == FeatureKind::Shop {
+            run.bought += 1;
+        }
+        if kind == FeatureKind::Gamble && held(g) > items_before {
+            run.gamble_wins += 1;
+        }
+    }
+    messages
+}
+
 /// Where a stuck run stands, for SIM_DEBUG=1
 fn stuck_report(g: &GameState) -> String {
     let mut s = format!("STUCK on depth {}, round {}, stairs {:?}\n", g.level, g.current_turn, g.stairs_position);
@@ -266,7 +302,7 @@ fn stuck_report(g: &GameState) -> String {
     let _ = writeln!(s, "  features {:?}", g.features.iter().map(|f| (f.kind, f.x, f.y, f.spent)).collect::<Vec<_>>());
     for id in g.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).map(|e| e.id.clone()) {
         let _ = writeln!(s, "  {id}: in fight {}, acted {}, choice {}", g.in_fight(&id), g.players_acted_this_turn.contains(&id),
-            match choose(g, &id, true) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Buy(f, i)) => format!("buy {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
+            match choose(g, &id, true, &[]) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Use(f, i)) => format!("use {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
     }
     s
 }
@@ -352,12 +388,12 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
 
 /// What `id` does next, or None if they're dead or can't do anything right now (they took
 /// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
-fn choose(g: &GameState, id: &str, hurry: bool) -> Option<Act> {
+fn choose(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind]) -> Option<Act> {
     // Walk around potions we don't need yet; if that leaves nothing to do, walk over them
-    choose_with(g, id, hurry, true).or_else(|| choose_with(g, id, hurry, false))
+    choose_with(g, id, hurry, skip, true).or_else(|| choose_with(g, id, hurry, skip, false))
 }
 
-fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Option<Act> {
+fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_potions: bool) -> Option<Act> {
     let me = g.entities.iter().find(|e| e.id == id && e.is_alive())?;
     if g.in_fight(id) && g.players_acted_this_turn.contains(id) {
         return None;
@@ -423,24 +459,22 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
             return Some(step);
         }
     }
-    // Shopping at a vending machine: the dearest thing we can afford, from next to the machine.
-    // The bot leaves the other features alone.
-    let vending = g.features.iter().enumerate().find(|(_, f)| {
-        f.kind == FeatureKind::Shop && !f.spent && f.items.iter().any(|i| i.price <= me.gold)
-    });
-    if let Some((feature, shop)) = vending {
-        if shop.is_next_to(px, py) {
-            let (slot, _) = shop.items.iter().enumerate()
-                .filter(|(_, i)| i.price <= me.gold)
-                .max_by_key(|(_, i)| i.price)?;
-            return Some(Act::Buy(feature, slot));
-        }
-        let beside: Vec<(usize, usize)> = [(0i32, 1i32), (0, -1), (1, 0), (-1, 0)].iter()
-            .filter_map(|&(dx, dy)| Some((shop.x.checked_add_signed(dx as isize)?, shop.y.checked_add_signed(dy as isize)?)))
-            .collect();
-        if let Some(step) = paths.toward(&beside, usize::MAX) {
-            return Some(step);
-        }
+    // Room features, once the depth is clear: use one we stand next to, or walk to the nearest
+    let usable: Vec<(usize, usize)> = g.features.iter().enumerate()
+        .filter(|(_, f)| !skip.contains(&f.kind))
+        .filter_map(|(i, f)| Some((i, feature_slot(g, f, me)?)))
+        .collect();
+    if let Some(&(feature, slot)) = usable.iter().find(|&&(i, _)| g.features[i].is_next_to(px, py)) {
+        return Some(Act::Use(feature, slot));
+    }
+    let beside: Vec<(usize, usize)> = usable.iter()
+        .flat_map(|&(i, _)| {
+            let f = &g.features[i];
+            DIRS.iter().filter_map(|&(dx, dy)| Some((f.x.checked_add_signed(dx as isize)?, f.y.checked_add_signed(dy as isize)?)))
+        })
+        .collect();
+    if let Some(step) = paths.toward(&beside, usize::MAX) {
+        return Some(step);
     }
     if let Some(stairs) = g.stairs_position {
         if (px, py) == stairs {
@@ -452,6 +486,69 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
     }
     // Nothing left to do that we can reach (a hurried bot with no stairs: hunt after all)
     paths.toward(&monster_spots, usize::MAX).or_else(|| paths.toward(&chests, usize::MAX))
+}
+
+/// Pray only at this share of max health or more: the shrine takes 40% of current health
+const PRAY_ABOVE_PERCENT: u32 = 75;
+/// What the bot will pay for a random item at the gambling machine, on average
+const GAMBLE_GOLD_PER_ITEM: u32 = 30;
+/// A copy in a stack is worth this much more than a lone one, to the bot
+const STACK_BONUS: f64 = 1.5;
+
+/// Whether the bot wants to use feature `f` now, and which slot. Like a careful player:
+/// - vending machine: the dearest item it can afford
+/// - gambling machine: pull while a pull is worth it (its price doubles each time)
+/// - shrine: pray only when nearly healthy, since it costs a share of current health
+/// - anvil: trade only for an item clearly worth more than what the anvil may take (see
+///   `worth`), counting the stacks it may break
+fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
+    if f.spent {
+        return None;
+    }
+    match f.kind {
+        FeatureKind::Shop => f.items.iter().enumerate()
+            .filter(|(_, i)| i.price <= me.gold)
+            .max_by_key(|(_, i)| i.price)
+            .map(|(slot, _)| slot),
+        FeatureKind::Gamble => {
+            let win = g.room_features.gamble_win_percent.max(1);
+            (f.price <= me.gold && f.price * 100 / win <= GAMBLE_GOLD_PER_ITEM).then_some(0)
+        }
+        FeatureKind::Shrine => (me.current_health * 100 >= me.max_health * PRAY_ABOVE_PERCENT).then_some(0),
+        FeatureKind::Anvil => f.items.iter().enumerate()
+            .filter_map(|(slot, offer)| {
+                // The anvil takes one of the other kinds we hold, each as likely; a copy taken
+                // from a stack costs the stack too
+                let held = |id: &str| me.items.get(id).copied().unwrap_or(0);
+                let in_stack = |id: &str, n: u32| worth(g, id) * if n > 1 { STACK_BONUS } else { 1.0 };
+                let others: Vec<f64> = me.items.iter()
+                    .filter(|(id, n)| **id != offer.object_id && **n > 0)
+                    .map(|(id, n)| in_stack(id, *n))
+                    .collect();
+                if others.is_empty() {
+                    return None;
+                }
+                let may_lose = others.iter().sum::<f64>() / others.len() as f64;
+                let gain = in_stack(&offer.object_id, held(&offer.object_id) + 1);
+                (gain >= may_lose + 1.0).then_some((slot, gain))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(slot, _)| slot),
+    }
+}
+
+/// How much the bot values an item, roughly: by rarity, and a gold item at half a common (the
+/// bot has little to spend gold on)
+fn worth(g: &GameState, id: &str) -> f64 {
+    let Some(stats) = g.object_registry.get_object(id).and_then(items::stats) else { return 0.0 };
+    if stats.effect == items::Effect::GoldOnKill {
+        return 0.5;
+    }
+    match stats.rarity {
+        items::Rarity::Common => 1.0,
+        items::Rarity::Uncommon => 2.0,
+        items::Rarity::Rare => 3.0,
+    }
 }
 
 /// Shortest walks from one square to every square it can reach, walking around walls, closed
@@ -613,6 +710,12 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         per(&|r| r.potions as f64), per(&|r| r.item_heal as f64), per(&|r| r.spills as f64), per(&|r| r.canary_saves as f64));
     let _ = writeln!(out, "  gold found {:.0}, items bought {:.2}, items held at the end {:.1}",
         per(&|r| r.gold_earned as f64), per(&|r| r.bought as f64), per(&|r| r.items.values().sum::<u32>() as f64));
+    let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
+    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}{}",
+        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"),
+        if opts.skip.is_empty() { String::new() } else {
+            format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
+        });
 
     let mut killers: BTreeMap<String, usize> = BTreeMap::new();
     for r in runs.iter().filter(|r| !r.won && !r.timed_out) {
