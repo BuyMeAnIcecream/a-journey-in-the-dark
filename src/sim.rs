@@ -490,14 +490,13 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
 
 /// Pray only at this share of max health or more: the shrine takes 40% of current health
 const PRAY_ABOVE_PERCENT: u32 = 75;
-/// What the bot will pay for a random item at the gambling machine, on average
-const GAMBLE_GOLD_PER_ITEM: u32 = 30;
 /// A copy in a stack is worth this much more than a lone one, to the bot
 const STACK_BONUS: f64 = 1.5;
 
 /// Whether the bot wants to use feature `f` now, and which slot. Like a careful player:
 /// - vending machine: the dearest item it can afford
-/// - gambling machine: pull while a pull is worth it (its price doubles each time)
+/// - gambling machine: pull while an item from it costs, on average, no more than one from a
+///   vending machine (its price doubles each time)
 /// - shrine: pray only when nearly healthy, since it costs a share of current health
 /// - anvil: trade only for an item clearly worth more than what the anvil may take (see
 ///   `worth`), counting the stacks it may break
@@ -512,7 +511,7 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
             .map(|(slot, _)| slot),
         FeatureKind::Gamble => {
             let win = g.room_features.gamble_win_percent.max(1);
-            (f.price <= me.gold && f.price * 100 / win <= GAMBLE_GOLD_PER_ITEM).then_some(0)
+            (f.price <= me.gold && f.price * 100 / win <= mean_item_price(g)).then_some(0)
         }
         FeatureKind::Shrine => (me.current_health * 100 >= me.max_health * PRAY_ABOVE_PERCENT).then_some(0),
         FeatureKind::Anvil => f.items.iter().enumerate()
@@ -535,6 +534,15 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(slot, _)| slot),
     }
+}
+
+/// What an item costs at a vending machine, on average over all the items
+fn mean_item_price(g: &GameState) -> u32 {
+    let prices: Vec<u32> = g.object_registry.get_all_objects().into_iter()
+        .filter(|o| items::stats(o).is_some())
+        .filter_map(|o| o.price)
+        .collect();
+    prices.iter().sum::<u32>() / prices.len().max(1) as u32
 }
 
 /// How much the bot values an item, roughly: by rarity, and a gold item at half a common (the

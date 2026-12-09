@@ -51,8 +51,8 @@ The report gives:
   4. every monster it can reach
   5. the room features, nearest first:
      - a vending machine: the dearest item it can afford
-     - a gambling machine: pull while a pull costs at most 30 gold per item it can expect
-       to win (5 and 10 gold at a 40% win chance)
+     - a gambling machine: pull while an item from it costs, on average, no more than the
+       vending machines' average price
      - a shrine: pray only at 75% health or more
      - an anvil: trade only for an item clearly worth more than what the anvil may take,
        judged by rarity and counting the stacks it may break
