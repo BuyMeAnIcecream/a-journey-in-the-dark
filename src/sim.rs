@@ -5,10 +5,12 @@
 //!     cargo run --release -- sim --runs 5000 --players 2
 //!     cargo run --release -- sim --give glass_of_milk:5  # start every dwarf with 5 milks
 //!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
+//!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
+//!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
-//! hunts every monster it can reach, drinks potions when hurt, buys the dearest item it can
-//! afford once the depth is clear, then takes the stairs. It never flees and doesn't use
+//! hunts every monster it can reach, drinks potions when hurt, uses the room features once the
+//! depth is clear (see `feature_to_use`), then takes the stairs. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
 
@@ -37,6 +39,9 @@ pub struct Options {
     pub threads: usize,
     pub give: Vec<(String, u32)>,
     pub csv: Option<String>,
+    pub config: String,
+    /// Feature kinds the bot never uses, to measure what each one is worth
+    pub skip: Vec<FeatureKind>,
 }
 
 impl Options {
@@ -47,6 +52,8 @@ impl Options {
             threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
             give: Vec::new(),
             csv: None,
+            config: "game_config.toml".into(),
+            skip: Vec::new(),
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
@@ -56,6 +63,14 @@ impl Options {
                 "--players" => o.players = value()?.parse().map_err(|_| "--players takes a number")?,
                 "--threads" => o.threads = value()?.parse().map_err(|_| "--threads takes a number")?,
                 "--csv" => o.csv = Some(value()?),
+                "--config" => o.config = value()?,
+                "--skip" => {
+                    for name in value()?.split(',') {
+                        let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
+                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil"))?;
+                        o.skip.push(kind);
+                    }
+                }
                 "--give" => {
                     for part in value()?.split(',') {
                         let (id, n) = part.split_once(':').unwrap_or((part, "1"));
@@ -105,13 +120,24 @@ struct Run {
     items: BTreeMap<String, u32>,
     gold_earned: u32,
     bought: u32,
+    /// Uses of each kind of room feature that went through (a pull, a prayer, a trade)
+    used: BTreeMap<&'static str, u32>,
+    gamble_wins: u32,
+    /// Blows the dwarves swung, and how many of them with 2 or more monsters around
+    blows: u32,
+    crowd_blows: u32,
+    /// Steps away from a monster to lead it over the sleepers' fire (see `kite`)
+    kite_steps: u32,
+    /// Steps out into open floor to be surrounded (see `seek_crowd`)
+    crowd_steps: u32,
 }
 
 /// One bot move
 enum Act {
     Step(i32, i32),
-    /// Buy item `slot` (the second) from vending machine number `feature` (the first)
-    Buy(usize, usize),
+    /// Use room feature number `feature` (the first), choosing `slot` (the second) where it
+    /// offers items
+    Use(usize, usize),
     Stairs,
 }
 
@@ -119,14 +145,14 @@ pub fn main(args: &[String]) {
     let opts = match Options::parse(args) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--csv file]");
+            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil] [--config file] [--csv file]");
             std::process::exit(2);
         }
     };
-    let config = match GameConfig::load("game_config.toml") {
+    let config = match GameConfig::load(&opts.config) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("can't load game_config.toml: {e}");
+            eprintln!("can't load {}: {e}", opts.config);
             std::process::exit(1);
         }
     };
@@ -194,21 +220,14 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         let mut acted = false;
         for p in 0..opts.players {
             let id = format!("bot{p}");
-            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE) else { continue };
+            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE, &opts.skip) else { continue };
             let depth_before = g.level;
             let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
+            count_step(&g, &mut run, &id, &act);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
-                Act::Buy(feature, slot) => {
-                    let price = g.features[feature].items.get(slot).map_or(0, |i| i.price);
-                    let m = g.handle_command(&PlayerCommand::UseFeature { feature, slot }, &id);
-                    if !m.is_empty() {
-                        run.bought += 1;
-                        run.gold_earned += price;
-                    }
-                    m
-                }
+                Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
                 Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
             };
             // A dwarf in a fight with nowhere to step (teammates all around) waits instead, so
@@ -255,6 +274,49 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
     run
 }
 
+/// Count a blow (a step into a monster) and whether it was swung in a crowd, or a step the
+/// item tactics chose
+fn count_step(g: &GameState, run: &mut Run, id: &str, act: &Act) {
+    let (&Act::Step(dx, dy), Some(me)) = (act, players(g).find(|e| e.id == id && e.is_alive())) else { return };
+    let (Some(x), Some(y)) = (me.x.checked_add_signed(dx as isize), me.y.checked_add_signed(dy as isize)) else { return };
+    let same = |tactic: Option<Act>| matches!(tactic, Some(Act::Step(a, b)) if (a, b) == (dx, dy));
+    if g.entities.iter().any(|e| e.controller == EntityController::AI && e.is_alive() && (e.x, e.y) == (x, y)) {
+        run.blows += 1;
+        if monsters_around(g, me.x, me.y).count() >= 2 {
+            run.crowd_blows += 1;
+        }
+    } else if same(kite(g, me, me.current_health * 100 < me.max_health * DRINK_BELOW_PERCENT)) {
+        run.kite_steps += 1;
+    } else if same(seek_crowd(g, me)) {
+        run.crowd_steps += 1;
+    }
+}
+
+/// The bot uses feature `feature`, and the run counts it: gold spent counts as gold found
+fn use_feature(g: &mut GameState, run: &mut Run, id: &str, feature: usize, slot: usize) -> Vec<GameMessage> {
+    let f = &g.features[feature];
+    let kind = f.kind;
+    let gold_paid = match kind {
+        FeatureKind::Shop => f.items.get(slot).map_or(0, |i| i.price),
+        FeatureKind::Gamble => f.price,
+        FeatureKind::Shrine | FeatureKind::Anvil => 0,
+    };
+    let held = |g: &GameState| players(g).find(|e| e.id == id).map_or(0, |e| e.items.values().sum::<u32>());
+    let items_before = held(g);
+    let messages = g.handle_command(&PlayerCommand::UseFeature { feature, slot }, id);
+    if !messages.is_empty() {
+        *run.used.entry(kind.object_type()).or_default() += 1;
+        run.gold_earned += gold_paid;
+        if kind == FeatureKind::Shop {
+            run.bought += 1;
+        }
+        if kind == FeatureKind::Gamble && held(g) > items_before {
+            run.gamble_wins += 1;
+        }
+    }
+    messages
+}
+
 /// Where a stuck run stands, for SIM_DEBUG=1
 fn stuck_report(g: &GameState) -> String {
     let mut s = format!("STUCK on depth {}, round {}, stairs {:?}\n", g.level, g.current_turn, g.stairs_position);
@@ -266,7 +328,7 @@ fn stuck_report(g: &GameState) -> String {
     let _ = writeln!(s, "  features {:?}", g.features.iter().map(|f| (f.kind, f.x, f.y, f.spent)).collect::<Vec<_>>());
     for id in g.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).map(|e| e.id.clone()) {
         let _ = writeln!(s, "  {id}: in fight {}, acted {}, choice {}", g.in_fight(&id), g.players_acted_this_turn.contains(&id),
-            match choose(g, &id, true) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Buy(f, i)) => format!("buy {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
+            match choose(g, &id, true, &[]) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Use(f, i)) => format!("use {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
     }
     s
 }
@@ -352,12 +414,12 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
 
 /// What `id` does next, or None if they're dead or can't do anything right now (they took
 /// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
-fn choose(g: &GameState, id: &str, hurry: bool) -> Option<Act> {
+fn choose(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind]) -> Option<Act> {
     // Walk around potions we don't need yet; if that leaves nothing to do, walk over them
-    choose_with(g, id, hurry, true).or_else(|| choose_with(g, id, hurry, false))
+    choose_with(g, id, hurry, skip, true).or_else(|| choose_with(g, id, hurry, skip, false))
 }
 
-fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Option<Act> {
+fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_potions: bool) -> Option<Act> {
     let me = g.entities.iter().find(|e| e.id == id && e.is_alive())?;
     if g.in_fight(id) && g.players_acted_this_turn.contains(id) {
         return None;
@@ -368,6 +430,11 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
         .filter(|e| e.controller == EntityController::AI && e.is_alive())
         .map(|e| (e.x, e.y, e.current_health))
         .collect();
+
+    // Items that want the fight played a certain way
+    if let Some(step) = kite(g, me, hurt).or_else(|| seek_crowd(g, me)) {
+        return Some(step);
+    }
 
     // In reach of a monster: hit the weakest one next to us
     if let Some(&(mx, my, _)) = monsters.iter()
@@ -419,28 +486,28 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
         if let Some(step) = paths.toward(&chests, usize::MAX) {
             return Some(step);
         }
-        if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
+        if let Some(step) = paths.toward(&crowds(g, me, &monster_spots), usize::MAX)
+            .or_else(|| paths.toward(&monster_spots, usize::MAX))
+        {
             return Some(step);
         }
     }
-    // Shopping at a vending machine: the dearest thing we can afford, from next to the machine.
-    // The bot leaves the other features alone.
-    let vending = g.features.iter().enumerate().find(|(_, f)| {
-        f.kind == FeatureKind::Shop && !f.spent && f.items.iter().any(|i| i.price <= me.gold)
-    });
-    if let Some((feature, shop)) = vending {
-        if shop.is_next_to(px, py) {
-            let (slot, _) = shop.items.iter().enumerate()
-                .filter(|(_, i)| i.price <= me.gold)
-                .max_by_key(|(_, i)| i.price)?;
-            return Some(Act::Buy(feature, slot));
-        }
-        let beside: Vec<(usize, usize)> = [(0i32, 1i32), (0, -1), (1, 0), (-1, 0)].iter()
-            .filter_map(|&(dx, dy)| Some((shop.x.checked_add_signed(dx as isize)?, shop.y.checked_add_signed(dy as isize)?)))
-            .collect();
-        if let Some(step) = paths.toward(&beside, usize::MAX) {
-            return Some(step);
-        }
+    // Room features, once the depth is clear: use one we stand next to, or walk to the nearest
+    let usable: Vec<(usize, usize)> = g.features.iter().enumerate()
+        .filter(|(_, f)| !skip.contains(&f.kind))
+        .filter_map(|(i, f)| Some((i, feature_slot(g, f, me)?)))
+        .collect();
+    if let Some(&(feature, slot)) = usable.iter().find(|&&(i, _)| g.features[i].is_next_to(px, py)) {
+        return Some(Act::Use(feature, slot));
+    }
+    let beside: Vec<(usize, usize)> = usable.iter()
+        .flat_map(|&(i, _)| {
+            let f = &g.features[i];
+            DIRS.iter().filter_map(|&(dx, dy)| Some((f.x.checked_add_signed(dx as isize)?, f.y.checked_add_signed(dy as isize)?)))
+        })
+        .collect();
+    if let Some(step) = paths.toward(&beside, usize::MAX) {
+        return Some(step);
     }
     if let Some(stairs) = g.stairs_position {
         if (px, py) == stairs {
@@ -452,6 +519,159 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
     }
     // Nothing left to do that we can reach (a hurried bot with no stairs: hunt after all)
     paths.toward(&monster_spots, usize::MAX).or_else(|| paths.toward(&chests, usize::MAX))
+}
+
+/// Pray only at this share of max health or more: the shrine takes 40% of current health
+const PRAY_ABOVE_PERCENT: u32 = 75;
+/// A copy in a stack is worth this much more than a lone one, to the bot
+const STACK_BONUS: f64 = 1.5;
+
+/// Living monsters within one square of (x, y), diagonals too: the ones that count as
+/// "around you" for back to the wall
+fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &crate::entity::Entity> {
+    g.entities.iter().filter(move |e| e.controller == EntityController::AI && e.is_alive()
+        && e.x.abs_diff(x) <= 1 && e.y.abs_diff(y) <= 1)
+}
+
+/// (x, y) is floor nobody stands on
+fn free(g: &GameState, x: usize, y: usize) -> bool {
+    g.dungeon.is_walkable(x, y) && !g.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (x, y))
+}
+
+/// The free squares one step from (x, y), with the step that reaches each
+fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize, usize), (i32, i32))> + '_ {
+    DIRS.iter().filter_map(move |&(dx, dy)| {
+        let s = (x.checked_add_signed(dx as isize)?, y.checked_add_signed(dy as isize)?);
+        free(g, s.0, s.1).then_some((s, (dx, dy)))
+    })
+}
+
+/// The smoking sleepers light the square you step off. With a monster next to us that isn't
+/// burning yet, step away so it follows over the flames, unless it's faster than us (it
+/// would get free blows) or we're hurt. Steps to a free square no monster is next to.
+fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
+    items::held(me, &g.object_registry, items::Effect::FireTrail)?;
+    if hurt {
+        return None;
+    }
+    let around: Vec<_> = monsters_around(g, me.x, me.y).collect();
+    let unlit = around.iter().any(|m| m.statuses.burn.is_none());
+    if !unlit || around.iter().any(|m| m.effective_speed() > me.effective_speed()) {
+        return None;
+    }
+    let nearest = |(x, y): (usize, usize)| g.entities.iter()
+        .filter(|e| e.controller == EntityController::AI && e.is_alive())
+        .map(|e| e.x.abs_diff(x) + e.y.abs_diff(y))
+        .min()
+        .unwrap_or(usize::MAX);
+    free_steps(g, me.x, me.y)
+        .filter(|&(s, _)| monsters_around(g, s.0, s.1).next().is_none())
+        .max_by_key(|&(s, _)| nearest(s))
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
+
+/// With back to the wall, hunt monsters that have company within 3 squares first, so the
+/// fight starts with a crowd. Empty without the item.
+fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    if items::held(me, &g.object_registry, items::Effect::Surrounded).is_none() {
+        return Vec::new();
+    }
+    spots.iter().copied()
+        .filter(|&(x, y)| spots.iter().any(|&(ox, oy)| (ox, oy) != (x, y) && ox.abs_diff(x) + oy.abs_diff(y) <= 3))
+        .collect()
+}
+
+/// Back to the wall pays only with 2 or more monsters around us. Fighting fewer than that in
+/// a corridor or a doorway while more are coming, step out to where there's more open floor
+/// around us, so they can gather.
+fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
+    items::held(me, &g.object_registry, items::Effect::Surrounded)?;
+    let around = monsters_around(g, me.x, me.y).count();
+    let coming = g.entities.iter().filter(|e| e.controller == EntityController::AI && e.is_alive() && !e.asleep)
+        .filter(|e| e.x.abs_diff(me.x).max(e.y.abs_diff(me.y)) > 1 && e.x.abs_diff(me.x) + e.y.abs_diff(me.y) <= 5)
+        .count();
+    if around >= 2 || around + coming < 2 {
+        return None;
+    }
+    let open = |x: usize, y: usize| (x.saturating_sub(1)..=x + 1)
+        .flat_map(|nx| (y.saturating_sub(1)..=y + 1).map(move |ny| (nx, ny)))
+        .filter(|&(nx, ny)| (nx, ny) != (x, y) && g.dungeon.is_walkable(nx, ny))
+        .count();
+    let here = open(me.x, me.y);
+    if here >= 6 {
+        return None;
+    }
+    free_steps(g, me.x, me.y)
+        .map(|(s, step)| (open(s.0, s.1), step))
+        .filter(|&(n, _)| n > here)
+        .max_by_key(|&(n, _)| n)
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
+
+/// Whether the bot wants to use feature `f` now, and which slot. Like a careful player:
+/// - vending machine: the dearest item it can afford
+/// - gambling machine: pull while an item from it costs, on average, no more than one from a
+///   vending machine (its price doubles each time)
+/// - shrine: pray only when nearly healthy, since it costs a share of current health
+/// - anvil: trade only for an item clearly worth more than what the anvil may take (see
+///   `worth`), counting the stacks it may break
+fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
+    if f.spent {
+        return None;
+    }
+    match f.kind {
+        FeatureKind::Shop => f.items.iter().enumerate()
+            .filter(|(_, i)| i.price <= me.gold)
+            .max_by_key(|(_, i)| i.price)
+            .map(|(slot, _)| slot),
+        FeatureKind::Gamble => {
+            let win = g.room_features.gamble_win_percent.max(1);
+            (f.price <= me.gold && f.price * 100 / win <= mean_item_price(g)).then_some(0)
+        }
+        FeatureKind::Shrine => (me.current_health * 100 >= me.max_health * PRAY_ABOVE_PERCENT).then_some(0),
+        FeatureKind::Anvil => f.items.iter().enumerate()
+            .filter_map(|(slot, offer)| {
+                // The anvil takes one of the other kinds we hold, each as likely; a copy taken
+                // from a stack costs the stack too
+                let held = |id: &str| me.items.get(id).copied().unwrap_or(0);
+                let in_stack = |id: &str, n: u32| worth(g, id) * if n > 1 { STACK_BONUS } else { 1.0 };
+                let others: Vec<f64> = me.items.iter()
+                    .filter(|(id, n)| **id != offer.object_id && **n > 0)
+                    .map(|(id, n)| in_stack(id, *n))
+                    .collect();
+                if others.is_empty() {
+                    return None;
+                }
+                let may_lose = others.iter().sum::<f64>() / others.len() as f64;
+                let gain = in_stack(&offer.object_id, held(&offer.object_id) + 1);
+                (gain >= may_lose + 1.0).then_some((slot, gain))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(slot, _)| slot),
+    }
+}
+
+/// What an item costs at a vending machine, on average over all the items
+fn mean_item_price(g: &GameState) -> u32 {
+    let prices: Vec<u32> = g.object_registry.get_all_objects().into_iter()
+        .filter(|o| items::stats(o).is_some())
+        .filter_map(|o| o.price)
+        .collect();
+    prices.iter().sum::<u32>() / prices.len().max(1) as u32
+}
+
+/// How much the bot values an item, roughly: by rarity, and a gold item at half a common (the
+/// bot has little to spend gold on)
+fn worth(g: &GameState, id: &str) -> f64 {
+    let Some(stats) = g.object_registry.get_object(id).and_then(items::stats) else { return 0.0 };
+    if stats.effect == items::Effect::GoldOnKill {
+        return 0.5;
+    }
+    match stats.rarity {
+        items::Rarity::Common => 1.0,
+        items::Rarity::Uncommon => 2.0,
+        items::Rarity::Rare => 3.0,
+    }
 }
 
 /// Shortest walks from one square to every square it can reach, walking around walls, closed
@@ -613,6 +833,16 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         per(&|r| r.potions as f64), per(&|r| r.item_heal as f64), per(&|r| r.spills as f64), per(&|r| r.canary_saves as f64));
     let _ = writeln!(out, "  gold found {:.0}, items bought {:.2}, items held at the end {:.1}",
         per(&|r| r.gold_earned as f64), per(&|r| r.bought as f64), per(&|r| r.items.values().sum::<u32>() as f64));
+    let blows: u32 = runs.iter().map(|r| r.blows).sum();
+    let _ = writeln!(out, "  blows {:.0}, {:.1}% of them with 2+ monsters around; kiting steps {:.1}, steps into the open {:.1}",
+        per(&|r| r.blows as f64), pct(runs.iter().map(|r| r.crowd_blows as usize).sum(), blows as usize),
+        per(&|r| r.kite_steps as f64), per(&|r| r.crowd_steps as f64));
+    let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
+    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}{}",
+        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"),
+        if opts.skip.is_empty() { String::new() } else {
+            format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
+        });
 
     let mut killers: BTreeMap<String, usize> = BTreeMap::new();
     for r in runs.iter().filter(|r| !r.won && !r.timed_out) {

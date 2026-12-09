@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use crate::dungeon::Corridors;
+use crate::feature::FeatureKind;
 use crate::game_object::GameObject;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -70,6 +71,12 @@ pub struct RoomFeatures {
     /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine
     /// or an anvil, picked at random. Chests are placed apart from this.
     pub percent: u32,
+    /// How likely each kind is when a room gets a feature, against the others: a kind with
+    /// weight 2 turns up twice as often as one with weight 1, and 0 leaves it out.
+    pub shop_weight: u32,
+    pub gamble_weight: u32,
+    pub shrine_weight: u32,
+    pub anvil_weight: u32,
     /// How many items a vending machine offers to choose from
     pub shop_items: usize,
     /// How many items an anvil offers to choose from
@@ -92,15 +99,31 @@ pub struct RoomFeatures {
     pub shrine_speed: f32,
 }
 
+impl RoomFeatures {
+    /// How likely `kind` is when a room gets a feature, against the other kinds
+    pub fn weight(&self, kind: FeatureKind) -> u32 {
+        match kind {
+            FeatureKind::Shop => self.shop_weight,
+            FeatureKind::Gamble => self.gamble_weight,
+            FeatureKind::Shrine => self.shrine_weight,
+            FeatureKind::Anvil => self.anvil_weight,
+        }
+    }
+}
+
 impl Default for RoomFeatures {
     fn default() -> Self {
         Self {
             percent: 85,
+            shop_weight: 2,
+            gamble_weight: 2,
+            shrine_weight: 1,
+            anvil_weight: 2,
             mimic_percent: 20,
             shop_items: 3,
             anvil_items: 1,
             gamble_first_price: 5,
-            gamble_win_percent: 40,
+            gamble_win_percent: 30,
             gamble_prizes: 2,
             shrine_sacrifice_percent: 40,
             shrine_defense: 2,
@@ -163,7 +186,7 @@ pub struct Progression {
 
 impl Default for Progression {
     fn default() -> Self {
-        Self { xp_first_level: 5, xp_growth: 1.5, health_per_level: 10, attack_per_level: 1, heal_percent: 30 }
+        Self { xp_first_level: 5, xp_growth: 1.5, health_per_level: 10, attack_per_level: 1, heal_percent: 25 }
     }
 }
 

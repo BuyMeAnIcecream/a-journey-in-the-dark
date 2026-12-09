@@ -11,8 +11,10 @@ copies, see [items.md](items.md)).
 
 ## Where they stand
 
-- **85% of rooms get one feature**, picked at random from the four kinds (`percent` in
-  `[room_features]`). A room never has two. Chests are placed apart from this, so a room can
+- **85% of rooms get one feature** (`percent` in `[room_features]`), its kind picked by weight:
+  vending machines, gambling machines and anvils 2 each, shrines 1 (`shop_weight`,
+  `gamble_weight`, `anvil_weight`, `shrine_weight`), so about one feature in seven is a shrine,
+  roughly one shrine every depth or two. A weight of 0 leaves a kind out. A room never has two. Chests are placed apart from this, so a room can
   have a feature and a chest.
 - A feature stands on open floor: all 8 squares around it are floor, with nothing solid on
   them, so it never blocks a corridor or doorway and there's always a side to use it from.
@@ -34,14 +36,14 @@ update's `features`. The server checks you're next to it and can pay.
 
 | Feature | Space does | Cost | Uses |
 |---|---|---|---|
-| Vending machine | Buy one of three items (`shop_items`) | its price in gold (commons 12, uncommons 20, rares 35, a potion 10) | once, then it goes dark and the item drops onto it |
+| Vending machine | Buy one of three items (`shop_items`) | its price in gold (commons 18, uncommons 30, rares 50, a potion 5) | once, then it goes dark and the item drops onto it |
 | Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
 | Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
 | Anvil | Trade for its one item | one random item of yours | as often as you have items |
 
 ### Gambling machine
 
-Each pull has a 40% chance (`gamble_win_percent`) of an item, picked by rarity the way a
+Each pull has a 30% chance (`gamble_win_percent`) of an item, picked by rarity the way a
 chest's is; the item goes straight into your pack. The price belongs to the machine, not to
 you: in co-op your friend's pull doubles it for you too. Every machine starts at
 `gamble_first_price` (5). After paying out 2 items (`gamble_prizes`) it is used up: greyed
@@ -78,16 +80,16 @@ turns into a monster on the chest's square. Opening it was your action, so you'r
 fight and it gets its first bite as soon as the round goes on.
 
 The mimic is the `mimic` character in `game_config.toml`: 45 health, 9 attack, speed 0.9,
-4 XP, 4 to 8 gold, never a potion, and always an item (`item_drop_percent = 100`, a field any
+4 XP, 4 to 8 gold, never a potion, and an item half the time (`item_drop_percent = 50`, a field any
 monster can use). It is as tough as the depth's other monsters for the party's size. It
 isn't in any depth's `allowed_monsters`, so it only ever comes out of a chest. The extra
 chests a bigger party gets can be mimics too.
 
 ## Not done yet
 
-- **The balance bot** (`cargo run --release -- sim`) still only uses vending machines. It
-  opens mimics like chests and fights them, but it never gambles, prays or trades, so its
-  numbers don't show what those are worth yet.
+- **The balance bot** (`cargo run --release -- sim`) uses all four features now (see
+  [balance.md](balance.md)), but it judges items by rarity, so its anvil trades lose more
+  than they win. Measure the others with `--skip anvil`.
 - **A sound** for the shrine and the anvil, and for a mimic waking.
 - **A wake animation** for the mimic: it swaps from the chest sprite to its own at once.
 

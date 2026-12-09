@@ -12,13 +12,20 @@ first and makes it stronger. A small chance on one copy becomes a real plan at t
   has one more chest than before: 3, 3 and 4. The vending machine sells them. Potions still
   drop from monsters, and the vending machine can still offer one.
 - **Rarity.** Each item is common, uncommon or rare. Chests roll 70 / 25 / 5; the shop uses the
-  same weights. Commons cost 12 gold, uncommons 20, rares 35.
+  same weights. Commons cost 18 gold, uncommons 30, rares 50.
 - **Who gets it.** Whoever steps on it first. In co-op the party sorts that out between them.
 - **How long they last.** Items carry down the stairs, like levels and gold. A dwarf who falls
   keeps them. A party wipe or a new run starts everyone with none.
 - **Stacking.** Each item has what its first copy gives (`amount`) and what each copy after
-  that adds (`per_stack`). Chances add up and stop at 100%. The one exception is the glass of
-  milk, which follows a curve so it can never reach 100% (see below).
+  that adds (`per_stack`). Chances add up and stop at 100%. Stacking should be slow, since
+  more depths will mean big stacks. Two other ways to stack, set in the item's table:
+  - `stacking = "curve"`: each copy helps less than the one before and it never reaches
+    100%: `100 × (1 − 1/(1 + amount% × copies))`. The glass of milk, the snowflake and the
+    morning star.
+  - `damage_per_stack`: each copy after the first adds that much to `damage`, and
+    `per_stack = 0` keeps the chance where it is. The serrated dagger and the gunpowder.
+- **Broken items.** A canary that saves you breaks: it leaves your items and shows greyed
+  out after them, doing nothing. A new run clears them.
 - **Where the numbers live.** Every item is a game object with `object_type = "item"` in
   `game_config.toml`, and its numbers are in an `[game_objects.item]` table under it. The code in
   `src/items.rs` and `src/combat.rs` only knows the effects; changing a number needs no code.
@@ -51,23 +58,23 @@ Numbers as tuned in [balance.md](balance.md).
 
 | Item | Rarity | What it does | Each extra copy |
 |---|---|---|---|
-| Match box | common | 10% chance on hit to set the monster burning | +10% chance |
-| Count's tooth | uncommon | A crit heals you 10% of the damage it did | +10% healed |
+| Match box | common | 7% chance on hit to set the monster burning | curved: 12%, 17% ... 26% at 5, 41% at 10 |
+| Count's tooth | uncommon | A crit heals you 5% of the damage it did | curved: 9%, 13% ... 20% at 5, 33% at 10 |
 | Smoking sleepers | uncommon | 40% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +20% chance |
-| Glass of milk | uncommon | 5% chance to take no damage from a blow ("Spilled!") | curved: `1 − 1/(1 + 0.05 × copies)`: 5%, 9%, 13% ... 20% at 5, 33% at 10 |
-| Gunpowder pouch | uncommon | 35% chance a kill blows up, dealing 15 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +25% chance |
-| Porcupine vest | common | A monster that hits you takes 1 back | +1 |
-| Loaded die | common | +4% crit chance | +4% |
-| Canary in a cage | rare | A blow that would kill you leaves you at 20% of your max health instead, once per depth | one more save per depth |
-| Morning star | common | +25% damage against a monster at 90% health or more | +25% |
-| Trophy belt | uncommon | +1 max health for every kill, up to 20 | +1 a kill and 20 more |
-| Serrated dagger | common | 15% chance on hit to add a stack of bleeding | +15% chance |
+| Glass of milk | uncommon | 4% chance to take no damage from a blow ("Spilled!") | curved: 7%, 11% ... 17% at 5, 29% at 10 |
+| Gunpowder pouch | uncommon | Every kill blows up, dealing 6 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +3 damage |
+| Porcupine vest | uncommon | A monster that hits you takes 1 back | +1 |
+| Loaded die | common | +5% crit chance | curved: +9%, +13% ... +20% at 5, +33% at 10 |
+| Canary in a cage | rare | A blow that would kill you leaves you at 10% of your max health instead. Then the canary breaks | one more save |
+| Morning star | common | +15% damage against a monster at 90% health or more | curved: 26%, 35% ... 47% at 5, 64% at 10, never past 100% |
+| Trophy belt | uncommon | +1 max health for every kill, up to 10 | 10 more |
+| Serrated dagger | common | 15% chance on hit to add a stack of bleeding (2 a round) | +1 bleed damage |
 | Prospector's pan | common | Every kill knocks a gold nugget worth 4 onto a free tile next to the monster | +4 gold |
 | Ace of spades | rare | Every chance on your items is rolled twice, and the better result counts | one more roll |
-| Rage snack | common | 10% chance to swing again right away. The extra swing can't set off another | +10% chance |
-| Key in the thunder | uncommon | 30% chance on hit to zap the nearest other monster within 3 tiles for 10 | +20% chance |
-| Back to the wall | uncommon | +50% damage while 2 or more monsters stand in the 8 tiles around you | +50% |
-| Snowflake | uncommon | When a monster's blow lands on you, every monster in the 8 tiles around you is chilled: 10% slower for 3 rounds | +10% slower |
+| Rage snack | common | 7% chance to swing again right away. The extra swing can't set off another | curved: 12%, 17% ... 26% at 5, 41% at 10 |
+| Key in the thunder | uncommon | 23% chance on hit to zap the nearest other monster within 3 tiles for 10 | curved: 38%, 47% ... 60% at 5, 75% at 10 |
+| Back to the wall | uncommon | +25% damage while 2 or more monsters stand in the 8 tiles around you | +10% |
+| Snowflake | uncommon | When a monster's blow lands on you, a 20% chance to chill every monster in the 8 tiles around you: 25% slower for 3 rounds | curved chance: 20%, 33%, 43% ... 56% at 5, 71% at 10; never slower |
 
 ### How a blow resolves
 
@@ -76,7 +83,8 @@ Numbers as tuned in [balance.md](balance.md).
 3. Crit: the attacker's crit chance plus the loaded die.
 4. Minus the target's defense, at least 1.
 5. The target's glass of milk can spill it. A spilled blow sets off nothing on either side.
-6. The damage lands. A blow that would kill a dwarf with a canary left leaves them at 20%.
+6. The damage lands. A blow that would kill a dwarf with a canary leaves them at 20%, and
+   breaks the canary.
 7. A kill: drops, then the attacker's on-kill items (gunpowder, trophy belt, prospector's pan).
 8. The attacker's on-hit items: match box and serrated dagger (only if the target lived), key
    in the thunder. On a crit, count's tooth heals.
@@ -85,8 +93,6 @@ Numbers as tuned in [balance.md](balance.md).
 
 ### Choices made without asking
 
-- The **snowflake** goes off when a monster's blow lands on you, every time, with no chance
-  roll. A burst every few rounds would also work.
 - The **prospector's pan** gives gold on a kill only. Gold when you're hit was the other half of
   the idea; it's in "Later".
 - The **ace of spades** improves item chances only, not your base crit.
