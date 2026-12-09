@@ -2304,9 +2304,9 @@ mod tests {
         assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
         assert_eq!(config.party, crate::config::PartyScaling::default(), "the code's defaults are the config's");
         assert_eq!(config.room_features, RoomFeatures::default(), "the code's defaults are the config's");
-        assert_eq!(config.party.monsters(10, 2), 17, "1.7 times the monsters for two");
+        assert_eq!(config.party.monsters(10, 2), 16, "1.6 times the monsters for two");
         assert_eq!(config.party.chests(4, 2), 7, "1.75 times the chests");
-        assert_eq!(config.party.health_percent(2), 130);
+        assert_eq!(config.party.health_percent(2), 120);
         let p = &config.progression;
         assert_eq!((p.health_per_level, p.attack_per_level, p.heal_percent), (10, 1, 25));
         let curve: Vec<u32> = (1..=6).map(|l| p.xp_to_next(l)).collect();

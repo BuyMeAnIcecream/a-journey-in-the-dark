@@ -469,14 +469,35 @@ the other features (`shrine_weight = 1`, the rest 2): one feature in seven inste
 four. Solo moved from 9.3% to 9.9% (± 0.6, 10,000 runs), within reach of noise; the extra
 vending machines, gambling machines and anvils help a little more than the lost shrines did.
 
-**Co-op is now too hard:** 2 dwarves win 2.9% (2,000 runs). The `[party]` numbers were tuned
-against the old items and need tuning again.
+### Co-op, retuned
+
+With the solo numbers above and the old `[party]` (+70% monsters, +30% health, +75% chests per
+extra dwarf), 2 dwarves won 2.8%. Each dwarf left depth 2 with about 6 items to solo's 8: the
+dearer shops and rarer drops are shared out between two. The chests stayed at +75%; the
+monsters came down (2,000 runs each, ± 2):
+
+| Extra monsters / health per dwarf | +10% health | +20% | +30% |
+|---|---|---|---|
+| +30% | 37.0% | 21.7% | 9.6% |
+| +40% | 29.0% | 16.2% | 7.4% |
+| +50% | 25.9% | 12.2% | 4.9% |
+| +60% | 21.2% | 9.2% | 3.4% |
+| +70% | 17.3% | 8.4% | 2.8% |
+
+Monster health matters more than their number. At 5,000 runs with +20% health: +60% monsters
+won 10.2% (± 0.8), +65% 8.2%, +70% 7.2%.
+
+**Chosen: +60% monsters, +20% health, +75% chests.** 2 dwarves win **10.2%** (± 0.8), the
+same as solo. They die later than a solo dwarf: 11% of runs end on depth 1, 27% on depth 2 and
+52% on depth 3, where orcs and trolls land 80% of the killing blows and the Warchief 10%.
+With these numbers 3 dwarves win 7.0% and 4 win 1.8% (1,000 runs each).
 
 ## Next experiments
 
-1. **Co-op:** retune `[party]` so 2 dwarves win about as often as one.
-2. **Rerun the item table** on the final numbers.
+1. **Rerun the item table** on the final numbers.
+2. **Co-op deaths pile up on depth 3** (half of all 2-dwarf runs). Fewer extra monsters on
+   depth 3, or more on depth 1, would spread them out like solo's.
 3. **Depth 1 deaths** are 30% of solo runs, as many as on depth 3. Items barely help there
    (a run holds about 3 when it leaves depth 1), so a gentler first floor would leave more
    of the difficulty for later.
-4. **3 and 4 dwarves,** if the game ever offers them: a per-party-size table, or a gentler boss.
+4. **3 and 4 dwarves** (7% and 1.8%), if the game ever offers them: a per-party-size table, or a gentler boss.

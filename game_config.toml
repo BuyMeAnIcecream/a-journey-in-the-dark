@@ -906,8 +906,8 @@ boss = "orc_warchief"
 
 
 [party]
-extra_monsters_percent = 70
-extra_health_percent = 30
+extra_monsters_percent = 60
+extra_health_percent = 20
 extra_chests_percent = 75
 
 [room_features]
