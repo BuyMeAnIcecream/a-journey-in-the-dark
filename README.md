@@ -119,6 +119,7 @@ client/
 ├── shop_menu.js       the vending machine's pick-one menu
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
+├── sleep_marks.js     the "z" over a monster asleep in an alcove
 ├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  lighting overlay
 tools/

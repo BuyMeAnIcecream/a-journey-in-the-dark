@@ -75,9 +75,9 @@ impl MapGenerator {
         }
 
         let mut consumables = Vec::new();
-        if let Some(level) = level_config {
-            let ends = dungeon.carve_alcoves(level.alcoves as usize);
-            Self::fill_alcoves(&ends, object_registry, &level.alcove_contents, &mut monsters, &mut consumables);
+        if let Some(depth) = level_config {
+            let ends = dungeon.carve_alcoves(depth.alcoves as usize);
+            Self::fill_alcoves(&ends, object_registry, &depth.alcove_contents, &mut monsters, &mut consumables);
         }
 
         // Chests: at most one per room, in as many rooms as the level asks for

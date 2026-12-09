@@ -10,7 +10,7 @@ use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
-use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
+use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
 use crate::config::{LevelConfig, PartyScaling, Progression};
 
@@ -415,12 +415,14 @@ impl GameState {
             .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
-    /// Whether a living monster is within AGGRO_RANGE of (x, y). Sleeping ones don't count:
-    /// walking past an alcove doesn't start a fight until its monster wakes.
+    /// Whether a living monster is within AGGRO_RANGE of (x, y). A sleeping one only counts
+    /// once it's about to wake (hurt, or a dwarf right next to it): walking past an alcove isn't
+    /// a fight, but nobody gets free blows on a sleeper while a fight elsewhere holds up the round.
     fn monster_within_range(&self, x: usize, y: usize) -> bool {
         self.entities.iter().any(|m| {
-            m.controller == EntityController::AI && m.is_alive() && !m.asleep
-                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= AGGRO_RANGE
+            let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
+            m.controller == EntityController::AI && m.is_alive()
+                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
         })
     }
 
@@ -1344,6 +1346,36 @@ mod tests {
         sleeping_rat(&mut g, 14, 2);
         g.entities.iter_mut().find(|e| e.id == "rat").unwrap().current_health = 7;
         g.handle_command(&cmd("wait"), "a");
+        assert!(!rat(&g).asleep);
+    }
+
+    #[test]
+    fn a_dwarf_beside_a_sleeper_gets_no_free_blows_while_a_fight_elsewhere_holds_up_the_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 10, 2), ("b", 30, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        g.entities.push(Entity::new("orc".into(), 33, 2, "orc".into(), 10, EntityController::AI));
+        assert!(g.in_fight("b"));
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"), "next to it, a sleeper is a fight");
+        for _ in 0..3 {
+            g.handle_command(&cmd("move_right"), "a");
+        }
+        assert_eq!(rat(&g).current_health, 10, "a waits for b like in any fight");
+        g.handle_command(&cmd("wait"), "b");
+        assert!(!rat(&g).asleep, "the round goes on and the rat wakes");
+    }
+
+    #[test]
+    fn a_sleeping_monster_too_slow_to_act_still_wakes_when_a_dwarf_steps_next_to_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        g.entities.iter_mut().find(|e| e.id == "rat").unwrap().speed = 0;
+        g.handle_command(&cmd("move_right"), "a");
         assert!(!rat(&g).asleep);
     }
 

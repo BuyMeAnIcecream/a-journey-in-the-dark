@@ -575,34 +575,8 @@ function drawUi() {
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
     });
-    drawSleep(uiCtx);
+    window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
-}
-
-// A "z" drifting up from each monster asleep in an alcove, so a glance down the pocket shows
-// something waiting there. On the UI canvas, so the dark doesn't hide it.
-const SLEEP_Z_MS = 1800;
-function drawSleep(ctx) {
-    ctx.save();
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#000000';
-    ctx.fillStyle = '#cfe3ff';
-    for (const entity of gameState.entities) {
-        if (!entity.asleep || !inView(entity.x, entity.y)) continue;
-        const at = toScreen(entity.x, entity.y);
-        for (const offset of [0, 0.5]) {
-            const u = (performance.now() / SLEEP_Z_MS + offset) % 1;
-            const x = Math.round(at.x + TILE_SIZE * 0.7 + u * 5);
-            const y = Math.round(at.y + 8 - u * 12);
-            ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
-            ctx.strokeText('z', x, y);
-            ctx.fillText('z', x, y);
-        }
-    }
-    ctx.restore();
 }
 
 // Update player list

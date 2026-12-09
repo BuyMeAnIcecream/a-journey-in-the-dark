@@ -324,7 +324,7 @@ fn walking_distances(n: usize, links: &[(usize, usize)], straight: impl Fn(usize
     walk
 }
 
-/// An L-shaped corridor from `from` to `to`, one or two squares wide, along the longer
+/// An L-shaped corridor from `from` to `to`, one or two squares wide, along the shorter
 /// side first. Never touches the map's edge, so the map stays closed.
 fn carve_corridor(tiles: &mut [Vec<Tile>], from: (usize, usize), to: (usize, usize), wide: bool, floors: &[Tile]) {
     let ((x1, y1), (x2, y2)) = (from, to);

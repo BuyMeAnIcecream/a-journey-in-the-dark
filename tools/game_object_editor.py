@@ -2013,7 +2013,9 @@ class GameObjectEditor:
         level = levels[index]
         self.current_level = level
         
-        # Load level data into form
+        # Each set() below fires the auto-save trace, which would write the fields still showing
+        # the previous level into this one before they're loaded
+        self._loading_level = True
         self.level_number_var.set(str(level.get("level_number", 1)))
         self.min_rooms_var.set(str(level.get("min_rooms", 8)))
         self.max_rooms_var.set(str(level.get("max_rooms", 12)))
@@ -2024,6 +2026,7 @@ class GameObjectEditor:
         self.wide_corridor_percent_var.set(str(level.get("wide_corridor_percent", 33)))
         self.alcoves_var.set(str(level.get("alcoves", 0)))
         self.alcove_contents_var.set(", ".join(level.get("alcove_contents", [])))
+        self._loading_level = False
         
         # Set allowed monsters checkboxes
         allowed = level.get("allowed_monsters", [])
@@ -2128,6 +2131,8 @@ class GameObjectEditor:
     
     def _save_current_level_changes(self):
         """Save current level changes to config"""
+        if getattr(self, '_loading_level', False):
+            return
         if not hasattr(self, 'level_listbox') or not self.level_listbox:
             return
         

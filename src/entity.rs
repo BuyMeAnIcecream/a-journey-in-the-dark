@@ -169,6 +169,11 @@ impl Entity {
     pub fn is_alive(&self) -> bool {
         self.current_health > 0
     }
+
+    /// Below full health. A sleeping monster that's been hurt wakes on its next round.
+    pub fn is_hurt(&self) -> bool {
+        self.current_health < self.max_health
+    }
     
     pub fn heal(&mut self, amount: u32) {
         self.current_health = (self.current_health + amount).min(self.max_health);
