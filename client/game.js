@@ -708,54 +708,56 @@ function updateHealthBar() {
     updateItemBar(player);
 }
 
-// The items you carry, as icons with a count, under your stats. Hovering one says what it does.
-// Rebuilt only when what you carry changes. Dead players aren't sent, so a fallen dwarf's
-// bar stays as it was.
+// The items you carry, as icons with a count, under your stats, then the ones that broke (a
+// canary that saved you), greyed out. Hovering one says what it does. Rebuilt only when what
+// you carry changes. Dead players aren't sent, so a fallen dwarf's bar stays as it was.
 function updateItemBar(player) {
     const bar = document.getElementById('itemBar');
     if (!bar) return;
     const items = Object.entries(player.items || {});
-    const key = JSON.stringify([items, player.canaries_left || 0]);
+    const broken = Object.entries(player.broken_items || {});
+    const key = JSON.stringify([items, broken]);
     if (bar.dataset.key === key) return;
     bar.dataset.key = key;
     bar.innerHTML = '';
     const about = document.getElementById('itemAbout');
-    if (about) about.textContent = items.length ? 'Hover an item to see what it does.' : '';
-    if (items.length === 0) {
+    if (about) about.textContent = items.length || broken.length ? 'Hover an item to see what it does.' : '';
+    if (items.length === 0 && broken.length === 0) {
         bar.innerHTML = '<div class="item-empty">None yet. Chests, machines and anvils have them.</div>';
         return;
     }
-    for (const [id, count] of items) {
-        const info = itemInfo.get(id) || { name: id, description: '', rarity: 'common' };
-        const sprite = getSpriteInfo(id);
-        const slot = document.createElement('div');
-        slot.className = `item-slot ${info.rarity}`;
-        slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
-        slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
-        let extra = '';
-        if (info.effect === 'cheat_death') {
-            const left = player.canaries_left || 0;
-            extra = ` ${left} left on this depth.`;
-            if (left === 0) slot.classList.add('spent');
-        }
-        if (count > 1) {
-            const badge = document.createElement('span');
-            badge.className = 'item-count';
-            badge.textContent = `x${count}`;
-            slot.appendChild(badge);
-        }
-        const title = count > 1 ? `${info.name} x${count}` : info.name;
-        slot.setAttribute('aria-label', `${title}. ${info.description}${extra}`);
-        slot.addEventListener('mouseenter', () => {
-            if (!about) return;
-            about.innerHTML = '';
-            const name = document.createElement('b');
-            name.className = info.rarity;
-            name.textContent = title;
-            about.append(name, document.createElement('br'), info.description + extra);
-        });
-        bar.appendChild(slot);
+    for (const [id, count] of items) bar.appendChild(itemSlot(id, count, false, about));
+    for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
+}
+
+// One icon in the item bar: `count` copies of item `id`, greyed out if they broke
+function itemSlot(id, count, broken, about) {
+    const info = itemInfo.get(id) || { name: id, description: '', rarity: 'common' };
+    const sprite = getSpriteInfo(id);
+    const slot = document.createElement('div');
+    slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
+    slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
+    slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
+    if (count > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'item-count';
+        badge.textContent = `x${count}`;
+        slot.appendChild(badge);
     }
+    const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
+    const title = count > 1 ? `${name} x${count}` : name;
+    const text = !broken ? info.description
+        : count > 1 ? 'Each saved you once and does nothing now.' : 'It saved you once and does nothing now.';
+    slot.setAttribute('aria-label', `${title}. ${text}`);
+    slot.addEventListener('mouseenter', () => {
+        if (!about) return;
+        about.innerHTML = '';
+        const label = document.createElement('b');
+        label.className = info.rarity;
+        label.textContent = title;
+        about.append(label, document.createElement('br'), text);
+    });
+    return slot;
 }
 
 // Play what happened since the last update: first any blows the players struck, then the

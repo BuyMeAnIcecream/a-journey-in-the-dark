@@ -23,7 +23,7 @@ pub enum Effect {
     CritHeal,
     /// Smoking sleepers: `amount`% chance the tile you step off burns for `rounds`
     FireTrail,
-    /// Glass of milk: a blow does nothing, by a curve of `amount`% per copy
+    /// Glass of milk: `amount`% chance a blow does nothing
     Block,
     /// Gunpowder pouch: `amount`% chance a kill deals `damage` to the 8 tiles around it
     ExplodeOnKill,
@@ -31,7 +31,8 @@ pub enum Effect {
     Thorns,
     /// Loaded die: +`amount`% crit chance
     Crit,
-    /// Canary in a cage: `amount` saves per depth from a killing blow, back at `heal_percent`
+    /// Canary in a cage: a killing blow leaves you at `heal_percent` instead, and breaks one
+    /// copy. Each copy saves you once.
     CheatDeath,
     /// Morning star: +`amount`% damage against a target at 90% health or more
     Opener,
@@ -49,8 +50,22 @@ pub enum Effect {
     ChainZap,
     /// Back to the wall: +`amount`% damage while 2 or more monsters are around you
     Surrounded,
-    /// Snowflake: a blow landing on you chills the monsters around you `amount`% for `rounds`
+    /// Snowflake: `amount`% chance a blow landing on you chills the monsters around you
+    /// `slow_percent`% for `rounds`
     FrostOnHurt,
+}
+
+/// How copies of an item add up
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stacking {
+    /// The first copy gives `amount`, each other copy `per_stack` more
+    #[default]
+    Linear,
+    /// Each copy helps less than the one before, and no number of copies reaches 100%:
+    /// 100 × (1 − 1 / (1 + amount% × copies)). Slow stacking for chances that would be
+    /// too strong near 100%.
+    Curve,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -82,12 +97,20 @@ pub struct ItemStats {
     pub rarity: Rarity,
     /// What the first copy gives
     pub amount: f32,
-    /// What each copy after the first adds; `amount` when left out
+    /// What each copy after the first adds; `amount` when left out. Ignored by a curve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_stack: Option<f32>,
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub stacking: Stacking,
     /// Damage of a burn tick, a bleed stack's tick, a blast or a zap
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage: Option<u32>,
+    /// Damage each copy after the first adds to `damage`; none when left out
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_per_stack: Option<u32>,
+    /// How much slower a chill makes a monster, in percent (the snowflake)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slow_percent: Option<u32>,
     /// How many rounds a status or burning tile lasts
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounds: Option<u32>,
@@ -108,6 +131,10 @@ pub struct ItemStats {
     pub description: String,
 }
 
+fn is_linear(s: &Stacking) -> bool {
+    *s == Stacking::Linear
+}
+
 /// The copies of one effect an entity carries, and the numbers they use.
 #[derive(Clone, Copy, Debug)]
 pub struct Held<'a> {
@@ -116,10 +143,16 @@ pub struct Held<'a> {
 }
 
 impl Held<'_> {
-    /// What the whole stack adds up to: the first copy's amount plus per_stack for each other
+    /// What the whole stack adds up to: see Stacking
     pub fn total(&self) -> f32 {
-        let per = self.stats.per_stack.unwrap_or(self.stats.amount);
-        self.stats.amount + per * self.copies.saturating_sub(1) as f32
+        let copies = self.copies as f32;
+        match self.stats.stacking {
+            Stacking::Linear => {
+                let per = self.stats.per_stack.unwrap_or(self.stats.amount);
+                self.stats.amount + per * (copies - 1.0).max(0.0)
+            }
+            Stacking::Curve => 100.0 * (1.0 - 1.0 / (1.0 + self.stats.amount / 100.0 * copies)),
+        }
     }
 
     /// The stack's total as a chance, at most 100%
@@ -127,8 +160,10 @@ impl Held<'_> {
         self.total().min(100.0)
     }
 
+    /// The damage of one tick, blast or zap: `damage`, plus `damage_per_stack` for each copy
+    /// after the first
     pub fn damage(&self) -> u32 {
-        self.stats.damage.unwrap_or(1)
+        self.stats.damage.unwrap_or(1) + self.stats.damage_per_stack.unwrap_or(0) * self.copies.saturating_sub(1)
     }
 
     pub fn rounds(&self) -> u32 {
@@ -177,22 +212,26 @@ pub fn proc(entity: &Entity, registry: &GameObjectRegistry, effect: Effect) -> b
     held(entity, registry, effect).is_some_and(|h| roll(h.chance(), luck(entity, registry)))
 }
 
-/// The glass of milk's chance, which curves so no number of copies reaches 100%:
-/// 1 - 1 / (1 + amount% × copies)
-pub fn block_chance(held: &Held) -> f32 {
-    let per = held.stats.amount / 100.0;
-    100.0 * (1.0 - 1.0 / (1.0 + per * held.copies as f32))
-}
-
 /// Crit chance `entity` gets from its items: the loaded die's stack
 pub fn bonus_crit(entity: &Entity, registry: &GameObjectRegistry) -> u32 {
     held(entity, registry, Effect::Crit).map_or(0.0, |h| h.total().max(0.0)).round() as u32
 }
 
-/// Canary saves `entity` has left on this depth
-pub fn canaries_left(entity: &Entity, registry: &GameObjectRegistry) -> u32 {
-    held(entity, registry, Effect::CheatDeath)
-        .map_or(0, |h| (h.total().max(0.0) as u32).saturating_sub(entity.canaries_used))
+/// One copy of `entity`'s first item with `effect` breaks: it leaves its items for its broken
+/// ones, which do nothing and are shown greyed out. False if it has none.
+pub fn break_one(entity: &mut Entity, registry: &GameObjectRegistry, effect: Effect) -> bool {
+    let found = entity.items.iter()
+        .find(|(id, n)| **n > 0 && registry.get_object(id).and_then(stats).is_some_and(|s| s.effect == effect))
+        .map(|(id, _)| id.clone());
+    let Some(id) = found else { return false };
+    if let Some(n) = entity.items.get_mut(&id) {
+        *n -= 1;
+        if *n == 0 {
+            entity.items.remove(&id);
+        }
+    }
+    *entity.broken_items.entry(id).or_insert(0) += 1;
+    true
 }
 
 /// Pick an item for a chest or a shop: a rarity by its weight, then an item of that rarity.
@@ -296,7 +335,10 @@ mod tests {
             rarity: Rarity::Common,
             amount,
             per_stack,
+            stacking: Stacking::Linear,
             damage: None,
+            damage_per_stack: None,
+            slow_percent: None,
             rounds: None,
             burn_rounds: None,
             range: None,
@@ -322,13 +364,21 @@ mod tests {
     }
 
     #[test]
-    fn milk_curves_and_never_reaches_100() {
-        let s = stats(Effect::Block, 5.0, None);
-        let at = |copies| block_chance(&Held { copies, stats: &s });
+    fn a_curve_helps_less_with_every_copy_and_never_reaches_100() {
+        let s = ItemStats { stacking: Stacking::Curve, ..stats(Effect::Block, 5.0, Some(50.0)) };
+        let at = |copies| Held { copies, stats: &s }.chance();
         assert!((at(1) - 4.76).abs() < 0.01, "{}", at(1));
         assert!((at(5) - 20.0).abs() < 0.01, "{}", at(5));
         assert!((at(10) - 33.33).abs() < 0.01, "{}", at(10));
         assert!(at(1000) < 100.0);
+    }
+
+    #[test]
+    fn damage_per_stack_adds_to_the_damage_for_every_copy_after_the_first() {
+        let s = ItemStats { damage: Some(2), damage_per_stack: Some(1), ..stats(Effect::BleedOnHit, 15.0, Some(0.0)) };
+        assert_eq!(Held { copies: 1, stats: &s }.damage(), 2);
+        assert_eq!(Held { copies: 4, stats: &s }.damage(), 5);
+        assert_eq!(Held { copies: 4, stats: &s }.chance(), 15.0, "the chance stays put");
     }
 
     #[test]

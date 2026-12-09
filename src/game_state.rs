@@ -684,8 +684,7 @@ impl GameState {
             player.y = y;
             player.facing_right = true;
             player.energy = crate::entity::starting_energy();
-            // Canaries are per depth, and nothing burns or bleeds down the stairs
-            player.canaries_used = 0;
+            // Nothing burns or bleeds down the stairs
             player.statuses = Default::default();
             self.entities.push(player);
         }
@@ -2396,17 +2395,17 @@ mod tests {
     }
 
     #[test]
-    fn items_carry_down_the_stairs_and_canaries_come_back() {
+    fn items_carry_down_the_stairs_and_a_broken_canary_stays_broken() {
         let mut g = levelled_game();
         g.add_player("a".into());
         let p = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
-        items::give(p, "canary", 1);
-        p.canaries_used = 1;
+        items::give(p, "canary", 2);
+        assert!(items::break_one(p, &g.object_registry, items::Effect::CheatDeath));
         stand_on_stairs(&mut g, "a");
         g.handle_command(&confirm_stairs(), "a");
         assert_eq!(g.level, 2);
         assert_eq!(player(&g, "a").items.get("canary"), Some(&1));
-        assert_eq!(items::canaries_left(player(&g, "a"), &g.object_registry), 1);
+        assert_eq!(player(&g, "a").broken_items.get("canary"), Some(&1));
     }
 
     #[test]

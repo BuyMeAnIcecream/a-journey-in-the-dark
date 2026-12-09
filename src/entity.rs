@@ -49,9 +49,9 @@ pub struct Entity {
     /// Burning, bleeding and chilled
     #[serde(default)]
     pub statuses: crate::items::Statuses,
-    /// Canary saves used on this depth
+    /// Items that broke (a canary that saved you): kept to show, greyed out; they do nothing
     #[serde(default)]
-    pub canaries_used: u32,
+    pub broken_items: crate::items::Inventory,
     /// Max health the trophy belt has added so far
     #[serde(default)]
     pub trophy_health: u32,
@@ -117,7 +117,7 @@ impl Entity {
             xp: 0,
             items: Default::default(),
             statuses: Default::default(),
-            canaries_used: 0,
+            broken_items: Default::default(),
             trophy_health: 0,
             asleep: false,
         }

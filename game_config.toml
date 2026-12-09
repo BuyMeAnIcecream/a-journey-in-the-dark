@@ -505,6 +505,7 @@ y = 0
 effect = "block"
 rarity = "uncommon"
 amount = 5.0
+stacking = "curve"
 description = "About 5% chance a blow does nothing to you. More copies help less and less."
 
 
@@ -523,10 +524,11 @@ y = 0
 [game_objects.item]
 effect = "explode_on_kill"
 rarity = "uncommon"
-amount = 35.0
-per_stack = 25.0
-damage = 15
-description = "35% chance a kill blows up for 15 on the tiles around it. Blasts can chain. +25% chance per copy."
+amount = 100.0
+per_stack = 0.0
+damage = 6
+damage_per_stack = 3
+description = "Every kill blows up for 6 on the tiles around it. Blasts can chain. +3 damage per copy."
 
 
 [[game_objects]]
@@ -585,9 +587,8 @@ y = 0
 effect = "cheat_death"
 rarity = "rare"
 amount = 1.0
-per_stack = 1.0
 heal_percent = 20
-description = "Once per depth, a killing blow leaves you at 20% health instead. One more save per copy."
+description = "A killing blow leaves you at 20% health instead, and the canary is gone. Each copy saves you once."
 
 
 [[game_objects]]
@@ -606,8 +607,8 @@ y = 0
 effect = "opener"
 rarity = "common"
 amount = 25.0
-per_stack = 25.0
-description = "+25% damage against a monster at 90% health or more. +25% per copy."
+stacking = "curve"
+description = "+20% damage against a monster at 90% health or more. More copies add less and less: 33% at 2, 43% at 3, never past 100%."
 
 
 [[game_objects]]
@@ -626,9 +627,9 @@ y = 0
 effect = "max_hp_on_kill"
 rarity = "uncommon"
 amount = 1.0
-per_stack = 1.0
-cap = 20
-description = "+1 max health for every kill, up to 20. +1 per kill and 20 more per copy."
+per_stack = 0.0
+cap = 10
+description = "+1 max health for every kill, up to 10. Each copy raises the limit by 10."
 
 
 [[game_objects]]
@@ -647,10 +648,11 @@ y = 0
 effect = "bleed_on_hit"
 rarity = "common"
 amount = 15.0
-per_stack = 15.0
+per_stack = 0.0
 damage = 2
+damage_per_stack = 1
 rounds = 3
-description = "15% chance on hit to add a bleed stack: 2 a round per stack, and stacks add up. +15% chance per copy."
+description = "15% chance on hit to add a bleed stack: 2 a round per stack for 3 rounds, and stacks add up. +1 bleed damage per copy."
 
 
 [[game_objects]]
@@ -750,9 +752,9 @@ y = 0
 [game_objects.item]
 effect = "surrounded"
 rarity = "uncommon"
-amount = 50.0
-per_stack = 50.0
-description = "+50% damage while 2 or more monsters are around you. +50% per copy."
+amount = 25.0
+per_stack = 10.0
+description = "+25% damage while 2 or more monsters are around you. +10% per copy."
 
 
 [[game_objects]]
@@ -770,10 +772,11 @@ y = 0
 [game_objects.item]
 effect = "frost_on_hurt"
 rarity = "uncommon"
-amount = 10.0
-per_stack = 10.0
+amount = 25.0
+stacking = "curve"
+slow_percent = 25
 rounds = 3
-description = "When a blow lands on you, monsters around you are chilled: 10% slower for 3 rounds. +10% per copy."
+description = "When a blow lands on you, a 20% chance of a chilling wave: monsters around you are 25% slower for 3 rounds. More copies raise the chance, less and less."
 
 
 # A burning tile (smoking sleepers) and the flames on a burning monster: frames the client cycles

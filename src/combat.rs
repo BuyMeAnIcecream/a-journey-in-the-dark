@@ -162,7 +162,7 @@ fn blow(f: &mut Fight, a: usize, t: usize) -> bool {
 
     // The target's glass of milk can spill the whole blow
     if let Some(h) = items::held(&f.entities[t], reg, Effect::Block) {
-        if items::roll(items::block_chance(&h), items::luck(&f.entities[t], reg)) {
+        if items::roll(h.chance(), items::luck(&f.entities[t], reg)) {
             let mut msg = GameMessage::combat(attacker_name.clone(), target_name.clone(), 0, f.entities[t].current_health, false);
             msg.text = format!("{}'s glass of milk spilled {}'s blow", target_name, attacker_name);
             msg.damage = None;
@@ -275,10 +275,12 @@ fn answer(f: &mut Fight, a: usize, t: usize) {
         }
     }
 
-    // Snowflake: chill everything around the target
+    // Snowflake: a chance to chill everything around the target
     if f.entities[t].is_alive() {
-        if let Some(h) = items::held(&f.entities[t], reg, Effect::FrostOnHurt) {
-            let percent = (h.total().max(0.0) as u32).min(MAX_CHILL_PERCENT);
+        if let Some(h) = items::held(&f.entities[t], reg, Effect::FrostOnHurt)
+            .filter(|h| items::roll(h.chance(), items::luck(&f.entities[t], reg)))
+        {
+            let percent = h.stats.slow_percent.unwrap_or(25).min(MAX_CHILL_PERCENT);
             let rounds = h.rounds();
             let [x, y] = f.pos(t);
             let around = f.foes_around(x, y, f.entities[t].controller);
@@ -340,8 +342,8 @@ pub fn item_damage(f: &mut Fight, source: Option<usize>, t: usize, amount: u32, 
     }
 }
 
-/// Take `amount` health from `t`. A blow that would kill a character with a canary left leaves
-/// it at the canary's share of max health instead.
+/// Take `amount` health from `t`. A blow that would kill a character with a canary leaves it
+/// at the canary's share of max health instead, and the canary breaks.
 fn hurt(f: &mut Fight, t: usize, amount: u32) -> Hurt {
     let reg = f.registry;
     let entity = &mut f.entities[t];
@@ -349,9 +351,8 @@ fn hurt(f: &mut Fight, t: usize, amount: u32) -> Hurt {
         entity.current_health -= amount;
         return Hurt { died: false, saved: false };
     }
-    if items::canaries_left(entity, reg) > 0 {
-        let percent = items::held(entity, reg, Effect::CheatDeath).and_then(|h| h.stats.heal_percent).unwrap_or(20);
-        entity.canaries_used += 1;
+    if let Some(percent) = items::held(entity, reg, Effect::CheatDeath).map(|h| h.stats.heal_percent.unwrap_or(20)) {
+        items::break_one(entity, reg, Effect::CheatDeath);
         entity.current_health = ((entity.max_health * percent).div_ceil(100)).max(1);
         return Hurt { died: false, saved: true };
     }
@@ -561,7 +562,10 @@ mod tests {
             rarity: Rarity::Common,
             amount,
             per_stack: None,
+            stacking: Default::default(),
             damage: None,
+            damage_per_stack: None,
+            slow_percent: None,
             rounds: None,
             burn_rounds: None,
             range: None,
@@ -729,17 +733,22 @@ mod tests {
     }
 
     #[test]
-    fn a_canary_saves_you_once_per_depth_per_copy() {
+    fn a_canary_saves_you_once_and_then_it_is_broken() {
         let objects = vec![item("canary", Effect::CheatDeath, 1.0, |s| s.heal_percent = Some(20))];
         let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100)]);
         w.entities[1].attack = 500;
-        w.give("dwarf", "canary", 1);
+        w.give("dwarf", "canary", 2);
         let (messages, _) = w.fight(|f| melee(f, 1, 0));
         assert_eq!(w.get("dwarf").current_health, 20);
         assert_eq!(effects(&messages, "canary").len(), 1);
-        assert_eq!(items::canaries_left(w.get("dwarf"), &w.registry), 0);
+        assert_eq!(w.get("dwarf").items.get("canary"), Some(&1));
+        assert_eq!(w.get("dwarf").broken_items.get("canary"), Some(&1));
         w.fight(|f| melee(f, 1, 0));
-        assert!(!w.get("dwarf").is_alive(), "only one save");
+        assert!(w.get("dwarf").is_alive(), "the second copy saves you too");
+        assert_eq!(w.get("dwarf").items.get("canary"), None);
+        assert_eq!(w.get("dwarf").broken_items.get("canary"), Some(&2));
+        w.fight(|f| melee(f, 1, 0));
+        assert!(!w.get("dwarf").is_alive(), "no copies left");
     }
 
     #[test]
@@ -849,7 +858,7 @@ mod tests {
 
     #[test]
     fn a_snowflake_chills_the_monsters_around_you() {
-        let objects = vec![item("flake", Effect::FrostOnHurt, 30.0, |s| s.rounds = Some(2))];
+        let objects = vec![item("flake", Effect::FrostOnHurt, 100.0, |s| { s.rounds = Some(2); s.slow_percent = Some(30); })];
         let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100), orc("p", 2, 3, 100), orc("far", 6, 6, 100)]);
         w.give("dwarf", "flake", 1);
         w.fight(|f| melee(f, 1, 0));
@@ -863,11 +872,20 @@ mod tests {
 
     #[test]
     fn chills_never_slow_past_the_cap() {
-        let objects = vec![item("flake", Effect::FrostOnHurt, 30.0, |_| {})];
+        let objects = vec![item("flake", Effect::FrostOnHurt, 100.0, |s| s.slow_percent = Some(95))];
         let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100)]);
-        w.give("dwarf", "flake", 10);
+        w.give("dwarf", "flake", 1);
         w.fight(|f| melee(f, 1, 0));
         assert_eq!(w.get("o").effective_speed(), 20);
+    }
+
+    #[test]
+    fn more_snowflakes_chill_more_often_but_no_harder() {
+        let objects = vec![item("flake", Effect::FrostOnHurt, 50.0, |s| { s.per_stack = Some(50.0); s.slow_percent = Some(25); })];
+        let mut w = World::new(objects, vec![dwarf(2, 2), orc("o", 3, 2, 100)]);
+        w.give("dwarf", "flake", 3);
+        w.fight(|f| melee(f, 1, 0));
+        assert_eq!(w.get("o").effective_speed(), 75);
     }
 
     #[test]

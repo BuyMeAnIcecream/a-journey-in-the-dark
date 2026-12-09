@@ -49,9 +49,9 @@ pub struct EntityData {
     /// Items carried: item object id -> copies (players; left out when empty)
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub items: crate::items::Inventory,
-    /// Canary saves left on this depth (left out at 0)
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
-    pub canaries_left: u32,
+    /// Items that broke (a canary that saved you), to show greyed out (left out when empty)
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub broken_items: crate::items::Inventory,
     /// Burning, bleeding (stacks) and chilled, for the client to show
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub burning: bool,
@@ -199,7 +199,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 xp: is_player.then_some(entity.xp),
                 xp_next: is_player.then(|| game.progression.xp_to_next(entity.level)),
                 items: entity.items.clone(),
-                canaries_left: crate::items::canaries_left(entity, &game.object_registry),
+                broken_items: entity.broken_items.clone(),
                 burning: entity.statuses.burn.is_some(),
                 bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
                 chilled: entity.statuses.chill.is_some(),

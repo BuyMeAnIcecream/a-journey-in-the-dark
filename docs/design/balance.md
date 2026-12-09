@@ -57,6 +57,11 @@ The report gives:
      - an anvil: trade only for an item clearly worth more than what the anvil may take,
        judged by rarity and counting the stacks it may break
   6. the stairs
+- **Items change how it fights:**
+  - With the **smoking sleepers**, when a monster next to it isn't burning yet and is no
+    faster than it, it steps away (if it isn't hurt), so the monster follows over the fire.
+  - With **back to the wall**, it hunts monsters that have company first, and in a fight
+    against one monster with more coming it steps out of a corridor into open floor.
 - **It never flees,** and it never pulls monsters into a corridor to fight them one at a
   time. It judges items by rarity, which is a poor guide (the morning star is common and
   one of the best), so it plays the anvil badly: see "The great rebalance". A careful
@@ -378,6 +383,45 @@ squeezes these, so they read lower than the same items would at 10%.
 | Prospector's pan | common | +5 | +9 |
 | Gunpowder pouch | uncommon | +3 | +8 |
 | Smoking sleepers | uncommon | +1 | −1 |
+
+### First item changes
+
+The canary breaks after one save, the snowflake has a chance to chill (25% slower) instead
+of always chilling, the trophy belt stops at 10 a copy, the dagger and gunpowder stack
+damage instead of chance (the gunpowder always goes off), and back to the wall gives +25%
+(+10% a copy). The bot kites with the sleepers and seeks crowds with back to the wall (see
+"The bot"). Then the table again, with 10 copies to show how far each stacks. Base
+**50.0%** (8,000 runs), anvil off; points over it, ± 2:
+
+| Item | ×1 | ×3 | ×10 |
+|---|---|---|---|
+| Canary in a cage | **+22** | +43 | +50 (every run won) |
+| Morning star | +15 | +38 | +50 (every run won) |
+| Rage snack | +15 | +37 | +50 (every run won) |
+| Ace of spades | +14 | +22 | +29 |
+| Count's tooth | +13 | +30 | +42 |
+| Porcupine vest | +13 | +29 | +46 |
+| Serrated dagger | +12 | +17 | +29 |
+| Snowflake | +11 | +20 | +27 |
+| Trophy belt | +10 | +17 | +18 |
+| Glass of milk | +9 | +25 | +46 |
+| Loaded die | +9 | +22 | +46 |
+| Match box | +8 | +23 | +36 |
+| Key in the thunder | +8 | +19 | +22 |
+| Prospector's pan | +7 | +7 | +8 |
+| Smoking sleepers | +7 | +13 | +14 |
+| Back to the wall | +5 | +5 | +12 |
+| Gunpowder pouch | +3 | +7 | +19 |
+
+- **The canary is still the strongest item.** One save is worth almost as much as one save
+  per depth was (+24): the bot mostly needs it once.
+- **Linear stacks run away:** the morning star, rage snack, vest, loaded die and tooth win
+  nearly every run at 10 copies. With more depths, those need a curve.
+- **Kiting works:** with the sleepers the bot takes about 17 kiting steps a run and burns do
+  3 times the damage (6% of it, from 2%); the item went from +1 to +7.
+- **Crowds don't form:** with back to the wall the bot steps into the open and hunts groups,
+  but only about 6% of its blows have 2 or more monsters around, with or without the item.
+  Rooms hold 1 to 3 monsters, spread out.
 
 ## Next experiments
 

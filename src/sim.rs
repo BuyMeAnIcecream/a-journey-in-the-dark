@@ -123,6 +123,13 @@ struct Run {
     /// Uses of each kind of room feature that went through (a pull, a prayer, a trade)
     used: BTreeMap<&'static str, u32>,
     gamble_wins: u32,
+    /// Blows the dwarves swung, and how many of them with 2 or more monsters around
+    blows: u32,
+    crowd_blows: u32,
+    /// Steps away from a monster to lead it over the sleepers' fire (see `kite`)
+    kite_steps: u32,
+    /// Steps out into open floor to be surrounded (see `seek_crowd`)
+    crowd_steps: u32,
 }
 
 /// One bot move
@@ -217,6 +224,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             let depth_before = g.level;
             let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
+            count_step(&g, &mut run, &id, &act);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
                 Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
@@ -264,6 +272,24 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         }
     }
     run
+}
+
+/// Count a blow (a step into a monster) and whether it was swung in a crowd, or a step the
+/// item tactics chose
+fn count_step(g: &GameState, run: &mut Run, id: &str, act: &Act) {
+    let (&Act::Step(dx, dy), Some(me)) = (act, players(g).find(|e| e.id == id && e.is_alive())) else { return };
+    let (Some(x), Some(y)) = (me.x.checked_add_signed(dx as isize), me.y.checked_add_signed(dy as isize)) else { return };
+    let same = |tactic: Option<Act>| matches!(tactic, Some(Act::Step(a, b)) if (a, b) == (dx, dy));
+    if g.entities.iter().any(|e| e.controller == EntityController::AI && e.is_alive() && (e.x, e.y) == (x, y)) {
+        run.blows += 1;
+        if monsters_around(g, me.x, me.y).count() >= 2 {
+            run.crowd_blows += 1;
+        }
+    } else if same(kite(g, me, me.current_health * 100 < me.max_health * DRINK_BELOW_PERCENT)) {
+        run.kite_steps += 1;
+    } else if same(seek_crowd(g, me)) {
+        run.crowd_steps += 1;
+    }
 }
 
 /// The bot uses feature `feature`, and the run counts it: gold spent counts as gold found
@@ -405,6 +431,11 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
         .map(|e| (e.x, e.y, e.current_health))
         .collect();
 
+    // Items that want the fight played a certain way
+    if let Some(step) = kite(g, me, hurt).or_else(|| seek_crowd(g, me)) {
+        return Some(step);
+    }
+
     // In reach of a monster: hit the weakest one next to us
     if let Some(&(mx, my, _)) = monsters.iter()
         .filter(|&&(mx, my, _)| mx.abs_diff(px) + my.abs_diff(py) == 1)
@@ -455,7 +486,9 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
         if let Some(step) = paths.toward(&chests, usize::MAX) {
             return Some(step);
         }
-        if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
+        if let Some(step) = paths.toward(&crowds(g, me, &monster_spots), usize::MAX)
+            .or_else(|| paths.toward(&monster_spots, usize::MAX))
+        {
             return Some(step);
         }
     }
@@ -492,6 +525,88 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
 const PRAY_ABOVE_PERCENT: u32 = 75;
 /// A copy in a stack is worth this much more than a lone one, to the bot
 const STACK_BONUS: f64 = 1.5;
+
+/// Living monsters within one square of (x, y), diagonals too: the ones that count as
+/// "around you" for back to the wall
+fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &crate::entity::Entity> {
+    g.entities.iter().filter(move |e| e.controller == EntityController::AI && e.is_alive()
+        && e.x.abs_diff(x) <= 1 && e.y.abs_diff(y) <= 1)
+}
+
+/// (x, y) is floor nobody stands on
+fn free(g: &GameState, x: usize, y: usize) -> bool {
+    g.dungeon.is_walkable(x, y) && !g.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (x, y))
+}
+
+/// The free squares one step from (x, y), with the step that reaches each
+fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize, usize), (i32, i32))> + '_ {
+    DIRS.iter().filter_map(move |&(dx, dy)| {
+        let s = (x.checked_add_signed(dx as isize)?, y.checked_add_signed(dy as isize)?);
+        free(g, s.0, s.1).then_some((s, (dx, dy)))
+    })
+}
+
+/// The smoking sleepers light the square you step off. With a monster next to us that isn't
+/// burning yet, step away so it follows over the flames, unless it's faster than us (it
+/// would get free blows) or we're hurt. Steps to a free square no monster is next to.
+fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
+    items::held(me, &g.object_registry, items::Effect::FireTrail)?;
+    if hurt {
+        return None;
+    }
+    let around: Vec<_> = monsters_around(g, me.x, me.y).collect();
+    let unlit = around.iter().any(|m| m.statuses.burn.is_none());
+    if !unlit || around.iter().any(|m| m.effective_speed() > me.effective_speed()) {
+        return None;
+    }
+    let nearest = |(x, y): (usize, usize)| g.entities.iter()
+        .filter(|e| e.controller == EntityController::AI && e.is_alive())
+        .map(|e| e.x.abs_diff(x) + e.y.abs_diff(y))
+        .min()
+        .unwrap_or(usize::MAX);
+    free_steps(g, me.x, me.y)
+        .filter(|&(s, _)| monsters_around(g, s.0, s.1).next().is_none())
+        .max_by_key(|&(s, _)| nearest(s))
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
+
+/// With back to the wall, hunt monsters that have company within 3 squares first, so the
+/// fight starts with a crowd. Empty without the item.
+fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    if items::held(me, &g.object_registry, items::Effect::Surrounded).is_none() {
+        return Vec::new();
+    }
+    spots.iter().copied()
+        .filter(|&(x, y)| spots.iter().any(|&(ox, oy)| (ox, oy) != (x, y) && ox.abs_diff(x) + oy.abs_diff(y) <= 3))
+        .collect()
+}
+
+/// Back to the wall pays only with 2 or more monsters around us. Fighting fewer than that in
+/// a corridor or a doorway while more are coming, step out to where there's more open floor
+/// around us, so they can gather.
+fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
+    items::held(me, &g.object_registry, items::Effect::Surrounded)?;
+    let around = monsters_around(g, me.x, me.y).count();
+    let coming = g.entities.iter().filter(|e| e.controller == EntityController::AI && e.is_alive() && !e.asleep)
+        .filter(|e| e.x.abs_diff(me.x).max(e.y.abs_diff(me.y)) > 1 && e.x.abs_diff(me.x) + e.y.abs_diff(me.y) <= 5)
+        .count();
+    if around >= 2 || around + coming < 2 {
+        return None;
+    }
+    let open = |x: usize, y: usize| (x.saturating_sub(1)..=x + 1)
+        .flat_map(|nx| (y.saturating_sub(1)..=y + 1).map(move |ny| (nx, ny)))
+        .filter(|&(nx, ny)| (nx, ny) != (x, y) && g.dungeon.is_walkable(nx, ny))
+        .count();
+    let here = open(me.x, me.y);
+    if here >= 6 {
+        return None;
+    }
+    free_steps(g, me.x, me.y)
+        .map(|(s, step)| (open(s.0, s.1), step))
+        .filter(|&(n, _)| n > here)
+        .max_by_key(|&(n, _)| n)
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
 
 /// Whether the bot wants to use feature `f` now, and which slot. Like a careful player:
 /// - vending machine: the dearest item it can afford
@@ -718,6 +833,10 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         per(&|r| r.potions as f64), per(&|r| r.item_heal as f64), per(&|r| r.spills as f64), per(&|r| r.canary_saves as f64));
     let _ = writeln!(out, "  gold found {:.0}, items bought {:.2}, items held at the end {:.1}",
         per(&|r| r.gold_earned as f64), per(&|r| r.bought as f64), per(&|r| r.items.values().sum::<u32>() as f64));
+    let blows: u32 = runs.iter().map(|r| r.blows).sum();
+    let _ = writeln!(out, "  blows {:.0}, {:.1}% of them with 2+ monsters around; kiting steps {:.1}, steps into the open {:.1}",
+        per(&|r| r.blows as f64), pct(runs.iter().map(|r| r.crowd_blows as usize).sum(), blows as usize),
+        per(&|r| r.kite_steps as f64), per(&|r| r.crowd_steps as f64));
     let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
     let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}{}",
         used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"),
