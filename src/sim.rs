@@ -18,11 +18,11 @@ use std::time::Instant;
 
 use crate::config::GameConfig;
 use crate::entity::EntityController;
+use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
 use crate::items;
 use crate::message::{GameMessage, PlayerCommand};
-use crate::tile_registry::TileRegistry;
 
 /// Give up on a run after this many bot actions in all (a bot stuck somewhere)
 const MAX_ACTIONS: u32 = 40_000;
@@ -110,7 +110,8 @@ struct Run {
 /// One bot move
 enum Act {
     Step(i32, i32),
-    Buy(usize),
+    /// Buy item `slot` (the second) from vending machine number `feature` (the first)
+    Buy(usize, usize),
     Stairs,
 }
 
@@ -162,13 +163,7 @@ pub fn main(args: &[String]) {
 
 /// A game the way the server makes one, with `opts.players` bot dwarves
 fn new_game(config: &GameConfig, opts: &Options) -> GameState {
-    let mut g = GameState::new_with_levels(
-        TileRegistry::load_from_config(config),
-        GameObjectRegistry::load_from_config(config),
-        config.levels.clone(),
-    );
-    g.progression = config.progression.clone();
-    g.party_scaling = config.party.clone();
+    let mut g = GameState::from_config(config);
     for p in 0..opts.players {
         let id = format!("bot{p}");
         if let Some(i) = g.add_player(id) {
@@ -205,9 +200,9 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
-                Act::Buy(slot) => {
-                    let price = shop_price(&g, &id, slot);
-                    let m = g.handle_command(&PlayerCommand::Buy { slot }, &id);
+                Act::Buy(feature, slot) => {
+                    let price = g.features[feature].items.get(slot).map_or(0, |i| i.price);
+                    let m = g.handle_command(&PlayerCommand::UseFeature { feature, slot }, &id);
                     if !m.is_empty() {
                         run.bought += 1;
                         run.gold_earned += price;
@@ -268,10 +263,10 @@ fn stuck_report(g: &GameState) -> String {
     }
     let _ = writeln!(s, "  closed chests {:?}", g.chests.iter().filter(|c| !c.is_open).map(|c| (c.x, c.y)).collect::<Vec<_>>());
     let _ = writeln!(s, "  loot {:?}", g.consumables.iter().map(|c| (c.x, c.y, c.object_id.as_str())).collect::<Vec<_>>());
-    let _ = writeln!(s, "  shops {:?}", g.shops.iter().map(|sh| (sh.x, sh.y, sh.sold)).collect::<Vec<_>>());
+    let _ = writeln!(s, "  features {:?}", g.features.iter().map(|f| (f.kind, f.x, f.y, f.spent)).collect::<Vec<_>>());
     for id in g.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).map(|e| e.id.clone()) {
         let _ = writeln!(s, "  {id}: in fight {}, acted {}, choice {}", g.in_fight(&id), g.players_acted_this_turn.contains(&id),
-            match choose(g, &id, true) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Buy(i)) => format!("buy {i}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
+            match choose(g, &id, true) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Buy(f, i)) => format!("buy {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
     }
     s
 }
@@ -304,7 +299,7 @@ fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
         g.entities.iter().map(|e| (e.x, e.y)).collect(),
         g.consumables.len(),
         g.chests.iter().filter(|c| c.is_open).count(),
-        g.shops.iter().filter(|s| s.sold).count(),
+        g.features.iter().filter(|f| f.spent).count(),
     )
 }
 
@@ -315,14 +310,6 @@ fn step_command(dx: i32, dy: i32) -> PlayerCommand {
         (-1, 0) => PlayerCommand::MoveLeft,
         _ => PlayerCommand::MoveRight,
     }
-}
-
-fn shop_price(g: &GameState, id: &str, slot: usize) -> u32 {
-    let Some(p) = g.entities.iter().find(|e| e.id == id) else { return 0 };
-    g.shops.iter()
-        .find(|s| !s.sold && s.is_next_to(p.x, p.y))
-        .and_then(|s| s.items.get(slot))
-        .map_or(0, |i| i.price)
 }
 
 /// Add up what the messages from one action say happened
@@ -436,13 +423,17 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, save_potions: bool) -> Opti
             return Some(step);
         }
     }
-    // Shopping: the dearest thing we can afford, from next to the machine
-    if let Some(shop) = g.shops.iter().find(|s| !s.sold && s.items.iter().any(|i| i.price <= me.gold)) {
+    // Shopping at a vending machine: the dearest thing we can afford, from next to the machine.
+    // The bot leaves the other features alone.
+    let vending = g.features.iter().enumerate().find(|(_, f)| {
+        f.kind == FeatureKind::Shop && !f.spent && f.items.iter().any(|i| i.price <= me.gold)
+    });
+    if let Some((feature, shop)) = vending {
         if shop.is_next_to(px, py) {
             let (slot, _) = shop.items.iter().enumerate()
                 .filter(|(_, i)| i.price <= me.gold)
                 .max_by_key(|(_, i)| i.price)?;
-            return Some(Act::Buy(slot));
+            return Some(Act::Buy(feature, slot));
         }
         let beside: Vec<(usize, usize)> = [(0i32, 1i32), (0, -1), (1, 0), (-1, 0)].iter()
             .filter_map(|&(dx, dy)| Some((shop.x.checked_add_signed(dx as isize)?, shop.y.checked_add_signed(dy as isize)?)))

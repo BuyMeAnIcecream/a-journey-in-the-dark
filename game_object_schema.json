@@ -161,6 +161,16 @@
       "label": "Potion drop chance % (25 if empty)"
     },
     {
+      "name": "item_drop_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Item drop chance % (0 if empty)"
+    },
+    {
       "name": "healing_power",
       "field_type": "Option<u32>",
       "optional": true,

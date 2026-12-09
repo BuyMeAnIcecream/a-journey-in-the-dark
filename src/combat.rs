@@ -372,6 +372,12 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
                 f.consumables.push(Consumable::new(x, y, potion.id.clone()));
             }
         }
+        let item_chance = reg.get_object(&object_id).and_then(|o| o.item_drop_percent).unwrap_or(0);
+        if rand::thread_rng().gen_range(0..100) < item_chance {
+            if let Some(item) = crate::items::random_item(reg) {
+                f.consumables.push(Consumable::new(x, y, item.id.clone()));
+            }
+        }
         if let Some(pile) = drop_gold(reg, &object_id, x, y) {
             f.consumables.push(pile);
         }
@@ -562,7 +568,7 @@ mod tests {
     fn registry(objects: Vec<GameObject>) -> GameObjectRegistry {
         let mut objects = objects;
         objects.push(GameObject { id: "gold".into(), name: "Gold".into(), object_type: "gold".into(), walkable: true, ..Default::default() });
-        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default() })
+        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default() })
     }
 
     /// A dwarf: attack 10, no spread, no crits, 100 health, no defense

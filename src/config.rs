@@ -29,6 +29,49 @@ pub struct GameConfig {
     pub progression: Progression,
     #[serde(default)]
     pub party: PartyScaling,
+    #[serde(default)]
+    pub room_features: RoomFeatures,
+}
+
+/// What stands in the rooms besides chests, and the numbers each feature uses.
+/// See docs/design/rooms.md.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct RoomFeatures {
+    /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine
+    /// or an anvil, picked at random. Chests are placed apart from this.
+    pub percent: u32,
+    /// Share of chests that are mimics: a monster that wakes when you try to open it
+    pub mimic_percent: u32,
+    /// What a gambling machine's first pull costs. Every pull doubles it, whoever pulls.
+    pub gamble_first_price: u32,
+    /// Chance a pull wins an item (picked by rarity, like a chest's)
+    pub gamble_win_percent: u32,
+    /// How many items a gambling machine pays out before it's used up
+    pub gamble_prizes: u32,
+    /// Share of your current health a shrine takes. It never takes your last point.
+    pub shrine_sacrifice_percent: u32,
+    /// The shrine's blessings; you get one of the three at random
+    pub shrine_attack: i32,
+    pub shrine_max_health: u32,
+    /// Added to the dwarf's speed (1.0 = one action a round, at most 2)
+    pub shrine_speed: f32,
+}
+
+impl Default for RoomFeatures {
+    fn default() -> Self {
+        Self {
+            percent: 85,
+            mimic_percent: 20,
+            gamble_first_price: 5,
+            gamble_win_percent: 40,
+            gamble_prizes: 2,
+            shrine_sacrifice_percent: 40,
+            shrine_attack: 2,
+            shrine_max_health: 15,
+            shrine_speed: 0.2,
+        }
+    }
 }
 
 /// How a depth grows with the party, so two or more dwarves get a fight too. Each dwarf after

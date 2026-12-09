@@ -15,8 +15,9 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Dwarf levels.** Every kill gives the whole party XP (a giant rat or Orc squire 1, an Orc 3, a troll 6), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 30% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
 - **Items that stack.** Seventeen items a dwarf keeps for the whole run: a match box that sets orcs on fire, smoking sleepers that leave burning tiles behind you, a glass of milk that sometimes spills a blow, a canary that takes a killing blow for you, and more. Step on one to pick it up; a second copy of the same item stacks on the first and makes it stronger. Chests drop them and the vending machine sells them (commons 12 gold, uncommons 20, rares 35). They show under your stats, with what each does when you hover it. The rules, numbers and ideas for later are in [docs/design/items.md](docs/design/items.md).
-- **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range and chance of dropping a potion (`potion_drop_percent`, 25 if left out) are set in `game_config.toml`. Monsters walk around closed chests.
-- **Shop.** Half of all dungeons have a vending machine. Bump into it to pick one of three items: A and D choose, W buys, S leaves. Items you can't afford are greyed out. After one purchase the machine goes dark and the item drops onto it, like a chest's. Anything with a `price` in `game_config.toml` can be sold.
+- **Loot.** Chests, healing potions, and gold that monsters drop. Each monster's gold range, chance of dropping a potion (`potion_drop_percent`, 25 if left out) and chance of dropping an item (`item_drop_percent`, 0 if left out) are set in `game_config.toml`. Monsters walk around closed chests and room features.
+- **Room features.** 85% of rooms have one of four things to use. Bump into it to open its menu: A and D choose, Space uses it, Esc leaves, and none of it uses your turn (with no menu open, Space is still Wait). A **vending machine** sells one of three items (anything with a `price` in `game_config.toml`), then goes dark and drops the item onto itself. A **gambling machine** costs 5 gold a pull, doubling with every pull, for a 40% chance of an item, until it has paid out 2. Anything used up is greyed out and can be walked over, like an opened chest. A **shrine** takes 40% of your current health for one random blessing (+2 attack, +15 max health or +0.2 speed), once. An **anvil** swaps a random item of yours for the one you pick, as often as you like. The numbers are in the `[room_features]` section of `game_config.toml`; the rules are in [docs/design/rooms.md](docs/design/rooms.md).
+- **Mimics.** About one chest in five is a mimic (`mimic_percent`). Try to open it and it becomes a monster that fights you; killing it always drops an item (`item_drop_percent` on the `mimic` object).
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** A WebGL layer adds a pulsing light around the player.
@@ -38,6 +39,12 @@ cargo run -- 3001
 ```
 
 A player who disconnects keeps their character for two minutes. Set `REJOIN_GRACE_SECS` to change that.
+
+To try the room features by hand, set `SANDBOX=1`. Every new game then starts in one quiet room with a vending machine, a gambling machine, two shrines, an anvil, a chest and a mimic, and each dwarf arrives with 500 gold and three items. Its stairs lead to the real depth 2.
+
+```bash
+SANDBOX=1 cargo run -- 3001
+```
 
 ### Hosting
 
@@ -63,6 +70,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
 | `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
+| `features.png` | the gambling machine, the shrine, the anvil and the mimic | `art/features-source.jpeg` | `tools/cut_sprites.py art/features-source.jpeg assets/features.png --grid 128x32 --same-scale` |
 
 Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
 
@@ -100,13 +108,15 @@ src/
 ├── main.rs            HTTP and WebSocket server (axum), port selection
 ├── api.rs             rooms, WebSocket session per player, rejoin tokens
 ├── game_state.rs      turns, players, levels, restarts
+├── game_state/features.rs  placing room features and mimics, and using each kind
+├── game_state/sandbox.rs   the test room you get with `SANDBOX=1`
 ├── map_generator.rs   dungeon generation and monster and chest placement
 ├── ai.rs              monster turns and pathfinding
 ├── combat.rs          blows, item effects, burning and bleeding, and every way to die
 ├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
 ├── sim.rs             the balance simulator: bots play whole runs (`cargo run --release -- sim`)
 ├── chest.rs, consumable.rs
-├── shop.rs            vending machines: what they sell, one purchase each
+├── feature.rs         room features: vending machine, gambling machine, shrine, anvil
 └── game_object/       data-driven object registry and schema
 client/
 ├── session.js         start screen, room codes, rejoin token
@@ -114,7 +124,7 @@ client/
 ├── gameconsole.js     the message log
 ├── hit_effects.js     lunge, flash, sparks and damage numbers when someone is hit
 ├── death_screen.js    the "You died" screen
-├── shop_menu.js       the vending machine's pick-one menu
+├── feature_menu.js    the menu a room feature opens: buy, pull, pray or trade
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
 ├── sound.js           sound effects (M mutes)
