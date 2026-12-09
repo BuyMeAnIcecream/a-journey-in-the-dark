@@ -70,6 +70,10 @@ pub struct RoomFeatures {
     /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine
     /// or an anvil, picked at random. Chests are placed apart from this.
     pub percent: u32,
+    /// How many items a vending machine offers to choose from
+    pub shop_items: usize,
+    /// How many items an anvil offers to choose from
+    pub anvil_items: usize,
     /// Share of chests that are mimics: a monster that wakes when you try to open it
     pub mimic_percent: u32,
     /// What a gambling machine's first pull costs. Every pull doubles it, whoever pulls.
@@ -93,6 +97,8 @@ impl Default for RoomFeatures {
         Self {
             percent: 85,
             mimic_percent: 20,
+            shop_items: 3,
+            anvil_items: 1,
             gamble_first_price: 5,
             gamble_win_percent: 40,
             gamble_prizes: 2,

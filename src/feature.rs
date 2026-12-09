@@ -1,8 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// How many items a vending machine or an anvil offers to choose from.
-pub const OFFER_SLOTS: usize = 3;
-
 /// What a room feature does when you use it. Its GameObject's `object_type` says which.
 /// See docs/design/rooms.md.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

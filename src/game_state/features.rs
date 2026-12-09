@@ -7,7 +7,7 @@ use rand::Rng;
 use super::{scale, with_article, GameState};
 use crate::consumable::Consumable;
 use crate::entity::{speed_from_config, Entity, EntityController, MAX_SPEED};
-use crate::feature::{Feature, FeatureKind, OfferItem, OFFER_SLOTS};
+use crate::feature::{Feature, FeatureKind, OfferItem};
 use crate::game_object::GameObject;
 use crate::items;
 use crate::message::GameMessage;
@@ -76,13 +76,14 @@ impl GameState {
         spots.choose(&mut rand::thread_rng()).copied()
     }
 
-    /// Stand a feature of `kind` on (x, y). A vending machine or an anvil gets OFFER_SLOTS
-    /// items to choose from. None if the config has no object for it or nothing to offer.
+    /// Stand a feature of `kind` on (x, y). A vending machine gets `shop_items` items to choose
+    /// from, an anvil `anvil_items`. None if the config has no object for it or nothing to offer.
     pub fn add_feature(&mut self, kind: FeatureKind, x: usize, y: usize) -> Option<&Feature> {
         let object_id = self.object_registry.random_of_type(kind.object_type())?.id.clone();
+        let rf = &self.room_features;
         let items = match kind {
-            FeatureKind::Shop => self.offer(|o| o.price.is_some(), |o| o.price.unwrap_or(0)),
-            FeatureKind::Anvil => self.offer(|o| items::stats(o).is_some(), |_| 0),
+            FeatureKind::Shop => self.offer(rf.shop_items, |o| o.price.is_some(), |o| o.price.unwrap_or(0)),
+            FeatureKind::Anvil => self.offer(rf.anvil_items, |o| items::stats(o).is_some(), |_| 0),
             FeatureKind::Gamble | FeatureKind::Shrine => Vec::new(),
         };
         if kind.has_offer() && items.is_empty() {
@@ -108,14 +109,14 @@ impl GameState {
         self.features.last()
     }
 
-    /// OFFER_SLOTS things that pass `on_offer`, picked by rarity (a potion counts as common), all
+    /// `count` things that pass `on_offer`, picked by rarity (a potion counts as common), all
     /// different while there are enough to choose from, each at `price`.
-    fn offer(&self, on_offer: impl Fn(&GameObject) -> bool, price: impl Fn(&GameObject) -> u32) -> Vec<OfferItem> {
+    fn offer(&self, count: usize, on_offer: impl Fn(&GameObject) -> bool, price: impl Fn(&GameObject) -> u32) -> Vec<OfferItem> {
         let all: Vec<&GameObject> = self.object_registry.get_all_objects().into_iter().filter(|o| on_offer(o)).collect();
         let rarity = |o: &GameObject| items::stats(o).map_or(items::Rarity::Common, |s| s.rarity);
         let mut pool = all.clone();
         let mut offer = Vec::new();
-        for _ in 0..OFFER_SLOTS {
+        for _ in 0..count {
             if pool.is_empty() {
                 pool = all.clone();
             }

@@ -34,10 +34,10 @@ update's `features`. The server checks you're next to it and can pay.
 
 | Feature | Space does | Cost | Uses |
 |---|---|---|---|
-| Vending machine | Buy one of three items | its price in gold (commons 12, uncommons 20, rares 35, a potion 10) | once, then it goes dark and the item drops onto it |
+| Vending machine | Buy one of three items (`shop_items`) | its price in gold (commons 12, uncommons 20, rares 35, a potion 10) | once, then it goes dark and the item drops onto it |
 | Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
 | Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
-| Anvil | Trade for one of three items | one random item of yours | as often as you have items |
+| Anvil | Trade for its one item | one random item of yours | as often as you have items |
 
 ### Gambling machine
 
@@ -66,9 +66,9 @@ shrine up for everyone; it stays in the room, dimmed.
 
 ### Anvil
 
-Pick one of its three items and it takes one copy of a random item you carry, never a copy of
-the one you asked for, and gives you the one you picked. It never runs out, so you can feed
-it your odds and ends to grow one stack. With nothing else to give, the choice is greyed out.
+It offers one item (`anvil_items`). Trade and it takes one copy of a random item you carry,
+never a copy of the one it offers, and gives you its item. It never runs out, so you can feed
+it your odds and ends to grow that stack. With nothing else to give, the choice is greyed out.
 
 ## Mimics
 
