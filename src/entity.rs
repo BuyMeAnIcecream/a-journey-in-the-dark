@@ -55,6 +55,10 @@ pub struct Entity {
     /// Max health the trophy belt has added so far
     #[serde(default)]
     pub trophy_health: u32,
+    /// A monster asleep in an alcove: it does nothing until a dwarf stands next to it or it
+    /// gets hurt, and waking takes its turn, so a dwarf who creeps up gets the first blow.
+    #[serde(default)]
+    pub asleep: bool,
 }
 
 fn first_level() -> u32 {
@@ -115,6 +119,7 @@ impl Entity {
             statuses: Default::default(),
             canaries_used: 0,
             trophy_health: 0,
+            asleep: false,
         }
     }
 
@@ -160,6 +165,11 @@ impl Entity {
 
     pub fn is_alive(&self) -> bool {
         self.current_health > 0
+    }
+
+    /// Below full health. A sleeping monster that's been hurt wakes on its next round.
+    pub fn is_hurt(&self) -> bool {
+        self.current_health < self.max_health
     }
     
     pub fn heal(&mut self, amount: u32) {

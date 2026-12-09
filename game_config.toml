@@ -316,6 +316,8 @@ name = "Gold"
 object_type = "gold"
 walkable = true
 monster = false
+gold_min = 3
+gold_max = 6
 sprite_sheet = "objects.png"
 [[game_objects.sprites]]
 x = 1
@@ -858,6 +860,10 @@ max_rooms = 7
 min_monsters_per_room = 1
 max_monsters_per_room = 2
 chest_count = 3
+extra_corridors = 2
+wide_corridor_percent = 33
+alcoves = 3
+alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
 allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
@@ -868,6 +874,10 @@ max_rooms = 8
 min_monsters_per_room = 1
 max_monsters_per_room = 2
 chest_count = 3
+extra_corridors = 3
+wide_corridor_percent = 33
+alcoves = 4
+alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
 allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
@@ -878,6 +888,10 @@ max_rooms = 9
 min_monsters_per_room = 2
 max_monsters_per_room = 3
 chest_count = 4
+extra_corridors = 3
+wide_corridor_percent = 33
+alcoves = 4
+alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
 allowed_monsters = [ "orc", "giant_rat", "troll",]
 boss = "orc_warchief"
 

@@ -10,7 +10,7 @@ use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
-use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE};
+use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
 use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures};
 
@@ -466,11 +466,14 @@ impl GameState {
             .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
-    /// Whether a living monster is within AGGRO_RANGE of (x, y)
+    /// Whether a living monster is within AGGRO_RANGE of (x, y). A sleeping one only counts
+    /// once it's about to wake (hurt, or a dwarf right next to it): walking past an alcove isn't
+    /// a fight, but nobody gets free blows on a sleeper while a fight elsewhere holds up the round.
     fn monster_within_range(&self, x: usize, y: usize) -> bool {
         self.entities.iter().any(|m| {
+            let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
             m.controller == EntityController::AI && m.is_alive()
-                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= AGGRO_RANGE
+                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
         })
     }
 
@@ -1101,6 +1104,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_room_can_be_reached_from_the_start() {
+        let mut g = game();
+        for _ in 0..30 {
+            g.new_run();
+            let d = &g.dungeon;
+            let mut seen = vec![vec![false; d.width]; d.height];
+            let mut todo = vec![d.start()];
+            while let Some((x, y)) = todo.pop() {
+                if seen[y][x] || !d.tiles[y][x].walkable {
+                    continue;
+                }
+                seen[y][x] = true;
+                todo.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+            }
+            for r in &d.rooms {
+                assert!(seen[r.y + r.height / 2][r.x + r.width / 2], "room at ({}, {}) is cut off", r.x, r.y);
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_corridor_has_room_for_two_dwarves_side_by_side_all_along() {
+        // Every square of corridor (floor outside every room) is in a 2 by 2 of floor
+        use crate::dungeon::Corridors;
+        let g = game();
+        for _ in 0..20 {
+            let d = Dungeon::new_with_room_count(80, 50, &g.tile_registry, 6, 9, Corridors { extra: 2, wide_percent: 100 });
+            let in_room = |x: usize, y: usize| d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y));
+            let floor = |x: usize, y: usize| d.tiles[y][x].walkable;
+            let square_from = |x: usize, y: usize| floor(x, y) && floor(x + 1, y) && floor(x, y + 1) && floor(x + 1, y + 1);
+            for y in 1..d.height - 1 {
+                for x in 1..d.width - 1 {
+                    if floor(x, y) && !in_room(x, y) {
+                        let wide = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].iter().any(|&(x, y)| square_from(x, y));
+                        assert!(wide, "corridor at ({x}, {y}) is one square across");
+                    }
+                }
+            }
+        }
+    }
+
     /// Swap the map for a long empty hall (floor at x 1..=38, y 1..=3) holding only the
     /// players, moved to the given spots. No monsters, chests, loot, shop or stairs.
     fn hall(g: &mut GameState, spots: &[(&str, usize, usize)]) {
@@ -1206,6 +1251,123 @@ mod tests {
         g.handle_command(&cmd("wait"), "a");
         assert_eq!(pos(&g, "a"), (30, 2));
         assert_eq!(g.current_turn, turn + 1);
+    }
+
+    /// A giant rat asleep at (x, y), quick enough for two actions a round, with a bite that
+    /// would show if it got to use one
+    fn sleeping_rat(g: &mut GameState, x: usize, y: usize) {
+        let mut rat = Entity::new("rat".into(), x, y, "giant_rat".into(), 10, EntityController::AI);
+        rat.attack = 5;
+        rat.speed = crate::entity::MAX_SPEED;
+        rat.asleep = true;
+        g.entities.push(rat);
+    }
+
+    fn rat(g: &GameState) -> &Entity {
+        g.entities.iter().find(|e| e.id == "rat").unwrap()
+    }
+
+    #[test]
+    fn walking_past_a_sleeping_monster_is_not_a_fight() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 13, 2);
+        assert!(!g.in_fight("a"));
+        for _ in 0..5 {
+            g.handle_command(&cmd("wait"), "a");
+        }
+        assert!(rat(&g).asleep, "three squares off, it sleeps on");
+        assert_eq!((rat(&g).x, rat(&g).y), (13, 2), "and doesn't wander");
+    }
+
+    #[test]
+    fn a_sleeping_monster_wakes_when_a_dwarf_steps_next_to_it_and_the_dwarf_strikes_first() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        let health = g.entities.iter().find(|e| e.id == "a").unwrap().current_health;
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(!rat(&g).asleep);
+        assert!(messages.iter().any(|m| m.text.contains("wakes up")), "the log says so");
+        assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().current_health, health, "waking took its whole round");
+        assert!(g.in_fight("a"));
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(rat(&g).current_health < 10, "the dwarf's blow lands first");
+    }
+
+    #[test]
+    fn a_sleeping_monster_hurt_from_afar_wakes_up() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 14, 2);
+        g.entities.iter_mut().find(|e| e.id == "rat").unwrap().current_health = 7;
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!rat(&g).asleep);
+    }
+
+    #[test]
+    fn a_dwarf_beside_a_sleeper_gets_no_free_blows_while_a_fight_elsewhere_holds_up_the_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 10, 2), ("b", 30, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        g.entities.push(Entity::new("orc".into(), 33, 2, "orc".into(), 10, EntityController::AI));
+        assert!(g.in_fight("b"));
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"), "next to it, a sleeper is a fight");
+        for _ in 0..3 {
+            g.handle_command(&cmd("move_right"), "a");
+        }
+        assert_eq!(rat(&g).current_health, 10, "a waits for b like in any fight");
+        g.handle_command(&cmd("wait"), "b");
+        assert!(!rat(&g).asleep, "the round goes on and the rat wakes");
+    }
+
+    #[test]
+    fn a_sleeping_monster_too_slow_to_act_still_wakes_when_a_dwarf_steps_next_to_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        g.entities.iter_mut().find(|e| e.id == "rat").unwrap().speed = 0;
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(!rat(&g).asleep);
+    }
+
+    /// A game on the real depths of game_config.toml, alcoves and all
+    fn game_on_depths() -> GameState {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        GameState::new_with_levels(
+            TileRegistry::load_from_config(&config),
+            GameObjectRegistry::load_from_config(&config),
+            config.levels,
+        )
+    }
+
+    #[test]
+    fn alcoves_are_round_caves_off_the_corridors_with_something_in_the_middle() {
+        let mut g = game_on_depths();
+        let mut found = 0;
+        for _ in 0..20 {
+            g.new_run();
+            let d = &g.dungeon;
+            let sleepers = g.entities.iter().filter(|e| e.asleep).map(|e| (e.x, e.y));
+            let loot = g.consumables.iter().map(|c| (c.x, c.y));
+            for (x, y) in sleepers.chain(loot) {
+                found += 1;
+                assert!(!d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)), "({x}, {y}) is in a room");
+                let open_around = (y - 1..=y + 1).all(|y| (x - 1..=x + 1).all(|x| d.tiles[y][x].walkable));
+                assert!(open_around, "({x}, {y}) is in the middle of a cave, floor all round");
+            }
+            assert!(g.entities.iter().filter(|e| e.asleep).count() + g.consumables.len() <= 3, "depth 1 asks for 3");
+            let (sx, sy) = d.start();
+            assert!(d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&sx) && (r.y..r.y + r.height).contains(&sy)), "players still start in a room");
+        }
+        assert!(found > 20, "alcoves get carved and filled: {found} in 20 dungeons");
     }
 
     #[test]

@@ -1829,13 +1829,30 @@ class GameObjectEditor:
         self.chest_count_var = tk.StringVar()
         ttk.Entry(middle_panel, textvariable=self.chest_count_var, width=20).grid(row=5, column=1, sticky=(tk.W, tk.E), pady=5)
         
+        ttk.Label(middle_panel, text="Extra Corridors:").grid(row=6, column=0, sticky=tk.W, pady=5)
+        self.extra_corridors_var = tk.StringVar()
+        ttk.Entry(middle_panel, textvariable=self.extra_corridors_var, width=20).grid(row=6, column=1, sticky=(tk.W, tk.E), pady=5)
+
+        ttk.Label(middle_panel, text="Wide Corridors %:").grid(row=7, column=0, sticky=tk.W, pady=5)
+        self.wide_corridor_percent_var = tk.StringVar()
+        ttk.Entry(middle_panel, textvariable=self.wide_corridor_percent_var, width=20).grid(row=7, column=1, sticky=(tk.W, tk.E), pady=5)
+
+        ttk.Label(middle_panel, text="Alcoves:").grid(row=8, column=0, sticky=tk.W, pady=5)
+        self.alcoves_var = tk.StringVar()
+        ttk.Entry(middle_panel, textvariable=self.alcoves_var, width=20).grid(row=8, column=1, sticky=(tk.W, tk.E), pady=5)
+
+        # Object ids, comma separated: a monster sleeps there, gold is a pile, the rest lie there
+        ttk.Label(middle_panel, text="Alcove Contents:").grid(row=9, column=0, sticky=tk.W, pady=5)
+        self.alcove_contents_var = tk.StringVar()
+        ttk.Entry(middle_panel, textvariable=self.alcove_contents_var, width=20).grid(row=9, column=1, sticky=(tk.W, tk.E), pady=5)
+
         # Allowed monsters
         ttk.Label(middle_panel, text="Allowed Monsters:", font=("Arial", 10, "bold")).grid(
-            row=6, column=0, columnspan=2, sticky=tk.W, pady=(20, 5))
+            row=10, column=0, columnspan=2, sticky=tk.W, pady=(20, 5))
         
         # Monster checkboxes frame with scrollbar
         monster_checkbox_frame = ttk.Frame(middle_panel)
-        monster_checkbox_frame.grid(row=7, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=5)
+        monster_checkbox_frame.grid(row=11, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=5)
         
         # Create a canvas with scrollbar for monster checkboxes
         monster_canvas = tk.Canvas(monster_checkbox_frame, height=150)
@@ -1996,13 +2013,20 @@ class GameObjectEditor:
         level = levels[index]
         self.current_level = level
         
-        # Load level data into form
+        # Each set() below fires the auto-save trace, which would write the fields still showing
+        # the previous level into this one before they're loaded
+        self._loading_level = True
         self.level_number_var.set(str(level.get("level_number", 1)))
         self.min_rooms_var.set(str(level.get("min_rooms", 8)))
         self.max_rooms_var.set(str(level.get("max_rooms", 12)))
         self.min_monsters_var.set(str(level.get("min_monsters_per_room", 1)))
         self.max_monsters_var.set(str(level.get("max_monsters_per_room", 1)))
         self.chest_count_var.set(str(level.get("chest_count", 5)))
+        self.extra_corridors_var.set(str(level.get("extra_corridors", 2)))
+        self.wide_corridor_percent_var.set(str(level.get("wide_corridor_percent", 33)))
+        self.alcoves_var.set(str(level.get("alcoves", 0)))
+        self.alcove_contents_var.set(", ".join(level.get("alcove_contents", [])))
+        self._loading_level = False
         
         # Set allowed monsters checkboxes
         allowed = level.get("allowed_monsters", [])
@@ -2045,6 +2069,10 @@ class GameObjectEditor:
             "min_monsters_per_room": 1,
             "max_monsters_per_room": 1,
             "chest_count": 5,
+            "extra_corridors": 2,
+            "wide_corridor_percent": 33,
+            "alcoves": 0,
+            "alcove_contents": [],
             "allowed_monsters": monster_ids,
         }
         
@@ -2095,12 +2123,16 @@ class GameObjectEditor:
         # Auto-save level changes when fields change (set up once)
         if not hasattr(self, '_level_traces_setup'):
             for var in [self.level_number_var, self.min_rooms_var, self.max_rooms_var, 
-                       self.min_monsters_var, self.max_monsters_var, self.chest_count_var]:
+                       self.min_monsters_var, self.max_monsters_var, self.chest_count_var,
+                       self.extra_corridors_var, self.wide_corridor_percent_var,
+                       self.alcoves_var, self.alcove_contents_var]:
                 var.trace_add("write", lambda *args: self._save_current_level_changes())
             self._level_traces_setup = True
     
     def _save_current_level_changes(self):
         """Save current level changes to config"""
+        if getattr(self, '_loading_level', False):
+            return
         if not hasattr(self, 'level_listbox') or not self.level_listbox:
             return
         
@@ -2122,6 +2154,10 @@ class GameObjectEditor:
             level["min_monsters_per_room"] = int(self.min_monsters_var.get())
             level["max_monsters_per_room"] = int(self.max_monsters_var.get())
             level["chest_count"] = int(self.chest_count_var.get())
+            level["extra_corridors"] = int(self.extra_corridors_var.get())
+            level["wide_corridor_percent"] = int(self.wide_corridor_percent_var.get())
+            level["alcoves"] = int(self.alcoves_var.get())
+            level["alcove_contents"] = [i.strip() for i in self.alcove_contents_var.get().split(",") if i.strip()]
             
             # Get selected monsters from checkboxes
             allowed_ids = [

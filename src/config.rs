@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use crate::dungeon::Corridors;
 use crate::game_object::GameObject;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -18,6 +19,34 @@ pub struct LevelConfig {
     /// wins the game, so it belongs on the last level. Its health is multiplied by the party size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boss: Option<String>,
+    /// Corridors added once every room can be reached, so there's a way round
+    #[serde(default = "default_extra_corridors")]
+    pub extra_corridors: u32,
+    /// Chance in percent that a corridor is two squares wide
+    #[serde(default = "default_wide_corridor_percent")]
+    pub wide_corridor_percent: u32,
+    /// Pockets off the corridors with something in them (none if left out)
+    #[serde(default)]
+    pub alcoves: u32,
+    /// What an alcove can hold, by object id, one picked at random for each: a monster
+    /// (asleep), gold (a pile the size of the gold object's `gold_min`..`gold_max`), or
+    /// anything else to pick up, like a potion
+    #[serde(default)]
+    pub alcove_contents: Vec<String>,
+}
+
+fn default_extra_corridors() -> u32 {
+    Corridors::default().extra
+}
+
+fn default_wide_corridor_percent() -> u32 {
+    Corridors::default().wide_percent
+}
+
+impl LevelConfig {
+    pub fn corridors(&self) -> Corridors {
+        Corridors { extra: self.extra_corridors, wide_percent: self.wide_corridor_percent }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
