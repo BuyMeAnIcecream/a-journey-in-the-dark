@@ -904,6 +904,8 @@ extra_chests_percent = 75
 [room_features]
 percent = 85
 mimic_percent = 20
+shop_items = 3
+anvil_items = 1
 gamble_first_price = 5
 gamble_win_percent = 40
 gamble_prizes = 2

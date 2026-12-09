@@ -1,7 +1,7 @@
 // The menu of a room feature: bump into a vending machine, a gambling machine, a shrine or an
 // anvil and it opens above it. While it is open it takes over the keys and the game waits for
 // you:
-//   A / D (or Left / Right)   move the selector (vending machine and anvil: three items)
+//   A / D (or Left / Right)   move the selector (a vending machine's items)
 //   Space (or Enter)          buy / pull / pray / trade
 //   Escape                    leave
 // What you can't do right now (too little gold, nothing to trade) is greyed out. Using a

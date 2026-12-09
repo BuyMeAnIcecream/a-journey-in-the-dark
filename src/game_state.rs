@@ -1684,7 +1684,7 @@ mod tests {
     fn a_shop_sells_three_items_that_have_a_price() {
         let (g, _) = at_a_shop(0);
         let items = &g.features[0].items;
-        assert_eq!(items.len(), crate::feature::OFFER_SLOTS);
+        assert_eq!(items.len(), 3);
         for item in items {
             let object = g.object_registry.get_object(&item.object_id).unwrap();
             assert_eq!(Some(item.price), object.price, "{:?}", item);
@@ -1902,7 +1902,7 @@ mod tests {
         let (mut g, _) = at_a(FeatureKind::Anvil, 0);
         assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "you need an item to give");
         let want = g.features[0].items[0].object_id.clone();
-        assert_eq!(g.features[0].items.len(), crate::feature::OFFER_SLOTS);
+        assert_eq!(g.features[0].items.len(), 1, "the anvil offers one item");
         let other = ["match_box", "loaded_die"].into_iter().find(|id| *id != want).unwrap();
         items::give(player_mut(&mut g, "a"), other, 2);
 
