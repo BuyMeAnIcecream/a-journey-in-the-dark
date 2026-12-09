@@ -13,7 +13,7 @@ mod message;
 mod entity;
 mod consumable;
 mod chest;
-mod shop;
+mod feature;
 mod combat;
 mod items;
 mod ai;

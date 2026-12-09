@@ -131,6 +131,7 @@ impl MapGenerator {
                     y,
                     object_id: template.id.clone(),
                     is_open: false,
+                    mimic: false,
                 });
                 dungeon.blocked.insert((x, y));
             }

@@ -148,7 +148,7 @@
             { at: 0, p: [1.1, .2, 150, .003, 0, .05, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -220] },
             { at: 0, p: [.22, .1, 115, .006, 0, .07, 0, 1, -1.3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -400] },
         ],
-        // Moving along the shop menu, and trying to buy what you can't afford
+        // Moving along a feature's menu, and trying to pick what you can't have
         blip:    [.4, 0, 900, 0, .01, .03, 1],
         deny:    [.5, 0, 110, 0, .06, .06, 5, 1, 0, 0, 0, 0, 0, 0, 0, .05],
         // Level up: a horn call climbing in fifths and octaves (D, A, D), then a held D major

@@ -1,0 +1,233 @@
+// The menu of a room feature: bump into a vending machine, a gambling machine, a shrine or an
+// anvil and it opens above it. While it is open it takes over the keys and the game waits for
+// you:
+//   A / D (or Left / Right)   move the selector (vending machine and anvil: three items)
+//   Space (or Enter)          buy / pull / pray / trade
+//   Escape                    leave
+// What you can't do right now (too little gold, nothing to trade) is greyed out. Using a
+// feature doesn't use up your turn. With the menu closed, Space is Wait again (in a fight,
+// your action for the round). The server decides what happens; the menu only shows the
+// choices and sends the one you pick. It is drawn on its own canvas above the lighting, so the
+// dark never hides it.
+(function () {
+    const SLOT = 34;              // one choice's box, in canvas pixels
+    const GAP = 4;
+    const PAD = 6;
+    const LABEL_ROW = 13;
+    const ARROW = 5;              // space between the feature and the choices
+    const GOLD = '#ffd23f';
+    const BLOOD = '#e0605a';
+    const MUTED = '#6d6a75';
+    const FRAME = '#5a5464';      // the edge of the squares you haven't picked
+    const SQUARE = '#120f18';     // inside each square
+    const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
+
+    let featureIndex = null;      // the open feature's index in state.features, or null
+    let selected = 0;
+    let pending = false;          // a choice sent, waiting for the server's next update
+
+    function isOpen() {
+        return featureIndex !== null;
+    }
+
+    function open(index) {
+        featureIndex = index;
+        selected = 0;
+        pending = false;
+    }
+
+    function close() {
+        featureIndex = null;
+        pending = false;
+    }
+
+    function findFeature(state) {
+        return isOpen() && state && state.features ? state.features[featureIndex] || null : null;
+    }
+
+    function findMe(state, myId) {
+        return state && state.entities && state.entities.find(e => e.id === myId) || null;
+    }
+
+    // The choices the open feature offers right now, each { objectId, text, colour, ok }:
+    // what's in the square (an item's sprite, or a "?"), the line under it, and whether you can
+    // pick it. `why` says what's missing when you can't.
+    function choices(feature, me) {
+        const gold = me ? me.gold || 0 : 0;
+        switch (feature.kind) {
+            case 'shop':
+                return feature.items.map(item => ({
+                    objectId: item.object_id, text: `${item.price}g`, colour: GOLD,
+                    ok: gold >= item.price, why: `need ${item.price - gold} more gold`,
+                }));
+            case 'anvil': {
+                const held = me ? Object.keys(me.items || {}) : [];
+                return feature.items.map(item => ({
+                    objectId: item.object_id, text: 'swap', colour: GOLD,
+                    ok: held.some(id => id !== item.object_id), why: 'no item to give',
+                }));
+            }
+            case 'gamble':
+                return [{
+                    text: `${feature.price}g`, colour: GOLD,
+                    ok: gold >= feature.price, why: `need ${feature.price - gold} more gold`,
+                }];
+            case 'shrine':
+                return [{
+                    text: `-${feature.price}%`, colour: BLOOD,
+                    ok: !!me && me.current_health > 1, why: 'too weak',
+                }];
+            default:
+                return [];
+        }
+    }
+
+    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade' };
+
+    // Called with every new game state: the menu closes once the feature is spent (by you or
+    // anyone else), or if you died or are no longer next to it. Whatever we sent has been
+    // answered by now.
+    function update(state, myId) {
+        pending = false;
+        if (!isOpen()) return;
+        const feature = findFeature(state);
+        const me = findMe(state, myId);
+        const nextTo = me && feature && Math.abs(me.x - feature.x) + Math.abs(me.y - feature.y) === 1;
+        if (!feature || feature.spent || !me || me.current_health <= 0 || !nextTo) close();
+    }
+
+    // Handles a key while the menu is open. Returns true if the key was the menu's.
+    // `send(feature, slot)` asks the server to use it.
+    function handleKey(e, state, myId, send) {
+        if (!isOpen()) return false;
+        const feature = findFeature(state);
+        if (!feature) { close(); return false; }
+        // A held key repeats: ignore that, or holding the key you bumped the feature with
+        // would spin the selector or pull the machine again and again
+        if (e.repeat) return true;
+        const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        const options = choices(feature, findMe(state, myId));
+        const count = options.length;
+        if ((key === 'a' || key === 'ArrowLeft') && count > 1) {
+            selected = (selected + count - 1) % count;
+            window.Sound.play('blip');
+        } else if ((key === 'd' || key === 'ArrowRight') && count > 1) {
+            selected = (selected + 1) % count;
+            window.Sound.play('blip');
+        } else if (key === ' ' || key === 'Enter') {
+            const choice = options[selected];
+            if (!pending && choice && choice.ok) {
+                pending = true;
+                send(featureIndex, selected);  // the server's answer brings the sound
+            } else if (!pending && choice) {
+                window.Sound.play('deny');
+            }
+        } else if (key === 'Escape') {
+            close();
+        }
+        // Every other key is swallowed too: the menu has the controls while it's open
+        return true;
+    }
+
+    // Draw the menu (or clear it) on the overlay canvas. `toScreen(x, y)` gives a map square's
+    // top-left corner in canvas pixels; `sprite(objectId)` gives { sheet, sx, sy } or null.
+    function draw(ctx, state, myId, toScreen, tile, sprite) {
+        // The canvas may be drawn at 2x for sharp text; work in game pixels
+        const scale = ctx.getTransform().a || 1;
+        const W = ctx.canvas.width / scale;
+        const H = ctx.canvas.height / scale;
+        ctx.clearRect(0, 0, W, H);
+        const feature = findFeature(state);
+        if (!feature) return;
+        const me = findMe(state, myId);
+        const options = choices(feature, me);
+
+        const width = PAD * 2 + options.length * SLOT + (options.length - 1) * GAP;
+        const height = PAD + SLOT + LABEL_ROW;
+        const at = toScreen(feature.x, feature.y);
+        const centre = at.x + tile / 2;
+        let left = Math.round(centre - width / 2);
+        left = Math.max(2, Math.min(W - width - 2, left));
+        // Above the feature, unless you're standing above it (the menu would cover you) or
+        // there's no room; then below it
+        const fitsAbove = at.y - ARROW - height >= 2;
+        const fitsBelow = at.y + tile + ARROW + height <= H - 2;
+        const above = fitsAbove && !(me && me.y < feature.y && fitsBelow);
+        const top = above ? at.y - ARROW - height : at.y + tile + ARROW;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+
+        // Dim the rest of the game while the menu is up; the feature and you stay lit
+        ctx.beginPath();
+        ctx.rect(0, 0, W, H);
+        ctx.rect(at.x, at.y, tile, tile);
+        if (me) {
+            const mine = toScreen(me.x, me.y);
+            ctx.rect(mine.x, mine.y, tile, tile);
+        }
+        ctx.fillStyle = DIM;
+        ctx.fill('evenodd');
+
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'center';
+
+        options.forEach((choice, i) => {
+            const x = left + PAD + i * (SLOT + GAP);
+            const y = top + PAD;
+            const chosen = i === selected;
+
+            // A solid square behind each choice (the game doesn't show through); the picked one is gold
+            ctx.fillStyle = SQUARE;
+            ctx.fillRect(x, y, SLOT, SLOT);
+            ctx.strokeStyle = chosen ? (choice.ok ? GOLD : MUTED) : FRAME;
+            ctx.lineWidth = chosen ? 2 : 1;
+            const inset = ctx.lineWidth / 2;
+            ctx.strokeRect(x + inset, y + inset, SLOT - ctx.lineWidth, SLOT - ctx.lineWidth);
+
+            const s = choice.objectId && sprite(choice.objectId);
+            if (s && s.sheet && s.sheet.complete) {
+                ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
+                ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
+                ctx.filter = 'none';
+            } else if (!choice.objectId) {
+                // A gamble or a blessing: you don't know what you'll get
+                ctx.font = 'bold 20px monospace';
+                ctx.fillStyle = choice.ok ? choice.colour : MUTED;
+                ctx.fillText('?', x + SLOT / 2, y + 8);
+            }
+
+            ctx.font = 'bold 10px monospace';
+            ctx.fillStyle = choice.ok ? choice.colour : MUTED;
+            ctx.fillText(choice.text, x + SLOT / 2, y + SLOT + 2);
+        });
+
+        ctx.restore();
+    }
+
+    // What the key hint under the game should say: null while the menu is closed, otherwise
+    // { verb, choose, ok, why, note }: the Space key's word, whether there's more than one choice,
+    // whether the picked one can be taken, what's missing if not, and what using it does.
+    function hint(state, myId) {
+        const feature = findFeature(state);
+        if (!feature) return null;
+        const me = findMe(state, myId);
+        const options = choices(feature, me);
+        const choice = options[selected];
+        if (!choice) return null;
+        const notes = {
+            gamble: `a chance of an item (${feature.prizes_left} left); the price doubles`,
+            shrine: `give ${feature.price}% of your health for a random blessing`,
+            anvil: 'takes a random item of yours',
+        };
+        return {
+            verb: VERBS[feature.kind] || 'Use',
+            choose: options.length > 1,
+            ok: choice.ok,
+            why: choice.why,
+            note: notes[feature.kind] || null,
+        };
+    }
+
+    window.FeatureMenu = { isOpen, open, close, update, handleKey, draw, hint };
+})();

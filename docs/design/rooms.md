@@ -1,0 +1,100 @@
+# Rooms
+
+Status: implemented (December 2026): the vending machine, gambling machine, shrine, anvil
+and mimic.
+
+Rooms used to hold only monsters, chests and, in half the dungeons, one vending machine.
+Now most rooms have a **feature**: something to use that turns gold or health into items or
+stats. The aim is to give gold a use (a winning run found about 56 gold and bought half an
+item, see [balance.md](balance.md)) and to help stacks happen (most items ended at one or two
+copies, see [items.md](items.md)).
+
+## Where they stand
+
+- **85% of rooms get one feature**, picked at random from the four kinds (`percent` in
+  `[room_features]`). A room never has two. Chests are placed apart from this, so a room can
+  have a feature and a chest.
+- A feature stands on open floor: all 8 squares around it are floor, with nothing solid on
+  them, so it never blocks a corridor or doorway and there's always a side to use it from.
+  It keeps clear of chests, other features (two squares) and the stairs, and stays more than
+  3 squares from where the party starts.
+- Features are solid: monsters walk around them. A vending machine's square opens up once it
+  has sold its item (the item drops onto it).
+- Each kind is a GameObject whose `object_type` names it: `shop`, `gamble`, `shrine`, `anvil`.
+  A kind the config has no object for never turns up.
+
+## Using one
+
+Bump into a feature and its menu opens above it, the way the vending machine's always has:
+A and D choose (when there's a choice), Space (or Enter) uses it, Esc leaves. With no menu
+open, Space is Wait as before: in a fight, your action for the round. Using a feature doesn't use up
+your turn, in a fight or out of one. The client only shows the menu and sends
+`{"action":"use_feature","feature":N,"slot":S}`, where N is the feature's index in the
+update's `features`. The server checks you're next to it and can pay.
+
+| Feature | Space does | Cost | Uses |
+|---|---|---|---|
+| Vending machine | Buy one of three items | its price in gold (commons 12, uncommons 20, rares 35, a potion 10) | once, then it goes dark and the item drops onto it |
+| Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
+| Shrine | Pray | 40% of your current health, never your last point | once, for the whole party |
+| Anvil | Trade for one of three items | one random item of yours | as often as you have items |
+
+### Gambling machine
+
+Each pull has a 40% chance (`gamble_win_percent`) of an item, picked by rarity the way a
+chest's is; the item goes straight into your pack. The price belongs to the machine, not to
+you: in co-op your friend's pull doubles it for you too. Every machine starts at
+`gamble_first_price` (5). After paying out 2 items (`gamble_prizes`) it is used up: greyed
+out, and it can be walked over, like every used-up feature and opened chest.
+
+### Shrine
+
+You give the shrine `shrine_sacrifice_percent` (40%) of your current health and get one
+blessing at random:
+
+- `+2 attack` (`shrine_attack`)
+- `+15 max health` (`shrine_max_health`), which also heals 15
+- `+0.2 speed` (`shrine_speed`): see [speed.md](speed.md). A dwarf already at speed 2 can't
+  roll this one.
+
+It costs current health, not max health, so a potion or a level-up wins it back: the risk is
+praying with monsters about. With 1 health you can't pray. The first dwarf to pray uses the
+shrine up for everyone; it stays in the room, dimmed.
+
+### Anvil
+
+Pick one of its three items and it takes one copy of a random item you carry, never a copy of
+the one you asked for, and gives you the one you picked. It never runs out, so you can feed
+it your odds and ends to grow one stack. With nothing else to give, the choice is greyed out.
+
+## Mimics
+
+About one chest in five (`mimic_percent`, 20) is a **mimic**. It looks and blocks like any
+closed chest; the server never tells clients which chests are mimics. Try to open it and it
+turns into a monster on the chest's square. Opening it was your action, so you're now in a
+fight and it gets its first bite as soon as the round goes on.
+
+The mimic is the `mimic` character in `game_config.toml`: 45 health, 9 attack, speed 0.9,
+4 XP, 4 to 8 gold, never a potion, and always an item (`item_drop_percent = 100`, a field any
+monster can use). It is as tough as the depth's other monsters for the party's size. It
+isn't in any depth's `allowed_monsters`, so it only ever comes out of a chest. The extra
+chests a bigger party gets can be mimics too.
+
+## Not done yet
+
+- **The balance bot** (`cargo run --release -- sim`) still only uses vending machines. It
+  opens mimics like chests and fights them, but it never gambles, prays or trades, so its
+  numbers don't show what those are worth yet.
+- **A sound** for the shrine and the anvil, and for a mimic waking.
+- **A wake animation** for the mimic: it swaps from the chest sprite to its own at once.
+
+## Ideas for later
+
+From the same brainstorm, not built:
+
+- **Fountain:** heals the party once per depth, or a gamble: heal, poison or a buff.
+- **Explosive barrels:** hit one and it blows up, hurting everything around it.
+- **Pillars and rubble:** solid squares in big rooms that make choke points.
+- **Locked vault and key:** one monster carries the key; the vault holds two chests.
+- **Campfire:** a rest spot that heals and gives light (the lighting needs several lights).
+- **Captive dwarf:** free them for an item or gold, maybe a helper who follows you.

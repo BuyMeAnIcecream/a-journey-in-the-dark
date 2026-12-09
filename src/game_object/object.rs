@@ -51,6 +51,9 @@ pub struct GameObject {
     pub potion_drop_percent: Option<u32>,  // Chance this monster leaves a potion when killed (25 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_drop_percent: Option<u32>,  // Chance this monster leaves an item when killed (0 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)

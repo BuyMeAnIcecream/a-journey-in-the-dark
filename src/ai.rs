@@ -347,7 +347,7 @@ mod tests {
     }
 
     fn registry() -> GameObjectRegistry {
-        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default(), party: Default::default() })
+        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default() })
     }
 
     /// One monster phase on `d`

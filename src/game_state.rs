@@ -6,13 +6,16 @@ use crate::game_object::GameObjectRegistry;
 use crate::entity::{Entity, EntityController};
 use crate::consumable::Consumable;
 use crate::chest::Chest;
-use crate::shop::{Shop, ShopItem, SHOP_CHANCE, SHOP_SLOTS};
+use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
-use crate::config::{LevelConfig, PartyScaling, Progression};
+use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures};
+
+mod features;
+mod sandbox;
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -67,15 +70,19 @@ pub struct GameState {
     pub entities: Vec<Entity>,
     pub consumables: Vec<Consumable>,
     pub chests: Vec<Chest>,
-    /// Vending machines on the map (0 or 1)
-    pub shops: Vec<Shop>,
+    /// Vending machines, gambling machines, shrines and anvils: most rooms have one. A feature's
+    /// index here is how a client names it.
+    pub features: Vec<Feature>,
     pub tile_registry: TileRegistry,
     pub object_registry: GameObjectRegistry,
     /// None on the boss's depth, where the boss stands in for them
     pub stairs_position: Option<(usize, usize)>,
     pub turn_phase: TurnPhase,
-    /// Players who have taken their action this round
+    /// Players in a fight who are done for this round
     pub players_acted_this_turn: HashSet<String>,
+    /// Fight actions a fast dwarf still has this round, once they've taken their first.
+    /// See `spend_fight_action`.
+    fight_actions_left: HashMap<String, u32>,
     /// Steps taken by dwarves out of any fight since the last monster phase. While nobody is
     /// in a fight, the monsters get a round once this reaches the number of active dwarves.
     pub free_moves: usize,
@@ -114,6 +121,10 @@ pub struct GameState {
     pub progression: Progression,
     /// How much a depth grows for each extra dwarf, from the game config
     pub party_scaling: PartyScaling,
+    /// How often rooms get a feature and chests are mimics, and the features' numbers
+    pub room_features: RoomFeatures,
+    /// The test room (see `sandbox.rs`): every dwarf who joins gets gold and items
+    pub sandbox: bool,
     /// Monsters this depth was built with, for one dwarf (the boss not counted)
     solo_monsters: usize,
     /// Chests this depth was built with, for one dwarf
@@ -166,12 +177,13 @@ impl GameState {
             entities: monsters,
             consumables,
             chests,
-            shops: Vec::new(),
+            features: Vec::new(),
             tile_registry,
             object_registry,
             stairs_position: stairs,
             turn_phase: TurnPhase::PlayerPhase,
             players_acted_this_turn: HashSet::new(),
+            fight_actions_left: HashMap::new(),
             free_moves: 0,
             current_turn: 1,
             restart_pending: false,
@@ -190,6 +202,8 @@ impl GameState {
             run: RunStats::default(),
             progression: Progression::default(),
             party_scaling: PartyScaling::default(),
+            room_features: RoomFeatures::default(),
+            sandbox: false,
             solo_monsters: 0,
             solo_chests: 0,
             scaled_for_party: 1,
@@ -197,7 +211,22 @@ impl GameState {
         };
         game.solo_monsters = game.entities.iter().filter(|e| e.id != BOSS_ID).count();
         game.solo_chests = game.chests.len();
-        game.maybe_place_shop();
+        game.furnish_rooms();
+        game
+    }
+
+    /// A game the way the server makes one: every setting from `config`, then depth 1.
+    pub fn from_config(config: &GameConfig) -> Self {
+        let mut game = Self::new_with_levels(
+            TileRegistry::load_from_config(config),
+            GameObjectRegistry::load_from_config(config),
+            config.levels.clone(),
+        );
+        game.progression = config.progression.clone();
+        game.party_scaling = config.party.clone();
+        game.room_features = config.room_features.clone();
+        // Depth 1 again, furnished by the config's numbers rather than the defaults
+        game.build_level(Vec::new());
         game
     }
 
@@ -245,7 +274,7 @@ impl GameState {
             Wait => return self.wait(player_id),
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
-            Buy { slot } => return self.buy(player_id, slot).into_iter().collect(),
+            UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
             PlayAgain | Resync => return Vec::new(),
         };
         self.player_step(player_id, dx, dy)
@@ -298,7 +327,7 @@ impl GameState {
             if fighting || self.in_fight(player_id) {
                 // A fight move, or a step that walked into one: it's this dwarf's action for
                 // the round, and the monsters act once every dwarf in a fight has had theirs
-                self.players_acted_this_turn.insert(player_id.to_string());
+                self.spend_fight_action(player_id);
                 messages.extend(self.advance_turn_if_ready());
             } else {
                 messages.extend(self.free_move());
@@ -317,15 +346,37 @@ impl GameState {
         if !self.in_fight(player_id) {
             return self.free_move();
         }
-        if !self.players_acted_this_turn.insert(player_id.to_string()) {
+        if self.players_acted_this_turn.contains(player_id) {
             return Vec::new();
         }
+        self.spend_fight_action(player_id);
         self.advance_turn_if_ready()
     }
 
+    /// `player_id` took a fight action. A dwarf acts once a round, and a fast one (speed above
+    /// 1, from a shrine) sometimes twice: their first action of the round adds their speed to
+    /// their energy, the way a monster's round does, and a full second action's worth lets them
+    /// go again before the monsters. Once out of actions they're done until the next round.
+    fn spend_fight_action(&mut self, player_id: &str) {
+        let left = match self.fight_actions_left.remove(player_id) {
+            Some(left) => left,
+            None => self.living_player(player_id).map_or(1, |i| self.entities[i].start_round().max(1)),
+        };
+        if left > 1 {
+            self.fight_actions_left.insert(player_id.to_string(), left - 1);
+        } else {
+            self.players_acted_this_turn.insert(player_id.to_string());
+        }
+    }
+
     /// Open chest `i`. Its square can be walked onto from now on, and an item drops on it (a
-    /// potion if the config has no items).
+    /// potion if the config has no items). A mimic wakes up instead.
     fn open_chest(&mut self, i: usize) -> Option<GameMessage> {
+        if self.chests[i].mimic {
+            if let Some(message) = self.wake_mimic(i) {
+                return Some(message);
+            }
+        }
         let chest = &mut self.chests[i];
         chest.is_open = true;
         let (x, y) = (chest.x, chest.y);
@@ -479,6 +530,7 @@ impl GameState {
         self.monster_steps.extend(steps);
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.fight_actions_left.clear();
         self.free_moves = 0;
         self.current_turn += 1;
         self.run.turns += 1;
@@ -608,6 +660,7 @@ impl GameState {
         self.restart_pending = false;
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.fight_actions_left.clear();
         self.free_moves = 0;
         self.current_turn = 1;
         self.monster_steps.clear();  // they happened on the old map
@@ -619,7 +672,7 @@ impl GameState {
         self.map_version += 1;
         self.consumables = consumables;
         self.chests = chests;
-        self.shops.clear();
+        self.features.clear();
         self.fires.clear();
         self.stairs_position = stairs;
         self.entities.clear();
@@ -645,7 +698,7 @@ impl GameState {
         self.scaled_for_party = 1;
         self.entities.extend(monsters);
         self.fit_depth_to_party();
-        self.maybe_place_shop();
+        self.furnish_rooms();
     }
 
     /// Grow this depth for a bigger party: more monsters, placed well away from every dwarf, more
@@ -691,7 +744,9 @@ impl GameState {
             .collect();
         let chests = MapGenerator::place_chests(&mut self.dungeon, &self.object_registry, more_chests,
             &taken, &self.chests, &format!("party{party}_chest_"));
+        let from = self.chests.len();
         self.chests.extend(chests);
+        self.hide_mimics(from);
         self.scaled_for_party = party;
     }
 
@@ -720,79 +775,6 @@ impl GameState {
     fn new_player_entity(&self, id: String) -> Option<Entity> {
         let template = self.object_registry.get_object("player")?;
         Some(Entity::from_object(template, id, 0, 0, EntityController::Player))
-    }
-
-    /// Put a shop in this dungeon, or not, by SHOP_CHANCE.
-    fn maybe_place_shop(&mut self) {
-        use rand::Rng;
-        if rand::thread_rng().gen_bool(SHOP_CHANCE) {
-            self.place_shop();
-        }
-    }
-
-    /// Put a shop on a random free floor square in a room. Returns false if there's no room for one.
-    /// The square's 8 neighbours must all be floor, so the shop never blocks a corridor or doorway
-    /// and there's always a side to use it from. It stays away from where players start and from
-    /// the stairs.
-    pub fn place_shop(&mut self) -> bool {
-        use rand::seq::SliceRandom;
-        let start = self.dungeon.start();
-        let near = |a: (usize, usize), b: (usize, usize), d: usize| a.0.abs_diff(b.0) <= d && a.1.abs_diff(b.1) <= d;
-        let mut spots = Vec::new();
-        for room in &self.dungeon.rooms {
-            for y in room.y..room.y + room.height {
-                for x in room.x..room.x + room.width {
-                    let all_floor = (x >= 1 && y >= 1)
-                        && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| self.dungeon.is_walkable(nx, ny)));
-                    let taken = self.entities.iter().any(|e| (e.x, e.y) == (x, y))
-                        || self.chests.iter().any(|c| near((c.x, c.y), (x, y), 1))
-                        || self.consumables.iter().any(|c| (c.x, c.y) == (x, y))
-                        || self.stairs_position.is_some_and(|s| near(s, (x, y), 1))
-                        || near(start, (x, y), 3);
-                    if all_floor && !taken {
-                        spots.push((x, y));
-                    }
-                }
-            }
-        }
-        match spots.choose(&mut rand::thread_rng()) {
-            Some(&(x, y)) => self.add_shop(x, y).is_some(),
-            None => false,
-        }
-    }
-
-    /// Stand a shop on (x, y), stocked with SHOP_SLOTS random items from those that have a price.
-    /// None if the config has no shop object or nothing to sell.
-    pub fn add_shop(&mut self, x: usize, y: usize) -> Option<&Shop> {
-        let all = self.object_registry.get_all_objects();
-        let machine = self.object_registry.random_of_type("shop")?;
-        // Anything with a price, picked by rarity (a potion counts as common), all different
-        // while there are enough to choose from
-        let for_sale: Vec<&crate::game_object::GameObject> = all.iter().copied().filter(|o| o.price.is_some()).collect();
-        let rarity = |o: &crate::game_object::GameObject| items::stats(o).map_or(items::Rarity::Common, |s| s.rarity);
-        let mut pool = for_sale.clone();
-        let mut items: Vec<ShopItem> = Vec::new();
-        for _ in 0..SHOP_SLOTS {
-            if pool.is_empty() {
-                pool = for_sale.clone();
-            }
-            let Some(pick) = items::pick_by_rarity(&pool, rarity) else { break };
-            pool.retain(|o| o.id != pick.id);
-            items.push(ShopItem { object_id: pick.id.clone(), price: pick.price.unwrap_or(0) });
-        }
-        if items.is_empty() {
-            return None;
-        }
-        self.dungeon.blocked.insert((x, y));
-        self.shops.push(Shop {
-            id: format!("shop_{}", self.shops.len()),
-            x,
-            y,
-            object_id: machine.id.clone(),
-            items,
-            sold: false,
-        });
-        self.shops.last()
     }
 
     /// Loot that just dropped (the consumables from index `from` on) lies side by side instead
@@ -853,34 +835,6 @@ impl GameState {
         None
     }
 
-    /// `player_id` buys item `slot` from the unsold shop next to them, if they can afford it.
-    /// The gold is paid, the shop is spent and the item drops onto its square (which can now be
-    /// walked onto), the way a chest's does. Does nothing and returns None if any of that fails.
-    pub fn buy(&mut self, player_id: &str, slot: usize) -> Option<GameMessage> {
-        let p = self.living_player(player_id)?;
-        let (px, py) = (self.entities[p].x, self.entities[p].y);
-        let s = self.shops.iter().position(|shop| !shop.sold && shop.is_next_to(px, py))?;
-        let item = self.shops[s].items.get(slot)?.clone();
-        if self.entities[p].gold < item.price {
-            return None;
-        }
-        self.entities[p].gold -= item.price;
-        let shop = &mut self.shops[s];
-        shop.sold = true;
-        let (x, y) = (shop.x, shop.y);
-        self.dungeon.blocked.remove(&(x, y));
-        let dropped_from = self.consumables.len();
-        self.consumables.push(Consumable::new(x, y, item.object_id.clone()));
-        self.spread_drops(dropped_from);
-        let item_name = self.object_registry.get_object(&item.object_id).map(|o| o.name.clone()).unwrap_or(item.object_id);
-        Some(GameMessage::level_event(format!(
-            "{} bought {} for {} gold",
-            self.entities[p].display_name(&self.object_registry),
-            with_article(&item_name),
-            item.price,
-        )))
-    }
-
     /// A player standing on the stairs chose to go down: the whole party goes with them.
     /// On the last depth the stairs lead out, and that wins the game.
     pub fn confirm_stairs(&mut self, player_id: &str) -> Option<GameMessage> {
@@ -915,6 +869,9 @@ impl GameState {
         player.variant = pick_variant(sprites, &taken_variants);
         self.entities.push(player);
         let index = self.entities.len() - 1;
+        if self.sandbox {
+            self.equip_for_sandbox(index);
+        }
         self.fit_depth_to_party();
         Some(index)
     }
@@ -927,6 +884,7 @@ impl GameState {
         let name = self.entities[idx].display_name(&self.object_registry);
         self.entities.remove(idx);
         self.players_acted_this_turn.remove(player_id);
+        self.fight_actions_left.remove(player_id);
         self.away.remove(player_id);
         self.sessions.retain(|_, pid| pid != player_id);
         self.connection_epoch.remove(player_id);
@@ -1006,6 +964,7 @@ impl GameState {
 mod tests {
     use super::*;
     use crate::message::PlayerCommand;
+    use crate::feature::{FeatureKind, OfferItem};
 
     fn game() -> GameState {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
@@ -1025,7 +984,7 @@ mod tests {
         g.entities.retain(|e| e.controller == EntityController::Player);  // no monsters
         g.chests.clear();
         g.consumables.clear();
-        g.shops.clear();
+        g.features.clear();
         g.dungeon.blocked.clear();
         for y in 1..g.dungeon.height - 1 {
             for x in 1..g.dungeon.width - 1 {
@@ -1108,7 +1067,7 @@ mod tests {
     fn an_unknown_action_is_not_a_command() {
         // The server ignores whatever doesn't parse, so it can't use up anyone's turn
         assert!(serde_json::from_str::<PlayerCommand>(r#"{"action":"dance"}"#).is_err());
-        assert!(serde_json::from_str::<PlayerCommand>(r#"{"action":"buy"}"#).is_err(), "buy needs a slot");
+        assert!(serde_json::from_str::<PlayerCommand>(r#"{"action":"use_feature"}"#).is_err(), "which feature?");
     }
 
     #[test]
@@ -1119,7 +1078,7 @@ mod tests {
         }
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
-        g.chests.push(Chest { id: "chest_t".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false });
+        g.chests.push(Chest { id: "chest_t".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false, mimic: false });
         g.dungeon.blocked.insert((x, y + 1));
 
         let messages = g.handle_command(&cmd("move_down"), "a");
@@ -1199,7 +1158,7 @@ mod tests {
         g.entities.retain(|e| e.controller == EntityController::Player);
         g.chests.clear();
         g.consumables.clear();
-        g.shops.clear();
+        g.features.clear();
         g.stairs_position = None;
         for &(id, x, y) in spots {
             let p = g.entities.iter_mut().find(|e| e.id == id).unwrap();
@@ -1703,25 +1662,29 @@ mod tests {
         assert_eq!(Consumable::gold_sprite(5, 1), 0, "never past the sprites the object has");
     }
 
-    fn buy(slot: usize) -> PlayerCommand {
-        serde_json::from_str(&format!(r#"{{"action":"buy","slot":{}}}"#, slot)).unwrap()
+    fn use_feature(feature: usize, slot: usize) -> PlayerCommand {
+        serde_json::from_str(&format!(r#"{{"action":"use_feature","feature":{},"slot":{}}}"#, feature, slot)).unwrap()
     }
 
-    /// A player standing right above a fresh shop, carrying `gold`.
-    fn at_a_shop(gold: u32) -> (GameState, (usize, usize)) {
+    /// A player standing right above a fresh feature of `kind` (feature 0), carrying `gold`.
+    fn at_a(kind: FeatureKind, gold: u32) -> (GameState, (usize, usize)) {
         let mut g = game();
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
         g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = gold;
-        g.add_shop(x, y + 1).expect("the config has a shop and something to sell");
+        g.add_feature(kind, x, y + 1).expect("the config has one and something to offer");
         (g, (x, y + 1))
+    }
+
+    fn at_a_shop(gold: u32) -> (GameState, (usize, usize)) {
+        at_a(FeatureKind::Shop, gold)
     }
 
     #[test]
     fn a_shop_sells_three_items_that_have_a_price() {
         let (g, _) = at_a_shop(0);
-        let items = &g.shops[0].items;
-        assert_eq!(items.len(), crate::shop::SHOP_SLOTS);
+        let items = &g.features[0].items;
+        assert_eq!(items.len(), crate::feature::OFFER_SLOTS);
         for item in items {
             let object = g.object_registry.get_object(&item.object_id).unwrap();
             assert_eq!(Some(item.price), object.price, "{:?}", item);
@@ -1732,41 +1695,44 @@ mod tests {
     }
 
     #[test]
-    fn bumping_a_shop_neither_moves_you_nor_uses_your_turn() {
-        let (mut g, shop) = at_a_shop(0);
-        let before = g.entities.iter().find(|e| e.id == "a").map(|e| (e.x, e.y)).unwrap();
-        g.handle_command(&cmd("move_down"), "a");
-        let player = g.entities.iter().find(|e| e.id == "a").unwrap();
-        assert_eq!((player.x, player.y), before);
-        assert!(!g.players_acted_this_turn.contains("a"));
-        assert!(!g.dungeon.is_walkable(shop.0, shop.1), "monsters can't walk through it either");
+    fn bumping_a_feature_neither_moves_you_nor_uses_your_turn() {
+        for kind in FeatureKind::ALL {
+            let (mut g, spot) = at_a(kind, 0);
+            let before = g.entities.iter().find(|e| e.id == "a").map(|e| (e.x, e.y)).unwrap();
+            g.handle_command(&cmd("move_down"), "a");
+            let player = g.entities.iter().find(|e| e.id == "a").unwrap();
+            assert_eq!((player.x, player.y), before, "{kind:?}");
+            assert!(!g.players_acted_this_turn.contains("a"));
+            assert!(!g.dungeon.is_walkable(spot.0, spot.1), "monsters can't walk through a {kind:?} either");
+        }
     }
 
     #[test]
     fn you_cant_buy_what_you_cant_afford() {
         let (mut g, shop) = at_a_shop(4);
-        let messages = g.handle_command(&buy(0), "a");
+        g.features[0].items[0].price = 5;
+        let messages = g.handle_command(&use_feature(0, 0), "a");
         assert!(messages.is_empty());
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 4);
-        assert!(!g.shops[0].sold);
+        assert!(!g.features[0].spent);
         assert!(!g.dungeon.is_walkable(shop.0, shop.1));
     }
 
     #[test]
     fn buying_pays_spends_the_shop_and_drops_the_item_on_it() {
         let (mut g, shop) = at_a_shop(7);
-        g.shops[0].items[1] = ShopItem { object_id: "lesser_potion".into(), price: 5 };
-        let messages = g.handle_command(&buy(1), "a");
+        g.features[0].items[1] = OfferItem { object_id: "lesser_potion".into(), price: 5 };
+        let messages = g.handle_command(&use_feature(0, 1), "a");
         assert_eq!(messages.len(), 1);
         assert!(messages[0].text.contains("bought a Lesser Potion for 5 gold"), "{}", messages[0].text);
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 2);
-        assert!(g.shops[0].sold);
+        assert!(g.features[0].spent);
         assert!(g.consumables.iter().any(|c| (c.x, c.y) == shop && c.object_id == "lesser_potion"));
         assert!(!g.players_acted_this_turn.contains("a"), "buying doesn't use up the turn");
 
         // One purchase per shop
         g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 50;
-        assert!(g.handle_command(&buy(0), "a").is_empty());
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
         assert_eq!(g.entities.iter().find(|e| e.id == "a").unwrap().gold, 50);
 
         // And the spent shop's square can be walked onto, to pick the item up
@@ -1777,52 +1743,243 @@ mod tests {
     }
 
     #[test]
-    fn you_have_to_stand_next_to_a_shop_to_buy() {
-        let (mut g, shop) = at_a_shop(10);
-        let far = (0..g.dungeon.height)
-            .flat_map(|y| (0..g.dungeon.width).map(move |x| (x, y)))
-            .find(|&(x, y)| g.dungeon.is_walkable(x, y) && x.abs_diff(shop.0) + y.abs_diff(shop.1) > 3)
-            .unwrap();
-        let p = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
-        p.x = far.0;
-        p.y = far.1;
-        assert!(g.handle_command(&buy(0), "a").is_empty());
-        assert!(!g.shops[0].sold);
-    }
-
-    #[test]
-    fn a_placed_shop_stands_in_open_floor_away_from_the_start() {
-        for _ in 0..30 {
-            let mut g = game();
-            g.shops.clear();
-            g.dungeon.blocked.clear();
-            assert!(g.place_shop(), "every dungeon has room for a shop");
-            let shop = &g.shops[0];
-            let (x, y) = (shop.x, shop.y);
-            for ny in y - 1..=y + 1 {
-                for nx in x - 1..=x + 1 {
-                    assert!(g.dungeon.tiles[ny][nx].walkable, "({}, {}) next to the shop is a wall", nx, ny);
-                }
-            }
-            assert_eq!(g.dungeon.blocked.iter().collect::<Vec<_>>(), vec![&(x, y)]);
-            assert!(!g.entities.iter().any(|e| (e.x, e.y) == (x, y)));
-            assert_ne!(Some((x, y)), g.stairs_position);
+    fn you_have_to_stand_next_to_a_feature_to_use_it() {
+        for kind in FeatureKind::ALL {
+            let (mut g, spot) = at_a(kind, 1000);
+            items::give(player_mut(&mut g, "a"), "match_box", 2);
+            let far = (0..g.dungeon.height)
+                .flat_map(|y| (0..g.dungeon.width).map(move |x| (x, y)))
+                .find(|&(x, y)| g.dungeon.is_walkable(x, y) && x.abs_diff(spot.0) + y.abs_diff(spot.1) > 3)
+                .unwrap();
+            let p = player_mut(&mut g, "a");
+            (p.x, p.y) = far;
+            assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "{kind:?} used from afar");
         }
     }
 
     #[test]
-    fn a_new_dungeon_has_at_most_one_shop() {
+    fn features_stand_in_open_floor_away_from_the_start() {
+        for _ in 0..30 {
+            let g = game();
+            for f in &g.features {
+                let (x, y) = (f.x, f.y);
+                for ny in y - 1..=y + 1 {
+                    for nx in x - 1..=x + 1 {
+                        assert!(g.dungeon.tiles[ny][nx].walkable, "({}, {}) next to the {:?} is a wall", nx, ny, f.kind);
+                        assert!((nx, ny) == (x, y) || !g.dungeon.blocked.contains(&(nx, ny)), "something solid next to the {:?}", f.kind);
+                    }
+                }
+                assert!(g.dungeon.blocked.contains(&(x, y)));
+                assert!(!g.entities.iter().any(|e| (e.x, e.y) == (x, y)));
+                assert_ne!(Some((x, y)), g.stairs_position);
+            }
+        }
+    }
+
+    #[test]
+    fn most_rooms_have_a_feature_and_every_kind_turns_up() {
         let mut g = game();
         g.add_player("a".into());
-        let mut seen = [0; 2];
+        let (mut rooms, mut features) = (0, 0);
+        let mut kinds = HashSet::new();
+        for _ in 0..40 {
+            g.new_run();
+            rooms += g.dungeon.rooms.len();
+            features += g.features.len();
+            kinds.extend(g.features.iter().map(|f| format!("{:?}", f.kind)));
+            assert!(g.dungeon.rooms.len() >= g.features.len(), "at most one a room");
+            let closed_chests = g.chests.iter().filter(|c| !c.is_open).count();
+            assert_eq!(g.dungeon.blocked.len(), g.features.len() + closed_chests);
+        }
+        let share = features as f32 / rooms as f32;
+        assert!((0.6..=0.95).contains(&share), "{share} of rooms have a feature");
+        assert_eq!(kinds.len(), FeatureKind::ALL.len(), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_gambling_machine_doubles_its_price_with_every_pull() {
+        let (mut g, _) = at_a(FeatureKind::Gamble, 100);
+        g.room_features.gamble_win_percent = 0;
+        assert_eq!(g.features[0].price, g.room_features.gamble_first_price);
+        g.features[0].price = 5;
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("put 5 gold in the gambling machine. Nothing."), "{}", messages[0].text);
+        g.handle_command(&use_feature(0, 0), "a");
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(player(&g, "a").gold, 100 - 5 - 10 - 20);
+        assert_eq!(g.features[0].price, 40, "the next pull costs 40, whoever pulls");
+        assert!(!g.features[0].spent, "losing pulls don't use it up");
+        assert!(!g.players_acted_this_turn.contains("a"), "pulling doesn't use up the turn");
+
+        // Not enough gold: nothing happens
+        player_mut(&mut g, "a").gold = 39;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
+        assert_eq!(player(&g, "a").gold, 39);
+    }
+
+    #[test]
+    fn a_gambling_machine_is_used_up_after_paying_out_two_items() {
+        let (mut g, machine) = at_a(FeatureKind::Gamble, 1000);
+        g.room_features.gamble_win_percent = 100;
+        assert_eq!(g.features[0].prizes_left, 2);
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(!g.features[0].spent, "one prize left");
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.features[0].spent);
+        let gold = player(&g, "a").gold;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "it takes no more gold");
+        assert_eq!(player(&g, "a").gold, gold);
+        g.handle_command(&PlayerCommand::MoveDown, "a");
+        assert_eq!((player(&g, "a").x, player(&g, "a").y), machine, "and it can be walked over");
+    }
+
+    #[test]
+    fn a_winning_pull_puts_an_item_in_your_pack() {
+        let (mut g, _) = at_a(FeatureKind::Gamble, 5);
+        g.room_features.gamble_win_percent = 100;
+        g.features[0].price = 5;
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("and won"), "{}", messages[0].text);
+        assert_eq!(player(&g, "a").items.values().sum::<u32>(), 1);
+        assert_eq!(player(&g, "a").gold, 0);
+    }
+
+    #[test]
+    fn a_shrine_takes_health_and_gives_one_blessing_once() {
+        let (mut g, _) = at_a(FeatureKind::Shrine, 0);
+        let before = player(&g, "a").clone();
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("gave the shrine 40 health and was blessed"), "{}", messages[0].text);
+        let after = player(&g, "a");
+        let blessings = [
+            after.attack == before.attack + 2,
+            after.max_health == before.max_health + 15,
+            after.speed == before.speed + 20,
+        ];
+        assert_eq!(blessings.iter().filter(|b| **b).count(), 1, "exactly one blessing: {blessings:?}");
+        let healed = if blessings[1] { 15 } else { 0 };
+        assert_eq!(after.current_health, before.current_health - 40 + healed, "40% of 100 health");
+        assert!(g.features[0].spent);
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "one blessing per shrine");
+    }
+
+    #[test]
+    fn a_used_shrine_can_be_walked_over_like_an_opened_chest() {
+        let (mut g, shrine) = at_a(FeatureKind::Shrine, 0);
+        assert!(!g.dungeon.is_walkable(shrine.0, shrine.1), "solid until someone prays");
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.features[0].spent);
+        g.handle_command(&PlayerCommand::MoveDown, "a");
+        assert_eq!((player(&g, "a").x, player(&g, "a").y), shrine);
+    }
+
+    #[test]
+    fn a_shrine_never_takes_your_last_point_of_health() {
+        let (mut g, _) = at_a(FeatureKind::Shrine, 0);
+        player_mut(&mut g, "a").current_health = 2;
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(player(&g, "a").current_health >= 1);
+        let (mut g, _) = at_a(FeatureKind::Shrine, 0);
+        player_mut(&mut g, "a").current_health = 1;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "nothing left to give");
+        assert!(!g.features[0].spent);
+    }
+
+    #[test]
+    fn the_anvil_trades_a_random_item_of_yours_for_the_one_you_pick() {
+        let (mut g, _) = at_a(FeatureKind::Anvil, 0);
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "you need an item to give");
+        let want = g.features[0].items[0].object_id.clone();
+        assert_eq!(g.features[0].items.len(), crate::feature::OFFER_SLOTS);
+        let other = ["match_box", "loaded_die"].into_iter().find(|id| *id != want).unwrap();
+        items::give(player_mut(&mut g, "a"), other, 2);
+
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.starts_with("The anvil took"), "{}", messages[0].text);
+        assert_eq!(player(&g, "a").items.get(other), Some(&1), "one copy taken");
+        assert_eq!(player(&g, "a").items.get(&want), Some(&1));
+
+        // It never runs out, but it never takes the item you're asking for
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(player(&g, "a").items.get(other), None);
+        assert_eq!(player(&g, "a").items.get(&want), Some(&2));
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "only copies of the one you want left");
+        assert!(!g.features[0].spent);
+    }
+
+    #[test]
+    fn opening_a_mimic_wakes_it_and_it_bites() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.chests.push(Chest { id: "chest_t".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false, mimic: true });
+        g.dungeon.blocked.insert((x, y + 1));
+
+        let messages = g.handle_command(&cmd("move_down"), "a");
+        assert!(messages.iter().any(|m| m.text == "The chest was a mimic!"), "{:?}", messages.iter().map(|m| &m.text).collect::<Vec<_>>());
+        assert!(g.chests.is_empty(), "it's not a chest any more");
+        let mimic = g.entities.iter().find(|e| e.object_id == "mimic").expect("a mimic stands there");
+        assert_eq!((mimic.x, mimic.y), (x, y + 1));
+        assert!(g.in_fight("a"));
+        assert!(messages.iter().any(|m| m.attacker_id.as_deref() == Some(mimic.id.as_str())), "it bites at once");
+    }
+
+    #[test]
+    fn a_mimic_always_drops_an_item() {
+        let mimic = game().object_registry.get_object("mimic").cloned().expect("a mimic in the config");
+        assert_eq!(mimic.item_drop_percent, Some(100));
+    }
+
+    #[test]
+    fn about_one_chest_in_five_is_a_mimic_and_clients_cant_tell() {
+        let mut g = game();
+        let (mut chests, mut mimics) = (0, 0);
         for _ in 0..60 {
             g.new_run();
-            assert!(g.shops.len() <= 1);
-            let closed_chests = g.chests.iter().filter(|c| !c.is_open).count();
-            assert_eq!(g.dungeon.blocked.len(), g.shops.len() + closed_chests);
-            seen[g.shops.len()] += 1;
+            chests += g.chests.len();
+            mimics += g.chests.iter().filter(|c| c.mimic).count();
         }
-        assert!(seen[0] > 0 && seen[1] > 0, "sometimes a shop, sometimes not: {:?}", seen);
+        let share = mimics as f32 / chests as f32;
+        assert!((0.1..=0.3).contains(&share), "{share} of chests are mimics");
+        let sent = serde_json::to_string(&g.chests).unwrap();
+        assert!(!sent.contains("mimic"), "{sent}");
+    }
+
+    #[test]
+    fn the_test_room_has_every_feature_a_chest_and_a_mimic_and_no_monsters() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        g.add_player("b".into());
+        for kind in FeatureKind::ALL {
+            assert!(g.features.iter().any(|f| f.kind == kind), "no {kind:?}");
+        }
+        assert_eq!(g.chests.iter().filter(|c| c.mimic).count(), 1);
+        assert_eq!(g.chests.iter().filter(|c| !c.mimic).count(), 1);
+        assert!(g.entities.iter().all(|e| e.controller == EntityController::Player), "no monsters, even for two");
+        assert!(player(&g, "b").gold >= 100 && player(&g, "b").items.len() >= 2, "each dwarf arrives equipped");
+        assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn a_fast_dwarf_sometimes_acts_twice_in_a_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        lurker(&mut g, 7, 2);
+        player_mut(&mut g, "a").speed = 150;
+        let mut rounds_with_two = 0;
+        for _ in 0..10 {
+            let turn = g.current_turn;
+            let mut actions = 0;
+            while g.current_turn == turn {
+                g.handle_command(&cmd("wait"), "a");
+                actions += 1;
+            }
+            assert!((1..=2).contains(&actions));
+            rounds_with_two += (actions == 2) as u32;
+        }
+        assert_eq!(rounds_with_two, 5, "speed 1.5: an extra action every other round");
     }
 
     /// A game with the levels from game_config.toml (1 to 3, with the boss on 3)
@@ -1841,6 +1998,10 @@ mod tests {
 
     fn player<'a>(g: &'a GameState, id: &str) -> &'a Entity {
         g.entities.iter().find(|e| e.id == id).unwrap()
+    }
+
+    fn player_mut<'a>(g: &'a mut GameState, id: &str) -> &'a mut Entity {
+        g.entities.iter_mut().find(|e| e.id == id).unwrap()
     }
 
     fn stand_on_stairs(g: &mut GameState, id: &str) {
@@ -2097,6 +2258,7 @@ mod tests {
         let xp = |id: &str| config.game_objects.iter().find(|o| o.id == id).unwrap().xp;
         assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
         assert_eq!(config.party, crate::config::PartyScaling::default(), "the code's defaults are the config's");
+        assert_eq!(config.room_features, RoomFeatures::default(), "the code's defaults are the config's");
         assert_eq!(config.party.monsters(10, 2), 17, "1.7 times the monsters for two");
         assert_eq!(config.party.chests(4, 2), 7, "1.75 times the chests");
         assert_eq!(config.party.health_percent(2), 130);
@@ -2215,7 +2377,7 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         let (x, y) = park_below_wall(&mut g, "a");
-        g.chests.push(crate::chest::Chest { id: "c".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false });
+        g.chests.push(crate::chest::Chest { id: "c".into(), x, y: y + 1, object_id: "chest_wood".into(), is_open: false, mimic: false });
         g.handle_command(&cmd("move_down"), "a");
         let loot = g.consumables.iter().find(|c| (c.x, c.y) == (x, y + 1)).expect("something dropped");
         assert!(g.object_registry.get_object(&loot.object_id).and_then(items::stats).is_some(), "{}", loot.object_id);

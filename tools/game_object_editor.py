@@ -223,7 +223,7 @@ class GameObjectEditor:
         if "object_type" in self.prop_widgets:
             self.prop_widgets["object_type"].grid_remove()
         type_combo = ttk.Combobox(middle_panel, textvariable=self.prop_vars["object_type"][0], 
-                                  values=["tile", "character", "goal", "consumable", "chest", "shop"], width=17)
+                                  values=["tile", "character", "goal", "consumable", "chest", "shop", "gamble", "shrine", "anvil", "item", "decor", "effect", "gold"], width=17)
         type_combo.grid(row=2, column=1, sticky=(tk.W, tk.E), pady=5)
         type_combo.bind("<<ComboboxSelected>>", lambda e: self._on_object_type_changed())
         # Update the widget reference to point to the Combobox
