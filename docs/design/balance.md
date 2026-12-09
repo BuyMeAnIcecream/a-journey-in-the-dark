@@ -7,7 +7,8 @@ it, and what it found.
 
 Agreed in December 2026:
 
-- **Solo, a careful player wins about 30% of runs.** Most deaths come on depth 3.
+- **Solo, the bot wins about 10% of runs** (it was 30% until the great rebalance), with
+  deaths spread over all three depths.
 - **Items snowball, like Risk of Rain 2.** Modest at first, a lucky stack makes you strong by
   depth 3, and the monsters scale up so it's still a fight.
 - **The bot clears everything:** every monster, every chest, then the stairs. That's how
@@ -423,11 +424,59 @@ damage instead of chance (the gunpowder always goes off), and back to the wall g
   but only about 6% of its blows have 2 or more monsters around, with or without the item.
   Rooms hold 1 to 3 monsters, spread out.
 
+### The result
+
+From the 45% that the item changes above left (with the latest `dev`: the anvil offers one
+item, the shrine gives defense), each candidate measured solo:
+
+| Candidate | Won |
+|---|---|
+| The item changes above | 45% |
+| E: curves for the rage snack, loaded die, count's tooth, match box and key; canary leaves 10%; level-up heals 25%; potion drops 20%; mimics drop an item half the time; shop prices ×1.5; gambling wins 30% | 20% |
+| F: E, plus smaller numbers for the strongest items and potion drops at 15% | **9.3%** (10,000 runs, ± 0.6) |
+
+The item table on E, which decided F's cuts (points over its 19% base, ± 2): the tooth
++13 / +30 (one copy / three), canary +10 / +31, ace +11 / +23, rage snack +9 / +24, morning
+star +9 / +19, vest +8 / +25, match box +8 / +13, milk +7 / +24; the rest +2 to +7 from one
+copy. So F took the tooth to 5, the rage snack and match box to 7, the morning star to 18 and
+the milk to 4 (all curved), and made the vest uncommon.
+
+**Chosen: F.** What changed, from before the rebalance:
+
+| Setting | Was | Now |
+|---|---|---|
+| Level-up heal (`heal_percent` in `[progression]`) | 30% | 25% |
+| Monster potion drop (`potion_drop_percent`, each monster) | 25% | 15% |
+| Mimic item drop | 100% | 50% |
+| Gambling win (`gamble_win_percent`) | 40% | 30% |
+| Shop prices: common / uncommon / rare | 12 / 20 / 35 | 18 / 30 / 50 |
+| Canary leaves you at | 20% | 10% |
+| Count's tooth | 10% (+10%) | 5%, curved |
+| Rage snack | 10% (+10%) | 7%, curved |
+| Match box | 10% (+10%) | 7%, curved |
+| Loaded die | 4% (+4%) | 5%, curved |
+| Key in the thunder | 30% (+20%) | 23%, curved |
+| Morning star | 20%, curved (25) | 15%, curved (18) |
+| Glass of milk | about 5%, curved | about 4%, curved |
+| Porcupine vest | common | uncommon |
+
+Solo, 10,000 runs: **9.3%** won (± 0.6). Deaths: 30% of runs on depth 1, 32% on depth 2,
+29% on depth 3. A run ends with about 5 items (it was 8), finds 74 gold and drinks 4
+potions. Orcs land half the killing blows, trolls 30%, mimics 8%.
+
+**Fewer shrines.** After playing it, shrines felt too common, so they now have half the weight of
+the other features (`shrine_weight = 1`, the rest 2): one feature in seven instead of one in
+four. Solo moved from 9.3% to 9.9% (± 0.6, 10,000 runs), within reach of noise; the extra
+vending machines, gambling machines and anvils help a little more than the lost shrines did.
+
+**Co-op is now too hard:** 2 dwarves win 2.9% (2,000 runs). The `[party]` numbers were tuned
+against the old items and need tuning again.
+
 ## Next experiments
 
-1. **Rerun the item table** with the final numbers, and check the tooth and canary.
-2. **Item supply:** more chests, cheaper shop items, or monsters
-   that sometimes drop items, until a winning run often holds 3+ copies of something.
-3. **Depth 1 deaths** are still 19% of solo runs; a gentler first floor would leave more of
-   the difficulty for depth 3.
+1. **Co-op:** retune `[party]` so 2 dwarves win about as often as one.
+2. **Rerun the item table** on the final numbers.
+3. **Depth 1 deaths** are 30% of solo runs, as many as on depth 3. Items barely help there
+   (a run holds about 3 when it leaves depth 1), so a gentler first floor would leave more
+   of the difficulty for later.
 4. **3 and 4 dwarves,** if the game ever offers them: a per-party-size table, or a gentler boss.

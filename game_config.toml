@@ -178,6 +178,7 @@ speed = 0.8
 gold_min = 2
 gold_max = 5
 xp = 3
+potion_drop_percent = 15
 [[game_objects.sprites]]
 x = 0
 y = 0
@@ -205,6 +206,7 @@ speed = 1.1
 gold_min = 1
 gold_max = 2
 xp = 1
+potion_drop_percent = 15
 [[game_objects.sprites]]
 x = 2
 y = 0
@@ -234,6 +236,7 @@ crit_chance_percent = 10
 crit_damage_percent = 200
 speed = 0.9
 xp = 10
+potion_drop_percent = 15
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -257,6 +260,7 @@ speed = 1.5
 gold_min = 0
 gold_max = 1
 xp = 1
+potion_drop_percent = 15
 [[game_objects.sprites]]
 x = 0
 y = 0
@@ -280,6 +284,7 @@ speed = 0.6
 gold_min = 4
 gold_max = 9
 xp = 6
+potion_drop_percent = 15
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -399,7 +404,7 @@ gold_min = 4
 gold_max = 8
 xp = 4
 potion_drop_percent = 0
-item_drop_percent = 100
+item_drop_percent = 50
 [[game_objects.sprites]]
 x = 3
 y = 0
@@ -430,20 +435,20 @@ name = "Match box"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 0
 y = 0
 
 [game_objects.item]
+stacking = "curve"
 effect = "ignite_on_hit"
 rarity = "common"
-amount = 10.0
-per_stack = 10.0
+amount = 7.0
 damage = 3
 rounds = 3
-description = "10% chance on hit to set the monster burning: 3 a round for 3 rounds. +10% chance per copy."
+description = "7% chance on hit to set the monster burning: 3 a round for 3 rounds. More copies add less and less: 12% at 2, 17% at 3."
 
 
 [[game_objects]]
@@ -452,18 +457,18 @@ name = "Count's tooth"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 1
 y = 0
 
 [game_objects.item]
+stacking = "curve"
 effect = "crit_heal"
 rarity = "uncommon"
-amount = 10.0
-per_stack = 10.0
-description = "A crit heals you 10% of the damage it did. +10% per copy."
+amount = 5.0
+description = "A crit heals you 5% of the damage it did. More copies add less and less: 9% at 2, 13% at 3."
 
 
 [[game_objects]]
@@ -472,7 +477,7 @@ name = "Smoking sleepers"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 2
@@ -495,7 +500,7 @@ name = "Glass of milk"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 3
@@ -504,9 +509,9 @@ y = 0
 [game_objects.item]
 effect = "block"
 rarity = "uncommon"
-amount = 5.0
+amount = 4.0
 stacking = "curve"
-description = "About 5% chance a blow does nothing to you. More copies help less and less."
+description = "About 4% chance a blow does nothing to you. More copies help less and less."
 
 
 [[game_objects]]
@@ -515,7 +520,7 @@ name = "Gunpowder pouch"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 4
@@ -537,7 +542,7 @@ name = "Porcupine vest"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 5
@@ -545,7 +550,7 @@ y = 0
 
 [game_objects.item]
 effect = "thorns"
-rarity = "common"
+rarity = "uncommon"
 amount = 1.0
 per_stack = 1.0
 description = "A monster that hits you takes 1 back. +1 per copy."
@@ -557,18 +562,18 @@ name = "Loaded die"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 6
 y = 0
 
 [game_objects.item]
+stacking = "curve"
 effect = "crit"
 rarity = "common"
-amount = 4.0
-per_stack = 4.0
-description = "+4% crit chance per copy."
+amount = 5.0
+description = "+5% crit chance. More copies add less and less: +9% at 2, +13% at 3."
 
 
 [[game_objects]]
@@ -577,7 +582,7 @@ name = "Canary in a cage"
 object_type = "item"
 walkable = false
 monster = false
-price = 35
+price = 50
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 7
@@ -587,8 +592,8 @@ y = 0
 effect = "cheat_death"
 rarity = "rare"
 amount = 1.0
-heal_percent = 20
-description = "A killing blow leaves you at 20% health instead, and the canary is gone. Each copy saves you once."
+heal_percent = 10
+description = "A killing blow leaves you at 10% health instead, and the canary is gone. Each copy saves you once."
 
 
 [[game_objects]]
@@ -597,7 +602,7 @@ name = "Morning star"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 8
@@ -606,9 +611,9 @@ y = 0
 [game_objects.item]
 effect = "opener"
 rarity = "common"
-amount = 25.0
+amount = 18.0
 stacking = "curve"
-description = "+20% damage against a monster at 90% health or more. More copies add less and less: 33% at 2, 43% at 3, never past 100%."
+description = "+15% damage against a monster at 90% health or more. More copies add less and less: 26% at 2, 35% at 3, never past 100%."
 
 
 [[game_objects]]
@@ -617,7 +622,7 @@ name = "Trophy belt"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 9
@@ -638,7 +643,7 @@ name = "Serrated dagger"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 10
@@ -661,7 +666,7 @@ name = "Prospector's pan"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 11
@@ -681,7 +686,7 @@ name = "Ace of spades"
 object_type = "item"
 walkable = false
 monster = false
-price = 35
+price = 50
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 12
@@ -701,18 +706,18 @@ name = "Rage snack"
 object_type = "item"
 walkable = false
 monster = false
-price = 12
+price = 18
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 13
 y = 0
 
 [game_objects.item]
+stacking = "curve"
 effect = "extra_swing"
 rarity = "common"
-amount = 10.0
-per_stack = 10.0
-description = "10% chance to swing again right away. +10% per copy."
+amount = 7.0
+description = "7% chance to swing again right away. More copies add less and less: 12% at 2, 17% at 3, never 100%."
 
 
 [[game_objects]]
@@ -721,20 +726,20 @@ name = "Key in the thunder"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 14
 y = 0
 
 [game_objects.item]
+stacking = "curve"
 effect = "chain_zap"
 rarity = "uncommon"
 amount = 30.0
-per_stack = 20.0
 damage = 10
 range = 3
-description = "30% chance on hit to zap the nearest other monster within 3 tiles for 10. +20% chance per copy."
+description = "23% chance on hit to zap the nearest other monster within 3 tiles for 10. More copies add less and less: 38% at 2, 47% at 3."
 
 
 [[game_objects]]
@@ -743,7 +748,7 @@ name = "Back to the wall"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 15
@@ -763,7 +768,7 @@ name = "Snowflake"
 object_type = "item"
 walkable = false
 monster = false
-price = 20
+price = 30
 sprite_sheet = "item_icons.png"
 [[game_objects.sprites]]
 x = 16
@@ -853,7 +858,7 @@ xp_first_level = 5
 xp_growth = 1.5
 health_per_level = 10
 attack_per_level = 1
-heal_percent = 30
+heal_percent = 25
 
 [[levels]]
 level_number = 1
@@ -906,11 +911,15 @@ extra_chests_percent = 75
 
 [room_features]
 percent = 85
+shop_weight = 2
+gamble_weight = 2
+shrine_weight = 1
+anvil_weight = 2
 mimic_percent = 20
 shop_items = 3
 anvil_items = 1
 gamble_first_price = 5
-gamble_win_percent = 40
+gamble_win_percent = 30
 gamble_prizes = 2
 shrine_sacrifice_percent = 40
 shrine_defense = 2

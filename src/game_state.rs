@@ -1796,6 +1796,31 @@ mod tests {
     }
 
     #[test]
+    fn shrines_turn_up_half_as_often_as_the_other_features() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (mut shrines, mut shops) = (0, 0);
+        for _ in 0..200 {
+            g.new_run();
+            shrines += g.features.iter().filter(|f| f.kind == FeatureKind::Shrine).count();
+            shops += g.features.iter().filter(|f| f.kind == FeatureKind::Shop).count();
+        }
+        let ratio = shrines as f32 / shops as f32;
+        assert!((0.35..=0.7).contains(&ratio), "{shrines} shrines to {shops} vending machines");
+    }
+
+    #[test]
+    fn a_feature_kind_with_weight_zero_never_turns_up() {
+        let mut g = game();
+        g.room_features.shrine_weight = 0;
+        g.add_player("a".into());
+        for _ in 0..20 {
+            g.new_run();
+            assert!(g.features.iter().all(|f| f.kind != FeatureKind::Shrine));
+        }
+    }
+
+    #[test]
     fn a_gambling_machine_doubles_its_price_with_every_pull() {
         let (mut g, _) = at_a(FeatureKind::Gamble, 100);
         g.room_features.gamble_win_percent = 0;
@@ -1936,9 +1961,9 @@ mod tests {
     }
 
     #[test]
-    fn a_mimic_always_drops_an_item() {
+    fn a_mimic_drops_an_item_half_the_time() {
         let mimic = game().object_registry.get_object("mimic").cloned().expect("a mimic in the config");
-        assert_eq!(mimic.item_drop_percent, Some(100));
+        assert_eq!(mimic.item_drop_percent, Some(50));
     }
 
     #[test]
@@ -2274,7 +2299,7 @@ mod tests {
         assert_eq!(config.party.chests(4, 2), 7, "1.75 times the chests");
         assert_eq!(config.party.health_percent(2), 130);
         let p = &config.progression;
-        assert_eq!((p.health_per_level, p.attack_per_level, p.heal_percent), (10, 1, 30));
+        assert_eq!((p.health_per_level, p.attack_per_level, p.heal_percent), (10, 1, 25));
         let curve: Vec<u32> = (1..=6).map(|l| p.xp_to_next(l)).collect();
         assert_eq!(curve, vec![5, 8, 12, 17, 26, 38]);
     }
@@ -2292,7 +2317,7 @@ mod tests {
     }
 
     #[test]
-    fn a_level_up_raises_health_and_attack_and_heals_thirty_percent() {
+    fn a_level_up_raises_health_and_attack_and_heals_a_quarter() {
         let mut g = game();
         g.add_player("a".into());
         {
@@ -2304,7 +2329,7 @@ mod tests {
         let a = player(&g, "a");
         assert_eq!((a.level, a.xp), (2, 2), "the XP past the level carries over");
         assert_eq!((a.max_health, a.attack), (110, 11));
-        assert_eq!(a.current_health, 50 + 33, "30% of the new max health");
+        assert_eq!(a.current_health, 50 + 27, "25% of the new max health, rounded down");
         let up = messages.iter().find(|m| m.message_type == crate::message::MessageType::LevelUp).expect("a level-up message");
         assert_eq!((up.target_id.as_deref(), up.damage), (Some("a"), Some(2)));
         assert_eq!(up.target_pos, Some([a.x, a.y]));

@@ -12,7 +12,7 @@ first and makes it stronger. A small chance on one copy becomes a real plan at t
   has one more chest than before: 3, 3 and 4. The vending machine sells them. Potions still
   drop from monsters, and the vending machine can still offer one.
 - **Rarity.** Each item is common, uncommon or rare. Chests roll 70 / 25 / 5; the shop uses the
-  same weights. Commons cost 12 gold, uncommons 20, rares 35.
+  same weights. Commons cost 18 gold, uncommons 30, rares 50.
 - **Who gets it.** Whoever steps on it first. In co-op the party sorts that out between them.
 - **How long they last.** Items carry down the stairs, like levels and gold. A dwarf who falls
   keeps them. A party wipe or a new run starts everyone with none.
@@ -58,21 +58,21 @@ Numbers as tuned in [balance.md](balance.md).
 
 | Item | Rarity | What it does | Each extra copy |
 |---|---|---|---|
-| Match box | common | 10% chance on hit to set the monster burning | +10% chance |
-| Count's tooth | uncommon | A crit heals you 10% of the damage it did | +10% healed |
+| Match box | common | 7% chance on hit to set the monster burning | curved: 12%, 17% ... 26% at 5, 41% at 10 |
+| Count's tooth | uncommon | A crit heals you 5% of the damage it did | curved: 9%, 13% ... 20% at 5, 33% at 10 |
 | Smoking sleepers | uncommon | 40% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +20% chance |
-| Glass of milk | uncommon | 5% chance to take no damage from a blow ("Spilled!") | curved: `1 − 1/(1 + 0.05 × copies)`: 5%, 9%, 13% ... 20% at 5, 33% at 10 |
+| Glass of milk | uncommon | 4% chance to take no damage from a blow ("Spilled!") | curved: 7%, 11% ... 17% at 5, 29% at 10 |
 | Gunpowder pouch | uncommon | Every kill blows up, dealing 6 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +3 damage |
-| Porcupine vest | common | A monster that hits you takes 1 back | +1 |
-| Loaded die | common | +4% crit chance | +4% |
-| Canary in a cage | rare | A blow that would kill you leaves you at 20% of your max health instead. Then the canary breaks | one more save |
-| Morning star | common | +20% damage against a monster at 90% health or more | curved: 33%, 43% ... 56% at 5, 71% at 10, never past 100% |
+| Porcupine vest | uncommon | A monster that hits you takes 1 back | +1 |
+| Loaded die | common | +5% crit chance | curved: +9%, +13% ... +20% at 5, +33% at 10 |
+| Canary in a cage | rare | A blow that would kill you leaves you at 10% of your max health instead. Then the canary breaks | one more save |
+| Morning star | common | +15% damage against a monster at 90% health or more | curved: 26%, 35% ... 47% at 5, 64% at 10, never past 100% |
 | Trophy belt | uncommon | +1 max health for every kill, up to 10 | 10 more |
 | Serrated dagger | common | 15% chance on hit to add a stack of bleeding (2 a round) | +1 bleed damage |
 | Prospector's pan | common | Every kill knocks a gold nugget worth 4 onto a free tile next to the monster | +4 gold |
 | Ace of spades | rare | Every chance on your items is rolled twice, and the better result counts | one more roll |
-| Rage snack | common | 10% chance to swing again right away. The extra swing can't set off another | +10% chance |
-| Key in the thunder | uncommon | 30% chance on hit to zap the nearest other monster within 3 tiles for 10 | +20% chance |
+| Rage snack | common | 7% chance to swing again right away. The extra swing can't set off another | curved: 12%, 17% ... 26% at 5, 41% at 10 |
+| Key in the thunder | uncommon | 23% chance on hit to zap the nearest other monster within 3 tiles for 10 | curved: 38%, 47% ... 60% at 5, 75% at 10 |
 | Back to the wall | uncommon | +25% damage while 2 or more monsters stand in the 8 tiles around you | +10% |
 | Snowflake | uncommon | When a monster's blow lands on you, a 20% chance to chill every monster in the 8 tiles around you: 25% slower for 3 rounds | curved chance: 20%, 33%, 43% ... 56% at 5, 71% at 10; never slower |
 

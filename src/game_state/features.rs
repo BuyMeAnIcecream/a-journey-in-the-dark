@@ -22,9 +22,11 @@ enum Blessing {
 
 impl GameState {
     /// Put a feature in most rooms (`room_features.percent` of them), each a random kind the
-    /// config has an object for, and turn some of the closed chests into mimics.
+    /// config has an object for, picked by the kinds' weights, and turn some of the closed
+    /// chests into mimics.
     pub(super) fn furnish_rooms(&mut self) {
         let kinds: Vec<FeatureKind> = FeatureKind::ALL.into_iter()
+            .filter(|k| self.room_features.weight(*k) > 0)
             .filter(|k| self.object_registry.random_of_type(k.object_type()).is_some())
             .collect();
         let mut rng = rand::thread_rng();
@@ -32,7 +34,7 @@ impl GameState {
             if rng.gen_range(0..100) >= self.room_features.percent {
                 continue;
             }
-            let Some(&kind) = kinds.choose(&mut rng) else { break };
+            let Ok(&kind) = kinds.choose_weighted(&mut rng, |k| self.room_features.weight(*k)) else { break };
             if let Some((x, y)) = self.feature_spot(room) {
                 self.add_feature(kind, x, y);
             }
