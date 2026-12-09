@@ -747,7 +747,7 @@ function itemSlot(id, count, broken, about) {
     const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
     const title = count > 1 ? `${name} x${count}` : name;
     const text = !broken ? info.description
-        : count > 1 ? 'Each saved you once and does nothing now.' : 'It saved you once and does nothing now.';
+        : count > 1 ? "Each took a killing blow for you. Now they're just cages." : "It took a killing blow for you. Now it's just a cage.";
     slot.setAttribute('aria-label', `${title}. ${text}`);
     slot.addEventListener('mouseenter', () => {
         if (!about) return;

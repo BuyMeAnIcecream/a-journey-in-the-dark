@@ -46,6 +46,14 @@ Every merge into `main` deploys to Railway and ends the games people are playing
   must say "depth" for the first. Code still calls depths `level` in places (`GameState::level`,
   `LevelConfig`); in new code name it `depth`.
 - Players are dwarves, `EntityController::Player`; monsters are `EntityController::AI`.
+- The game's voice is fantasy that doesn't take itself too seriously, in the spirit of the
+  Munchkin card game: dry jokes, puns, a wink at the player. Write our own jokes, never lines
+  from Munchkin or any other game, and no ad slogans.
+- An item's `description` is what the item does, in plain words, then a short joke:
+  "Chance on hit to set a monster on fire. Orcs are mostly grease anyway." No numbers and no
+  stacking math, the way Risk of Rain 2 shows items; the numbers live in
+  `docs/design/items.md`. A player should still know what the item does from the first
+  sentence alone.
 
 ## Writing code here
 

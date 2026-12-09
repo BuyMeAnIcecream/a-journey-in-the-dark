@@ -448,7 +448,7 @@ rarity = "common"
 amount = 7.0
 damage = 3
 rounds = 3
-description = "7% chance on hit to set the monster burning: 3 a round for 3 rounds. More copies add less and less: 12% at 2, 17% at 3."
+description = "Chance on hit to set a monster on fire. Orcs are mostly grease anyway."
 
 
 [[game_objects]]
@@ -468,7 +468,7 @@ stacking = "curve"
 effect = "crit_heal"
 rarity = "uncommon"
 amount = 5.0
-description = "A crit heals you 5% of the damage it did. More copies add less and less: 9% at 2, 13% at 3."
+description = "Critical hits heal you. Don't ask where it's been."
 
 
 [[game_objects]]
@@ -491,7 +491,7 @@ per_stack = 20.0
 damage = 4
 rounds = 4
 burn_rounds = 3
-description = "40% chance the tile you step off burns for 4 rounds, setting monsters on it alight. +20% chance per copy."
+description = "The floor you leave behind sometimes catches fire. Monsters who follow you learn why that's rude."
 
 
 [[game_objects]]
@@ -511,7 +511,7 @@ effect = "block"
 rarity = "uncommon"
 amount = 4.0
 stacking = "curve"
-description = "About 4% chance a blow does nothing to you. More copies help less and less."
+description = "Chance to shrug off a blow entirely. Strong bones, see?"
 
 
 [[game_objects]]
@@ -533,7 +533,7 @@ amount = 100.0
 per_stack = 0.0
 damage = 6
 damage_per_stack = 3
-description = "Every kill blows up for 6 on the tiles around it. Blasts can chain. +3 damage per copy."
+description = "Monsters blow up when they die, hurting everything around them. Blasts chain. Stand back. Further."
 
 
 [[game_objects]]
@@ -553,7 +553,7 @@ effect = "thorns"
 rarity = "uncommon"
 amount = 1.0
 per_stack = 1.0
-description = "A monster that hits you takes 1 back. +1 per copy."
+description = "Monsters that hit you get hurt back. Hugs are off the table."
 
 
 [[game_objects]]
@@ -573,7 +573,7 @@ stacking = "curve"
 effect = "crit"
 rarity = "common"
 amount = 5.0
-description = "+5% crit chance. More copies add less and less: +9% at 2, +13% at 3."
+description = "Raises your chance of a critical hit. It's not cheating if nobody checks."
 
 
 [[game_objects]]
@@ -593,7 +593,7 @@ effect = "cheat_death"
 rarity = "rare"
 amount = 1.0
 heal_percent = 10
-description = "A killing blow leaves you at 10% health instead, and the canary is gone. Each copy saves you once."
+description = "Takes a killing blow for you, once. Poor bird."
 
 
 [[game_objects]]
@@ -613,7 +613,7 @@ effect = "opener"
 rarity = "common"
 amount = 18.0
 stacking = "curve"
-description = "+15% damage against a monster at 90% health or more. More copies add less and less: 26% at 2, 35% at 3, never past 100%."
+description = "Hit harder against monsters that are barely hurt. First impressions matter."
 
 
 [[game_objects]]
@@ -634,7 +634,7 @@ rarity = "uncommon"
 amount = 1.0
 per_stack = 0.0
 cap = 10
-description = "+1 max health for every kill, up to 10. Each copy raises the limit by 10."
+description = "Every kill raises your max health, up to a limit. Fashion is pain, mostly other people's."
 
 
 [[game_objects]]
@@ -657,7 +657,7 @@ per_stack = 0.0
 damage = 2
 damage_per_stack = 1
 rounds = 3
-description = "15% chance on hit to add a bleed stack: 2 a round per stack for 3 rounds, and stacks add up. +1 bleed damage per copy."
+description = "Chance on hit to make a monster bleed. Bleeding stacks, and so does the laundry."
 
 
 [[game_objects]]
@@ -677,7 +677,7 @@ effect = "gold_on_kill"
 rarity = "common"
 amount = 4.0
 per_stack = 4.0
-description = "Every kill knocks a 4-gold nugget onto a tile next to the monster. +4 gold per copy."
+description = "Monsters drop a gold nugget when they die. Nobody asks where they kept it."
 
 
 [[game_objects]]
@@ -697,7 +697,7 @@ effect = "luck"
 rarity = "rare"
 amount = 1.0
 per_stack = 1.0
-description = "Every chance on your items is rolled twice; the better result counts. One more roll per copy."
+description = "Every chance on your items rolls twice and keeps the better one. Card up one sleeve, die up the other."
 
 
 [[game_objects]]
@@ -717,7 +717,7 @@ stacking = "curve"
 effect = "extra_swing"
 rarity = "common"
 amount = 7.0
-description = "7% chance to swing again right away. More copies add less and less: 12% at 2, 17% at 3, never 100%."
+description = "Chance to swing again right away. Snack first, questions never."
 
 
 [[game_objects]]
@@ -739,7 +739,7 @@ rarity = "uncommon"
 amount = 30.0
 damage = 10
 range = 3
-description = "23% chance on hit to zap the nearest other monster within 3 tiles for 10. More copies add less and less: 38% at 2, 47% at 3."
+description = "Chance on hit to zap another monster nearby. Lightning does strike twice, just not the same orc."
 
 
 [[game_objects]]
@@ -759,7 +759,7 @@ effect = "surrounded"
 rarity = "uncommon"
 amount = 25.0
 per_stack = 10.0
-description = "+25% damage while 2 or more monsters are around you. +10% per copy."
+description = "Hit harder when you are surrounded. They thought they had you cornered. They were half right."
 
 
 [[game_objects]]
@@ -781,7 +781,7 @@ amount = 25.0
 stacking = "curve"
 slow_percent = 25
 rounds = 3
-description = "When a blow lands on you, a 20% chance of a chilling wave: monsters around you are 25% slower for 3 rounds. More copies raise the chance, less and less."
+description = "Getting hit can let out a chilling wave that slows the monsters around you. Everybody calm down."
 
 
 # A burning tile (smoking sleepers) and the flames on a burning monster: frames the client cycles
