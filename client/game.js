@@ -984,7 +984,7 @@ async function handleGameStateUpdate(newGameState) {
     render();
 }
 
-// Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'buy', slot: 1 }
+// Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'use_feature', feature: 2, slot: 1 }
 function sendCommand(command) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command));
 }
