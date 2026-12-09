@@ -57,8 +57,8 @@ pub struct Feature {
     pub kind: FeatureKind,
     /// What a vending machine or an anvil offers; empty for the others
     pub items: Vec<OfferItem>,
-    /// What using it costs: gold for a gambling machine's next pull, the share of your current
-    /// health (in percent) for a shrine; 0 for the others, whose items have their own price
+    /// What using it costs: gold for a gambling machine's next pull, the share of your max
+    /// health (in percent) a shrine takes out of your current health; 0 for the others, whose items have their own price
     pub price: u32,
     /// Items a gambling machine still has to pay out; 0 for the others
     pub prizes_left: u32,

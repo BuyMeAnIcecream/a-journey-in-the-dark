@@ -15,7 +15,7 @@ use crate::message::GameMessage;
 /// What a shrine can bless you with; you get one at random.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Blessing {
-    Attack,
+    Defense,
     MaxHealth,
     Speed,
 }
@@ -203,8 +203,8 @@ impl GameState {
         Some(self.feature_message(p, text, float))
     }
 
-    /// Player `p` gives shrine `f` its share of their current health (never their last point)
-    /// and gets one blessing at random. The shrine is spent for everyone, and can be walked over.
+    /// Player `p` gives shrine `f` its share of their max health, out of their current health
+    /// (never their last point), and gets one blessing at random. The shrine is spent for everyone, and can be walked over.
     fn pray(&mut self, p: usize, f: usize) -> Option<GameMessage> {
         let rf = self.room_features.clone();
         let percent = self.features[f].price;
@@ -212,9 +212,9 @@ impl GameState {
         if dwarf.current_health <= 1 {
             return None;
         }
-        let cost = (dwarf.current_health * percent / 100).clamp(1, dwarf.current_health - 1);
+        let cost = (dwarf.max_health * percent / 100).clamp(1, dwarf.current_health - 1);
         dwarf.current_health -= cost;
-        let mut blessings = vec![Blessing::Attack, Blessing::MaxHealth];
+        let mut blessings = vec![Blessing::Defense, Blessing::MaxHealth];
         if dwarf.speed < MAX_SPEED {
             blessings.push(Blessing::Speed);
         }
@@ -276,12 +276,12 @@ impl GameState {
     }
 }
 
-/// Give `dwarf` the shrine's `blessing` and say what it was ("+2 attack")
+/// Give `dwarf` the shrine's `blessing` and say what it was ("+2 defense")
 fn bless(dwarf: &mut Entity, blessing: Blessing, rf: &crate::config::RoomFeatures) -> String {
     match blessing {
-        Blessing::Attack => {
-            dwarf.attack += rf.shrine_attack;
-            format!("+{} attack", rf.shrine_attack)
+        Blessing::Defense => {
+            dwarf.defense += rf.shrine_defense;
+            format!("+{} defense", rf.shrine_defense)
         }
         Blessing::MaxHealth => {
             dwarf.max_health += rf.shrine_max_health;

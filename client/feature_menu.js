@@ -217,7 +217,7 @@
         if (!choice) return null;
         const notes = {
             gamble: `a chance of an item (${feature.prizes_left} left); the price doubles`,
-            shrine: `give ${feature.price}% of your health for a random blessing`,
+            shrine: `give ${feature.price}% of your max health for a random blessing`,
             anvil: 'takes a random item of yours',
         };
         return {

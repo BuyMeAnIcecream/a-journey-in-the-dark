@@ -36,7 +36,7 @@ update's `features`. The server checks you're next to it and can pay.
 |---|---|---|---|
 | Vending machine | Buy one of three items | its price in gold (commons 12, uncommons 20, rares 35, a potion 10) | once, then it goes dark and the item drops onto it |
 | Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
-| Shrine | Pray | 40% of your current health, never your last point | once, for the whole party |
+| Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
 | Anvil | Trade for one of three items | one random item of yours | as often as you have items |
 
 ### Gambling machine
@@ -49,16 +49,19 @@ out, and it can be walked over, like every used-up feature and opened chest.
 
 ### Shrine
 
-You give the shrine `shrine_sacrifice_percent` (40%) of your current health and get one
-blessing at random:
+You give the shrine health worth `shrine_sacrifice_percent` (40%) of your max health and get
+one blessing at random:
 
-- `+2 attack` (`shrine_attack`)
+- `+2 defense` (`shrine_defense`): taken off every hit, so it counts most against many small hits
 - `+15 max health` (`shrine_max_health`), which also heals 15
-- `+0.2 speed` (`shrine_speed`): see [speed.md](speed.md). A dwarf already at speed 2 can't
+- `+0.1 speed` (`shrine_speed`): see [speed.md](speed.md). A dwarf already at speed 2 can't
   roll this one.
 
-It costs current health, not max health, so a potion or a level-up wins it back: the risk is
-praying with monsters about. With 1 health you can't pray. The first dwarf to pray uses the
+The amount comes from your max health, so it's the same whether you're hurt or not: a dwarf
+with 100 max health gives 40. It comes out of your current health; your max health stays, so
+a potion or a level-up wins it back. The risk is praying hurt or with monsters about. It never
+takes your last point: with less than the cost you're left on 1, and with 1 health you can't
+pray. The first dwarf to pray uses the
 shrine up for everyone; it stays in the room, dimmed.
 
 ### Anvil

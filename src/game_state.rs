@@ -1852,15 +1852,27 @@ mod tests {
         assert!(messages[0].text.contains("gave the shrine 40 health and was blessed"), "{}", messages[0].text);
         let after = player(&g, "a");
         let blessings = [
-            after.attack == before.attack + 2,
+            after.defense == before.defense + 2,
             after.max_health == before.max_health + 15,
-            after.speed == before.speed + 20,
+            after.speed == before.speed + 10,
         ];
         assert_eq!(blessings.iter().filter(|b| **b).count(), 1, "exactly one blessing: {blessings:?}");
         let healed = if blessings[1] { 15 } else { 0 };
         assert_eq!(after.current_health, before.current_health - 40 + healed, "40% of 100 health");
         assert!(g.features[0].spent);
         assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "one blessing per shrine");
+    }
+
+    #[test]
+    fn a_shrine_takes_a_share_of_max_health_out_of_current_health() {
+        let (mut g, _) = at_a(FeatureKind::Shrine, 0);
+        player_mut(&mut g, "a").current_health = 60;
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("gave the shrine 40 health"), "40% of 100 max health: {}", messages[0].text);
+        let after = player(&g, "a");
+        let healed = if after.max_health > 100 { 15 } else { 0 };
+        assert_eq!(after.current_health, 20 + healed);
+        assert_eq!(after.max_health, 100 + healed, "max health only goes up, with the max health blessing");
     }
 
     #[test]
