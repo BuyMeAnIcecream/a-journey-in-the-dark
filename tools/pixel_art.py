@@ -1,4 +1,4 @@
-"""What the drawing scripts for the new look share (draw_halls.py, draw_dwarves.py): the palette
+"""What draw_halls.py draws with, for the new look: the palette
 by one-letter keys, a 16 by 16 square to draw on, and writing squares into a sheet.
 
 The art is 16 art pixels a square (docs/art/style-guide.md), and each art pixel becomes a 2x2

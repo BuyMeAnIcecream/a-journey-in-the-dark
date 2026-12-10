@@ -1,0 +1,11 @@
+Gemini app, sent in the same chat as art/orcs-16-source.prompt.txt, after the orcs were final, so it
+could see the orcs it drew and the reference picture (art/orcs-16-reference.png, which shows the old
+dwarves). Gemini's four dwarves differed by a few stray pixels, so art/dwarves-16-source.png is its
+orange dwarf four times with the cloak recoloured. Cut it with:
+    python3 tools/cut_sprites.py art/dwarves-16-source.png assets/dwarves.png --grid 64x16 --same-scale --scale 2
+
+These orcs are now final. Next, redraw the dwarves from the reference picture in my first message (the four figures with white beards and coloured cloaks) so they belong in the same game as your orcs: the same style, outlines, shading and level of detail, and the same size as the orc warriors.
+Draw one new picture: 4 tiles of 16 by 16 art pixels side by side, 64 by 16 art pixels in all, on a flat magenta (#FF00FF) background, one dwarf per tile.
+All four are the same dwarf, pixel for pixel, except the cloak colour: orange (#E8762E), crimson (#E5483A), azure (#4FA3FF), violet (#9A6BE0), in that order. Only the cloak changes colour.
+The dwarf: short and broad, a three-quarter side view facing left like the orcs, a slightly braced, ready stance. A grey stone-and-steel helmet, a big white beard down to the belt, no face beyond a dark slit under the helmet. A short cloak in the player colour over dark armour, a brown belt, thick legs two or three pixels wide, dark boots. A one-sided steel axe with a short wooden handle held in front, its blade clearly an axe blade, not a spear.
+The dwarves are the heroes: the cloak colour must be the brightest thing on them so a player finds their dwarf at once, but keep the dark outline and shading the orcs have.

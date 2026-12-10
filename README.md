@@ -65,7 +65,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 
 | Sheet | What's on it | Source | Cut with |
 |---|---|---|---|
-| `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | drawn pixel by pixel in the new palette, 16 art pixels a square | `python3 tools/draw_dwarves.py` |
+| `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | `art/dwarves-16-source.png`, made in Gemini from `art/dwarves-16-source.prompt.txt` in the orcs' chat, so they match the orcs; all four are the same figure with the cloak recoloured | `tools/cut_sprites.py art/dwarves-16-source.png assets/dwarves.png --grid 64x16 --same-scale --scale 2` |
 | `orcs.png` | two orc warriors (a cleaver, a hammer), three squires (a blade, a pipe, a chain), the warchief; in the new look, 16 art pixels a square | `art/orcs-16-source.png`, made in Gemini from `art/orcs-16-source.prompt.txt` with `art/orcs-16-reference.png` attached | `tools/cut_sprites.py art/orcs-16-source.png assets/orcs.png --grid 96x16 --same-scale --scale 2` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
 | `halls.png` | the floor, eight slabs; four clusters of glowing fungus; the wall pieces: three wall tops, four sandstone front faces, three lit rims and the shadow under a face. The art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
@@ -140,7 +140,6 @@ tools/
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
 ├── cut_tiles.py       cuts the generated map tiles into dungeon.png
 ├── draw_halls.py      draws the floor, the glowing fungus and the walls into halls.png
-├── draw_dwarves.py    draws the four player dwarves into dwarves.png
 ├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
