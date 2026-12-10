@@ -31,6 +31,12 @@ size with --fit INDEX:WxH, counting from 0:
 
     python3 tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20
 
+Art in the new look is 16 art pixels a square (docs/art/style-guide.md), each shown as a 2x2
+block in the game's 32-pixel cells. --scale 2 fits every figure into 16 art pixels, then draws
+each art pixel as a 2x2 block:
+
+    python3 tools/cut_sprites.py art/orcs-16-source.png assets/orcs.png --grid 96x16 --same-scale --scale 2
+
 Figures that touch, with no empty column between them, are cut into equal columns with
 --cells N instead:
 
@@ -147,11 +153,15 @@ def main():
     parser.add_argument('--cells', type=int,
                         help='cut the picture into this many equal columns, for figures that '
                              'touch (a tail under the next one\'s club) instead of finding gaps')
+    parser.add_argument('--scale', type=int, default=1,
+                        help='game pixels per art pixel: 2 fits each figure into size/2 art '
+                             'pixels and draws each as a 2x2 block (the new 16-pixel look)')
     parser.add_argument('--fit', metavar='INDEX:WxH', action='append', default=[],
                         help='with --grid: drop lines until figure INDEX (from 0) is WxH, for '
                              'one Gemini drew too big for the rest; repeat for more')
     args = parser.parse_args()
 
+    cell = args.size // args.scale  # art pixels a cell
     fits = {int(i): tuple(int(n) for n in wh.lower().split('x'))
             for i, wh in (f.split(':') for f in args.fit)}
 
@@ -174,24 +184,25 @@ def main():
     figures = [f.crop(f.getbbox()) for f in figures]
     side = max(max(f.width, f.height) for f in figures)  # one scale for all of them
 
-    sheet = Image.new('RGBA', (args.size * len(figures), args.size), (0, 0, 0, 0))
+    sheet = Image.new('RGBA', (cell * len(figures), cell), (0, 0, 0, 0))
     for i, f in enumerate(figures):
         if args.grid:
             if not args.no_palette:
                 f = palette.snap(f)
-            scale = min(1, args.size / (side if args.same_scale else max(f.size)))
+            scale = min(1, cell / (side if args.same_scale else max(f.size)))
             w, h = fits.get(i, (round(f.width * scale), round(f.height * scale)))
             if (w, h) != f.size:
                 print(f'sprite {i} is {f.width}x{f.height}: dropped lines to {w}x{h}')
                 f = fit_by_dropping(f, w, h)
             # feet on the bottom edge
-            sheet.alpha_composite(f, (i * args.size + (args.size - f.width) // 2, args.size - f.height))
+            sheet.alpha_composite(f, (i * cell + (cell - f.width) // 2, cell - f.height))
             continue
-        cell = Image.new('RGBA', (side, side), (0, 0, 0, 0))
-        cell.paste(f, ((side - f.width) // 2, side - f.height))
-        sheet.alpha_composite(shrink(cell, args.size), (i * args.size, 0))
+        box = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+        box.paste(f, ((side - f.width) // 2, side - f.height))
+        sheet.alpha_composite(shrink(box, cell), (i * cell, 0))
     if not args.no_palette:
         sheet = palette.snap(sheet)
+    sheet = sheet.resize((sheet.width * args.scale, sheet.height * args.scale), Image.NEAREST)
     sheet.save(args.output)
     print(f'{len(figures)} sprites, {args.size}x{args.size} each -> {args.output}')
 
