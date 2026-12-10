@@ -133,7 +133,7 @@ client/
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
 ├── sleep_marks.js     the "z" over a monster asleep in an alcove
 ├── sound.js           sound effects (M mutes)
-└── webgl_lighting.js  the light map, multiplied over the view
+└── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet

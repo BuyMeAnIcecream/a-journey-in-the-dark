@@ -1406,12 +1406,15 @@ function init() {
     render();
     updateControlsHint();
     
-    // The light map: a WebGL canvas at game pixels, multiplied over the view (no text on it)
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    lightingCanvas.width = VIEW_PX;
-    lightingCanvas.height = VIEW_PX;
+    // The light: two WebGL canvases at game pixels over the view, one dimming it and one lifting
+    // it (webgl_lighting.js). No text goes on them.
+    const lightCanvases = ['lightingOverlay', 'lightLift'].map(id => document.getElementById(id));
+    for (const canvas of lightCanvases) {
+        canvas.width = VIEW_PX;
+        canvas.height = VIEW_PX;
+    }
     try {
-        webglLighting = new WebGLLighting(lightingCanvas, document.getElementById('gameContainer'));
+        webglLighting = new WebGLLighting(...lightCanvases);
     } catch (error) {
         console.warn('[Client] WebGL lighting not available:', error);
     }
