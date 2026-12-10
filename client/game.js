@@ -479,7 +479,7 @@ function wallLook(objectId, x, y) {
 // statues, shifted off the grid so they spill across the squares' edges (decor.js lays them
 // out). Under everything else on the floor.
 function drawDecor(ctx) {
-    window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, tileAt, isRock,
+    window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, TILE_SIZE, tileAt, isRock,
         tile => decorIds.has(tile.tile_id), tile => tallIds.has(tile.tile_id), id => spriteFrames.get(id) || 0);
     for (const d of window.Decor.all()) {
         drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);

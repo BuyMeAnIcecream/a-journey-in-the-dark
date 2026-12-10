@@ -6,7 +6,6 @@
 // square's position, so every player sees the same room and it stays put as the view moves.
 (function () {
     const ART_PX = 2;            // one art pixel in game pixels: every shift lands on the art's grid
-    const SQUARE = 32;
     const FUNGUS_ID = 'fungus';
     const SPRIG_ID = 'fungus_sprig';
     const WALL_GLOW_ID = 'wall_glow';
@@ -25,6 +24,7 @@
     const SPORE_COLOR = '#6FF2DF';
 
     let placed = [];
+    let square = 32;  // a square's size in game pixels, from game.js
 
     // A number from a square's position and a salt, the same on every client
     function spot(x, y, salt) {
@@ -50,16 +50,18 @@
     }
 
     function at(objectId, variant, x, y, d, kind) {
-        return { objectId, variant, x: x + d.dx / SQUARE, y: y + d.dy / SQUARE, kind };
+        return { objectId, variant, x: x + d.dx / square, y: y + d.dy / square, kind };
     }
 
     // Lay out the decor around the view. `view` is the squares in view (minX..maxY), `reach` how
-    // many squares further to look (their light reaches in). `isDecor(tile)` says whether a
+    // many squares further to look (their light reaches in), `size` a square's size in game
+    // pixels. `isDecor(tile)` says whether a
     // floor square holds decor (fungus, a puddle), `isTall(tile)` whether a solid one holds a
     // pillar or statue, `isWall(x, y)` whether a square is wall, and `frames(id)` how many looks
     // an object has.
-    function update(view, reach, tileAt, isWall, isDecor, isTall, frames) {
+    function update(view, reach, size, tileAt, isWall, isDecor, isTall, frames) {
         placed = [];
+        square = size;
         for (let y = view.minY - reach; y <= view.maxY + reach; y++) {
             for (let x = view.minX - reach; x <= view.maxX + reach; x++) {
                 const tile = tileAt(x, y);
