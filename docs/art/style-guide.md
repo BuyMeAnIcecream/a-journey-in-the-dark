@@ -91,11 +91,18 @@ What's in the halls:
 
 ## Darkness and light
 
-The dungeon is dim, not black. A base light of about 38% (tinted blue) lets you see the whole
-room, its walls and floor slabs, while the pools of coloured light still stand out. Brighter
-than that and the glow stops mattering; darker and the room disappears. Light falls off in
-visible steps, like pixel art, not in a smooth gradient. Each kind of light says who it
-belongs to:
+Light comes from things in the world, not from darkness around them. A dungeon that is only
+dark is just hard to look at; what makes it beautiful is the glow of fungus, runes, torches and
+orc steel. Light falls off in visible steps, like pixel art, not in a smooth gradient, and it
+can lift what it falls on above how it's drawn.
+
+**For now nothing is darkened** (`base_light` is `#FFFFFF` in `game_config.toml`): the floor is
+a lighter navy so a room reads on its own, and the lights pool colour on top. Once the dungeon
+is full of glowing things (fungus, runes, braziers, lit doorways), bring the base light down,
+a step at a time, and only as far as the rooms still look inviting. Darker than the glow can
+fill, and the room disappears.
+
+Each kind of light says who it belongs to:
 
 - **Teal is the world:** fungus and runes. It shows the shape of a room before you get there.
 - **Amber is the players:** the torch around each dwarf, and fire. Where it meets the teal,
@@ -105,8 +112,9 @@ belongs to:
 - **Glowing things are not dimmed.** A fungus cap, a rune line or an orc's eye stays bright in
   the dark part of the screen, because it is the light.
 
-This needs the lighting code to learn two things it doesn't do today: decor that is a light
-source with its own color, and glowing pixels that the darkness doesn't cover.
+Decor gives light with `light_color` on its object, like the fungus does. Glowing pixels that
+the darkness doesn't cover come with the first dark base light; while nothing is darkened, they
+need nothing.
 
 ## Scale and the grid
 
@@ -151,7 +159,7 @@ the game mirrors a sprite to face right.
   cloak or hood: orange, crimson, azure or violet. Orange stands out most against the blue
   dark, so the first player gets it. Crimson is flat cloth and never glows, which keeps it apart
   from the orcs' red-hot light. Beards are bone, a step brighter than the stone, so they stay
-  white in the blue base light.
+  white under any light.
 - **Orcs:** invaders, and not a backwards horde. They are a modern, industrial evil: an army
   that came down into the dwarves' ruins with forges and machines. About 14 to 16 art pixels tall, broad
   and hunched, their shapes angular where the dwarves' are round. They wear heavy plate of
@@ -262,7 +270,7 @@ Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the
 - No outline. Never a dark line around a shape; shapes are separated by color and value only.
 - Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
 - Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
-- Two hues carry the world: warm sandstone and cold teal glow, on near-black blue darkness. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
+- Two hues carry the world: warm sandstone and cold teal glow, on deep navy stone floors. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
 - Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
 - Characters are small and very simple: a silhouette and one signature color, no eyes, mouth or facial detail. Three-quarter view facing left.
 - A dwarf is about 12 to 14 pixels tall in its 16-pixel cell, short and wide: a rounded mass of beard, a hood or helmet, a weapon, and a cloak or hood in its signature color.
