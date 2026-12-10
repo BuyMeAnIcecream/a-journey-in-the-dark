@@ -2,7 +2,7 @@
 """Build art/style-reference.png, the picture attached to every art request so Gemini can
 see our style instead of only reading about it.
 
-It lays out our own sprites in the current style (SHEETS: add each sheet once it is redrawn), enlarged
+It lays out our own sprites in the current style (SHEETS, the golden set: none yet), enlarged
 8x on flat magenta and snapped to the palette, and under them a strip of the palette (art/palette.txt) in its order.
 Only sheets git tracks go in: the 32rogues pack must never be sent to an image model.
 
@@ -15,7 +15,7 @@ from PIL import Image
 import palette
 
 ROOT = Path(__file__).resolve().parent.parent
-SHEETS = ['dwarves.png', 'orcs.png', 'dungeon.png', 'objects.png', 'flames.png', 'item_icons.png', 'shop.png', 'beasts.png']
+SHEETS = []  # the golden set: our first sprites in the new look, once we're happy with them
 CELL, SCALE, GAP, COLUMNS = 32, 8, 16, 8
 MAGENTA = (255, 0, 255, 255)
 
