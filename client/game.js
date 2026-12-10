@@ -413,15 +413,19 @@ function drawFloor(ctx, tile, x, y) {
 }
 
 // We look at the map from above and a little from the south. A wall with a room south of it
-// shows its front face; any other wall beside a room shows its top, with a lit rim on each
-// side that faces the room. Solid rock away from the rooms stays black, so the rooms stand out.
+// shows its front face; any other wall beside a room shows its top. Solid rock away from the
+// rooms stays black, so the rooms stand out.
 function drawWall(ctx, tile, x, y) {
-    if (!isRock(x, y + 1)) {
-        drawSprite(ctx, wallLook('wall_face', x, y), x, y);
-        return;
-    }
-    if (!besideRoom(x, y)) return;
-    drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook('wall_face', x, y), x, y);
+    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    else return;
+    drawWallRims(ctx, x, y);
+}
+
+// A lit rim runs along every side of a wall that meets the floor. A face gets one too: a wall
+// one square thick, or the steps of a diagonal wall, would otherwise float as loose bricks
+// with no edge where the floor meets them.
+function drawWallRims(ctx, x, y) {
     if (!isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_rim_north'), x, y);
     if (!isRock(x - 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_west'), x, y);
     if (!isRock(x + 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_east'), x, y);
