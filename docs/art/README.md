@@ -96,11 +96,10 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Characters or objects in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
 | Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
-| Wall pieces (not generated) | `tools/draw_walls.py` | wall tops, faces, rims and the face's shadow, drawn into `dungeon.png` after `cut_tiles.py` |
+| Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus and wall pieces into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
 
-The exact command for every sheet we have is in the README's Sprites table. `cut_tiles.py` also lifts the floors one
-palette step, so the shadow at the foot of a wall shows on them. Walls are drawn by a script
-rather than generated because their pieces have to meet exactly: a face's top lines up with
+The exact command for every sheet we have is in the README's Sprites table. The floors and
+walls are drawn by a script rather than generated because their pieces have to meet exactly: a face's top lines up with
 the tops beside it, and every face look shares the same joints so neighbours join.
 
 All three snap every pixel to `art/palette.txt`, and the first two read the art pixels back
@@ -113,10 +112,11 @@ figure by the same share, so sizes stay relative (a squire next to a warrior); `
 INDEX:WxH` sizes one figure by hand (the potion). `--cells N` cuts the picture into N equal columns, for
 figures that touch with no empty column between them (the rat's tail under the troll's club). `cut_items.py` keeps one game pixel per
 art pixel; for art drawn at half the game's size, which is all new art, `--scale 2` doubles it, reading each
-quarter on its own so half-size detail stays crisp. `cut_items.py` finds the block size by
-itself and prints it: if it says something odd (it said 12.61 for the flames' 12), pass
-`--block`. `cut_sprites.py` and `cut_tiles.py` have no `--scale` yet; they need one before
-the first 16-pixel sheet goes through them.
+quarter on its own so half-size detail stays crisp. `cut_sprites.py --scale 2` does the same
+for a lineup: it fits each figure into 16 art pixels and draws each as a 2×2 block.
+`cut_items.py` finds the block size by itself and prints it: if it says something odd (it said
+12.61 for the flames' 12), pass `--block`. `cut_tiles.py` has no `--scale` yet; it needs one
+before a 16-pixel tile sheet goes through it.
 
 Then look at the result at 4× next to the existing sheets, on the dungeon floor (a quick
 mock room of `dungeon.png` tiles shows sizes and contrast best). Never put 32rogues art in

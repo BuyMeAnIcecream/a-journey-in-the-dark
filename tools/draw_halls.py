@@ -1,6 +1,6 @@
-"""Draw the halls' floor and the glowing fungus, pixel by pixel, into assets/halls.png.
+"""Draw the halls' floor, the glowing fungus and the walls, pixel by pixel, into assets/halls.png.
 
-This is the first art in the new look (docs/art/style-guide.md): 16 art pixels per square,
+This is the art in the new look (docs/art/style-guide.md): 16 art pixels per square,
 each shown as a 2x2 block, flat colours, no outline, and very few pixels.
 
     (0..7,0)  the floor, in eight looks: big navy slabs with a dark joint along the top and
@@ -8,56 +8,33 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
               pebbles, one with moss creeping in. The map picks one at random per square.
     (0..3,1)  fungus growing on that floor, in four clusters. A square of fungus gives teal
               light (`light_color` on the fungus in game_config.toml).
+    (0..2,2)  the top of a wall, in three looks: dark slabs seen from above. Every wall
+              square next to a room shows one.
+    (3,2)     a lit rim along a wall top's north edge, laid over it where a room lies north;
+    (4,2)     (5,2) the same along the west and the east edge
+    (6,2)     the shadow a wall's face casts on the floor at its foot, see-through
+    (0..3,3)  a wall's front face, where a room lies south of it: a strip of wall top, a lit
+              lip, then big sandstone blocks. Two plain, one cracked, one with moss hanging
+              from the lip.
 
-The colours are the new palette's, from the style guide:
+The map is seen from above and a little from the south; game.js picks each wall square's piece
+from its neighbours. The colours are the new palette's, in tools/pixel_art.py. Run from anywhere:
     python3 tools/draw_halls.py
 """
 from pathlib import Path
 
-from PIL import Image
+from pixel_art import ART, Square, write_sheet
 
 SHEET = Path(__file__).resolve().parent.parent / "assets" / "halls.png"
-ART = 16    # art pixels per square
-SCALE = 2   # game pixels per art pixel
-
-PALETTE = {
-    'd': '#0C1220',  # deep shadow: chips, holes
-    'h': '#132036',  # shadow: joints and cracks
-    'f': '#1B2C46',  # floor
-    'F': '#243A57',  # floor light: a lighter slab, pebbles
-    'M': '#0E3A3A',  # moss dark
-    'm': '#17605A',  # moss: fungus stems
-    'g': '#2FC4B2',  # glow: fungus caps
-    'G': '#6FF2DF',  # glow bright: the tops of the caps
-    'c': '#D4FFF8',  # glow core: one bright pixel a cap
-}
 
 
-def colour(key):
-    h = PALETTE[key]
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-
-
-class Square:
-    """One square of art, 16 by 16, drawn on with palette keys"""
+class Slab(Square):
+    """A square of floor: one slab with a dark joint along its top and down its left"""
 
     def __init__(self, base='f'):
-        self.px = [[base] * ART for _ in range(ART)]
-        self.line(0, 0, ART, 1, 'h')  # the joint along the top
-        self.line(0, 0, 1, ART, 'h')  # and down the left
-
-    def put(self, x, y, key):
-        if 0 <= x < ART and 0 <= y < ART:
-            self.px[y][x] = key
-
-    def line(self, x, y, w, h, key):
-        for j in range(h):
-            for i in range(w):
-                self.put(x + i, y + j, key)
-
-    def dots(self, points, key):
-        for x, y in points:
-            self.put(x, y, key)
+        super().__init__(base)
+        self.line(0, 0, ART, 1, 'h')
+        self.line(0, 0, 1, ART, 'h')
 
     def cap(self, x, y, big=True):
         """One fungus: a teal dome on a short stem, brightest on top. (x, y) is the dome's
@@ -77,22 +54,22 @@ class Square:
 
 
 def floors():
-    plain = Square()
-    lighter = Square('F')
-    cracked = Square()
+    plain = Slab()
+    lighter = Slab('F')
+    cracked = Slab()
     cracked.dots([(5, 3), (5, 4), (6, 5), (6, 6), (7, 7), (8, 8), (8, 9), (9, 10), (10, 11)], 'h')
-    split_across = Square()
+    split_across = Slab()
     split_across.line(1, 8, ART - 1, 1, 'h')
     split_across.line(1, 9, ART - 1, ART - 9, 'F')
-    split_down = Square('F')
+    split_down = Slab('F')
     split_down.line(8, 1, 1, ART - 1, 'h')
     split_down.line(9, 1, ART - 9, ART - 1, 'f')
-    chipped = Square()
+    chipped = Slab()
     chipped.line(12, 12, 3, 2, 'd')
     chipped.line(13, 11, 2, 1, 'd')
-    pebbles = Square()
+    pebbles = Slab()
     pebbles.dots([(4, 11), (5, 11), (11, 5), (12, 13)], 'F')
-    mossy = Square()
+    mossy = Slab()
     mossy.line(1, 12, 4, 3, 'M')
     mossy.line(1, 10, 2, 2, 'M')
     mossy.line(5, 14, 2, 1, 'M')
@@ -109,7 +86,7 @@ def fungus():
     ]
     looks = []
     for caps in clusters:
-        square = Square()
+        square = Slab()
         square.line(1, 13, ART - 2, 2, 'M')  # moss the fungus grows from
         for x, y, big in caps:
             square.cap(x, y, big)
@@ -117,18 +94,67 @@ def fungus():
     return looks
 
 
+def wall_top(look):
+    """Dark slabs seen from above, a little lighter than the black around the rooms"""
+    top = Square('d')
+    top.line(0, 7, ART, 1, 'k')
+    top.line(9, 0, 1, 7, 'k')
+    top.line(4, 8, 1, 8, 'k')
+    if look == 1:
+        top.dots([(11, 2), (12, 3), (12, 4), (13, 5)], 'k')
+    if look == 2:
+        top.line(1, 9, 2, 2, 'M')
+        top.dots([(11, 12), (12, 12), (12, 13)], 'M')
+    return top
+
+
+def rim(side):
+    """The edge of a wall top that faces a room, catching the room's light"""
+    edge = Square()
+    if side == 'north':
+        edge.line(0, 0, ART, 1, '3')
+    if side == 'west':
+        edge.line(0, 0, 1, ART, '3')
+    if side == 'east':
+        edge.line(ART - 1, 0, 1, ART, '3')
+    return edge
+
+
+def shadow():
+    """Two steps of shade at the foot of a wall, over whatever floor is there"""
+    shade = Square()
+    shade.line(0, 0, ART, 2, ':')
+    shade.line(0, 2, ART, 2, ';')
+    return shade
+
+
+def wall_face(look):
+    """A strip of wall top, a lit lip, then two courses of big sandstone blocks"""
+    face = Square('2')
+    face.line(0, 0, ART, 3, 'd')
+    face.line(0, 3, ART, 1, '4')
+    joints = [(5, 11), (10, 3), (5, 11), (10, 3)][look]
+    for y, x in ((4, joints[0]), (10, joints[1])):
+        face.line(0, y, ART, 1, '3')      # the lit top of each course
+        face.line(0, y + 5, ART, 1, '1')  # the joint under it
+        face.line(x, y, 1, 5, '1')
+    if look == 2:
+        face.dots([(8, 5), (8, 6), (7, 7), (7, 8), (12, 11), (13, 12), (13, 13)], '1')
+        face.line(0, 12, 2, 3, '1')
+    if look == 3:
+        for x, length in ((1, 3), (2, 6), (3, 2), (8, 4), (9, 7), (10, 3), (14, 2)):
+            face.line(x, 4, 1, length, 'M')
+        face.dots([(2, 9), (9, 10), (1, 6)], 'n')
+        face.put(9, 11, 'g')
+    return face
+
+
+def walls():
+    return [wall_top(0), wall_top(1), wall_top(2), rim('north'), rim('west'), rim('east'), shadow()]
+
+
 def main():
-    rows = [floors(), fungus()]
-    cell = ART * SCALE
-    sheet = Image.new('RGBA', (cell * max(len(r) for r in rows), cell * len(rows)), (0, 0, 0, 0))
-    for row, squares in enumerate(rows):
-        for col, square in enumerate(squares):
-            for y in range(ART):
-                for x in range(ART):
-                    block = Image.new('RGBA', (SCALE, SCALE), colour(square.px[y][x]))
-                    sheet.paste(block, (col * cell + x * SCALE, row * cell + y * SCALE))
-    sheet.save(SHEET)
-    print(f"Wrote {SHEET}")
+    write_sheet(SHEET, [floors(), fungus(), walls(), [wall_face(look) for look in range(4)]])
 
 
 if __name__ == '__main__':
