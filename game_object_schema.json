@@ -121,6 +121,42 @@
       "label": "Speed (0-2, actions per round)"
     },
     {
+      "name": "light_color",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character",
+        "effect",
+        "decor"
+      ],
+      "label": "Light colour (#RRGGBB)"
+    },
+    {
+      "name": "light_radius",
+      "field_type": "Option<f32>",
+      "optional": true,
+      "default": "2.0",
+      "show_for_types": [
+        "character",
+        "effect",
+        "decor"
+      ],
+      "label": "Light radius (squares)"
+    },
+    {
+      "name": "light_intensity",
+      "field_type": "Option<f32>",
+      "optional": true,
+      "default": "1.0",
+      "show_for_types": [
+        "character",
+        "effect",
+        "decor"
+      ],
+      "label": "Light strength (1.0 is full)"
+    },
+    {
       "name": "gold_min",
       "field_type": "Option<u32>",
       "optional": true,

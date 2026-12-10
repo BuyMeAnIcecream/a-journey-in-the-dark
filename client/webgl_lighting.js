@@ -1,193 +1,119 @@
-// WebGL Lighting Overlay
-// Renders pulsing light effect on top of Canvas 2D rendering
+// The dungeon's light. The canvas holds a light map, the colour of the light on every spot, and
+// the page multiplies it over the game view (mix-blend-mode: multiply in index.html): white
+// leaves a sprite as drawn, darker dims it, blue tints it cold.
+//
+// The light everywhere is the base light; each light source (a dwarf's torch, an orc's red-hot
+// armour, a fire) adds its colour on top, strongest at its centre. The result is worked out per
+// block of BLOCK game pixels and rounded down to a few steps, so it falls off in visible steps
+// like pixel art (docs/art/style-guide.md, "Darkness and light").
+
+// One art pixel: the art is drawn at 16 pixels per 32-pixel square
+const BLOCK = 2;
+// More lights than this in view are left out, the weakest first
+const MAX_LIGHTS = 32;
+// Light can make things brighter than drawn, up to this much, so a torch lifts the stone it
+// falls on. Multiplying can only darken, so the view itself is drawn this much brighter and the
+// light map holds the light divided by it.
+const BRIGHTEST = 1.4;
 
 class WebGLLighting {
-    constructor(canvas) {
+    // `scene` is the canvas the light falls on
+    constructor(canvas, scene) {
         this.canvas = canvas;
-        this.gl = null;
-        this.program = null;
-        this.quadBuffer = null;
-        
-        // Lighting parameters
-        this.lightRadius = 8;
-        this.lightPulseSpeed = 0.003;
-        this.minLightIntensity = 0.7;
-        this.maxLightIntensity = 1.0;
-        
-        this.init();
-    }
-    
-    init() {
-        // Get WebGL context
-        this.gl = this.canvas.getContext('webgl2') || 
-                  this.canvas.getContext('webgl') || 
-                  this.canvas.getContext('experimental-webgl');
-        
+        this.gl = canvas.getContext('webgl');
         if (!this.gl) {
-            console.warn('[WebGL Lighting] WebGL not supported, lighting disabled');
+            console.warn('[Lighting] WebGL not supported, lighting disabled');
             return;
         }
-        
-        this.setupWebGL();
+        this.program = this.createProgram();
+        this.quad = this.createQuad();
+        this.where = name => this.gl.getUniformLocation(this.program, name);
+        scene.style.filter = `brightness(${BRIGHTEST})`;
     }
-    
-    setupWebGL() {
+
+    createProgram() {
         const gl = this.gl;
-        
-        // Create shader program
-        this.program = this.createShaderProgram(
-            this.getVertexShader(),
-            this.getFragmentShader()
-        );
-        
-        // Create fullscreen quad
-        this.createQuad();
-    }
-    
-    createShaderProgram(vertexSource, fragmentSource) {
-        const gl = this.gl;
-        
-        const vertexShader = this.compileShader(gl.VERTEX_SHADER, vertexSource);
-        const fragmentShader = this.compileShader(gl.FRAGMENT_SHADER, fragmentSource);
-        
         const program = gl.createProgram();
-        gl.attachShader(program, vertexShader);
-        gl.attachShader(program, fragmentShader);
+        gl.attachShader(program, this.compile(gl.VERTEX_SHADER, `
+            attribute vec2 a_position;
+            void main() { gl_Position = vec4(a_position, 0.0, 1.0); }`));
+        gl.attachShader(program, this.compile(gl.FRAGMENT_SHADER, `
+            precision mediump float;
+            uniform float u_height;
+            uniform vec3 u_base;
+            uniform float u_steps;
+            uniform int u_count;
+            uniform vec4 u_lights[${MAX_LIGHTS}];  // x, y, radius (game pixels), intensity
+            uniform vec3 u_colors[${MAX_LIGHTS}];
+            void main() {
+                // The centre of this pixel's block, counted from the top like the game view
+                vec2 at = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
+                at = (floor(at / ${BLOCK}.0) + 0.5) * ${BLOCK}.0;
+                vec3 light = u_base;
+                for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+                    if (i >= u_count) break;
+                    float f = max(0.0, 1.0 - distance(at, u_lights[i].xy) / u_lights[i].z);
+                    light += u_colors[i] * f * f * u_lights[i].w;
+                }
+                light = floor(min(light / ${BRIGHTEST}, 1.0) * u_steps) / u_steps;
+                gl_FragColor = vec4(light, 1.0);
+            }`));
         gl.linkProgram(program);
-        
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            const error = gl.getProgramInfoLog(program);
-            gl.deleteProgram(program);
-            throw new Error('Shader program link error: ' + error);
+            throw new Error('Lighting shader link error: ' + gl.getProgramInfoLog(program));
         }
-        
         return program;
     }
-    
-    compileShader(type, source) {
+
+    compile(type, source) {
         const gl = this.gl;
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-        
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            const error = gl.getShaderInfoLog(shader);
-            gl.deleteShader(shader);
-            throw new Error('Shader compile error: ' + error);
+            throw new Error('Lighting shader compile error: ' + gl.getShaderInfoLog(shader));
         }
-        
         return shader;
     }
-    
-    getVertexShader() {
-        // Use WebGL 1.0 for better compatibility
-        return `
-        attribute vec2 a_position;
-        
-        void main() {
-            gl_Position = vec4(a_position, 0.0, 1.0);
-        }`;
-    }
-    
-    getFragmentShader() {
-        // Use WebGL 1.0 for better compatibility
-        return `
-        precision mediump float;
-        
-        uniform vec2 u_resolution;
-        uniform vec2 u_lightPos;
-        uniform float u_lightRadius;
-        uniform float u_lightIntensity;
-        
-        void main() {
-            vec2 position = gl_FragCoord.xy;
-            vec2 diff = position - u_lightPos;
-            float distance = length(diff);
-            float normalizedDist = distance / u_lightRadius;
-            
-            if (normalizedDist > 1.0) {
-                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);  // Completely dark
-            } else {
-                float falloff = 1.0 - (normalizedDist * normalizedDist);
-                float brightness = u_lightIntensity * falloff;
-                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - brightness);
-            }
-        }`;
-    }
-    
+
     createQuad() {
         const gl = this.gl;
-        
-        // Fullscreen quad vertices (in clip space: -1 to 1)
-        const vertices = new Float32Array([
-            -1, -1,
-             1, -1,
-            -1,  1,
-             1,  1,
-        ]);
-        
-        this.quadBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        return buffer;
     }
-    
-    resize() {
-        if (!this.gl) {
-            return;  // WebGL not available
-        }
-        // Viewport will be set in render() method based on canvas dimensions
-        // This method exists for API compatibility
-    }
-    
-    render(playerX, playerY, viewportMinX, viewportMinY, offsetX, offsetY, tileSize) {
-        if (!this.gl || !this.program) {
-            return;  // WebGL not available
-        }
-        
+
+    // Draw the light map. `base` is the base light as [r, g, b] from 0 to 1; each light is
+    // { x, y, radius, intensity, color: [r, g, b] }, in game pixels on the view.
+    render(base, steps, lights) {
+        if (!this.gl) return;
         const gl = this.gl;
-        const currentTime = Date.now();
-        const pulsePhase = currentTime * this.lightPulseSpeed;
-        const lightIntensity = this.minLightIntensity + 
-            (this.maxLightIntensity - this.minLightIntensity) * 
-            (Math.sin(pulsePhase) * 0.5 + 0.5);
-        
-        // Calculate player position in screen space
-        const playerViewportX = playerX - viewportMinX;
-        const playerViewportY = playerY - viewportMinY;
-        const playerScreenX = playerViewportX * tileSize + offsetX + tileSize / 2;
-        const playerScreenY = playerViewportY * tileSize + offsetY + tileSize / 2;
-        
-        // Set viewport
+        const shown = lights
+            .slice()
+            .sort((a, b) => b.intensity * b.radius - a.intensity * a.radius)
+            .slice(0, MAX_LIGHTS);
+        const positions = new Float32Array(MAX_LIGHTS * 4);
+        const colors = new Float32Array(MAX_LIGHTS * 3);
+        shown.forEach((l, i) => {
+            positions.set([l.x, l.y, l.radius, l.intensity], i * 4);
+            colors.set(l.color, i * 3);
+        });
+
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-        
-        // Use lighting program
         gl.useProgram(this.program);
-        
-        // Set uniforms
-        const resolutionLoc = gl.getUniformLocation(this.program, 'u_resolution');
-        const lightPosLoc = gl.getUniformLocation(this.program, 'u_lightPos');
-        const lightRadiusLoc = gl.getUniformLocation(this.program, 'u_lightRadius');
-        const lightIntensityLoc = gl.getUniformLocation(this.program, 'u_lightIntensity');
-        
-        gl.uniform2f(resolutionLoc, this.canvas.width, this.canvas.height);
-        // gl_FragCoord counts y from the bottom of the canvas; screen coordinates count from the top
-        gl.uniform2f(lightPosLoc, playerScreenX, this.canvas.height - playerScreenY);
-        gl.uniform1f(lightRadiusLoc, this.lightRadius * tileSize);
-        gl.uniform1f(lightIntensityLoc, lightIntensity);
-        
-        // Enable blending for darkening overlay
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        
-        // Bind and draw quad
-        const positionLoc = gl.getAttribLocation(this.program, 'a_position');
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-        gl.enableVertexAttribArray(positionLoc);
-        gl.vertexAttribPointer(positionLoc, 2, gl.FLOAT, false, 0, 0);
-        
+        gl.uniform1f(this.where('u_height'), this.canvas.height);
+        gl.uniform3fv(this.where('u_base'), base);
+        gl.uniform1f(this.where('u_steps'), steps);
+        gl.uniform1i(this.where('u_count'), shown.length);
+        gl.uniform4fv(this.where('u_lights'), positions);
+        gl.uniform3fv(this.where('u_colors'), colors);
+
+        const position = gl.getAttribLocation(this.program, 'a_position');
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        
-        gl.disableVertexAttribArray(positionLoc);
+        gl.disableVertexAttribArray(position);
     }
 }
-

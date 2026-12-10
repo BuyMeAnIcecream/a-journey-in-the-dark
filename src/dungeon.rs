@@ -212,6 +212,32 @@ impl Dungeon {
         shape.iter().map(|&(k, side)| alcove.square(k, side)).collect()
     }
 
+    /// Grows `decor` (the glowing fungus) on room floor along the walls: each room floor square
+    /// with a wall beside it gets it, with a chance of `percent`. It is still floor, walked over
+    /// like any other; it only looks different and gives light.
+    pub fn grow_along_walls(&mut self, decor: &crate::game_object::GameObject, percent: u32) {
+        let mut rng = rand::thread_rng();
+        let spots: Vec<(usize, usize)> = self.rooms.iter()
+            .flat_map(|r| (r.y..r.y + r.height).flat_map(move |y| (r.x..r.x + r.width).map(move |x| (x, y))))
+            .filter(|&(x, y)| self.tiles[y][x].walkable && self.beside_wall(x, y))
+            .collect();
+        for (x, y) in spots {
+            if rng.gen_ratio(percent.min(100), 100) {
+                self.tiles[y][x] = Tile::from(decor);
+            }
+        }
+    }
+
+    /// Whether a wall (or the map's edge) is right above, below or beside (x, y)
+    fn beside_wall(&self, x: usize, y: usize) -> bool {
+        let solid = |x: Option<usize>, y: Option<usize>| match (x, y) {
+            (Some(x), Some(y)) if x < self.width && y < self.height => !self.tiles[y][x].walkable,
+            _ => true,
+        };
+        solid(x.checked_sub(1), Some(y)) || solid(Some(x + 1), Some(y))
+            || solid(Some(x), y.checked_sub(1)) || solid(Some(x), Some(y + 1))
+    }
+
     pub fn is_walkable(&self, x: usize, y: usize) -> bool {
         if y >= self.height || x >= self.width {
             return false;
@@ -375,6 +401,48 @@ mod tests {
     #[test]
     fn no_corridor_is_added_where_it_would_not_shorten_a_walk() {
         assert_eq!(plan_links(&u_of_rooms(), 10).len(), 5, "once the U is a ring, nothing is shorter");
+    }
+
+    /// A 5 by 5 room at (5, 5) in 20 by 20 of rock, with a corridor leaving it east along row 7
+    fn one_room() -> Dungeon {
+        let mut tiles = walls(20);
+        for y in 5..10 {
+            for x in 5..10 {
+                tiles[y][x] = Tile::new(true, 1, 0);
+            }
+        }
+        for x in 10..15 {
+            tiles[7][x] = Tile::new(true, 1, 0);
+        }
+        let rooms = vec![Room { x: 5, y: 5, width: 5, height: 5 }];
+        Dungeon { width: 20, height: 20, tiles, rooms, blocked: Default::default() }
+    }
+
+    fn fungus() -> crate::game_object::GameObject {
+        crate::game_object::GameObject { id: "fungus".into(), object_type: "decor".into(), walkable: true, ..Default::default() }
+    }
+
+    #[test]
+    fn fungus_grows_along_a_rooms_walls_but_not_in_its_middle_its_doorways_or_the_corridors() {
+        let mut d = one_room();
+        d.grow_along_walls(&fungus(), 100);
+        let grown = |x: usize, y: usize| d.tiles[y][x].tile_id == "fungus";
+        for y in 5..10 {
+            for x in 5..10 {
+                // The doorway onto the corridor has no wall beside it, so it stays clear
+                let edge = (x == 5 || x == 9 || y == 5 || y == 9) && (x, y) != (9, 7);
+                assert_eq!(grown(x, y), edge, "({}, {})", x, y);
+                assert!(d.tiles[y][x].walkable, "fungus is walked over like floor");
+            }
+        }
+        assert!((10..15).all(|x| !grown(x, 7)), "the corridor stays bare");
+    }
+
+    #[test]
+    fn a_depth_without_fungus_grows_none() {
+        let mut d = one_room();
+        d.grow_along_walls(&fungus(), 0);
+        assert!(d.tiles.iter().flatten().all(|t| t.tile_id != "fungus"));
     }
 
     /// 40 by 30 of rock with one corridor along row 10, and no rooms

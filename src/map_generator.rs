@@ -10,6 +10,9 @@ use crate::chest::Chest;
 use crate::config::LevelConfig;
 use crate::ai::AGGRO_RANGE;
 
+/// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
+const FUNGUS_ID: &str = "fungus";
+
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
 
@@ -36,6 +39,9 @@ impl MapGenerator {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
         let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
+        if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
+            dungeon.grow_along_walls(fungus, depth.fungus_percent);
+        }
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
 

@@ -55,6 +55,17 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one
+    /// The light this thing carries, as #RRGGBB (a dwarf's torch, an orc's red-hot armour, a
+    /// fire). Without one it gives no light and is seen only by the base light and others' lights.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_color: Option<String>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_radius: Option<f32>,  // How far its light reaches, in squares (2.0 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_intensity: Option<f32>,  // How strong its light is at the centre, 1.0 is full (1.0 when missing)
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

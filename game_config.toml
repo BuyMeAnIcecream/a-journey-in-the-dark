@@ -94,8 +94,12 @@ id = "floor_stone"
 name = "Stone Floor"
 object_type = "tile"
 walkable = true
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 monster = false
+[[game_objects.sprites]]
+x = 0
+y = 0
+
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -124,9 +128,32 @@ y = 0
 x = 7
 y = 0
 
+
+[[game_objects]]
+id = "fungus"
+name = "Glowing fungus"
+object_type = "decor"
+walkable = true
+sprite_sheet = "halls.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.0
+light_intensity = 0.9
 [[game_objects.sprites]]
-x = 8
-y = 0
+x = 0
+y = 1
+
+[[game_objects.sprites]]
+x = 1
+y = 1
+
+[[game_objects.sprites]]
+x = 2
+y = 1
+
+[[game_objects.sprites]]
+x = 3
+y = 1
 
 
 [[game_objects]]
@@ -135,6 +162,9 @@ name = "Player Character"
 object_type = "character"
 walkable = true
 sprite_sheet = "dwarves.png"
+light_color = "#FFB54A"
+light_radius = 4.0
+light_intensity = 1.4
 health = 100
 attack = 10
 monster = false
@@ -167,6 +197,9 @@ object_type = "character"
 walkable = false
 health = 40
 sprite_sheet = "orcs.png"
+light_color = "#FF4A1C"
+light_radius = 1.8
+light_intensity = 1.0
 monster = true
 attack = 10
 defense = 5
@@ -197,6 +230,9 @@ health = 20
 attack = 5
 monster = true
 sprite_sheet = "orcs.png"
+light_color = "#FF4A1C"
+light_radius = 1.4
+light_intensity = 0.8
 defense = 3
 healing_power = 0
 attack_spread_percent = 20
@@ -229,6 +265,9 @@ health = 80
 attack = 12
 monster = true
 sprite_sheet = "orcs.png"
+light_color = "#FF4A1C"
+light_radius = 2.5
+light_intensity = 1.2
 defense = 4
 healing_power = 0
 attack_spread_percent = 20
@@ -793,6 +832,9 @@ object_type = "effect"
 walkable = true
 monster = false
 sprite_sheet = "flames.png"
+light_color = "#D2642A"
+light_radius = 2.0
+light_intensity = 1.0
 [[game_objects.sprites]]
 x = 0
 y = 0
@@ -825,6 +867,9 @@ object_type = "effect"
 walkable = true
 monster = false
 sprite_sheet = "flames.png"
+light_color = "#D2642A"
+light_radius = 1.5
+light_intensity = 0.9
 [[game_objects.sprites]]
 x = 6
 y = 0
@@ -863,6 +908,7 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
+fungus_percent = 25
 name = "The Upper Halls"
 min_rooms = 5
 max_rooms = 7
@@ -877,6 +923,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
 level_number = 2
+fungus_percent = 30
 name = "The Deep Mines"
 min_rooms = 6
 max_rooms = 8
@@ -891,6 +938,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
+fungus_percent = 35
 name = "The Warchief's Hall"
 min_rooms = 7
 max_rooms = 9
@@ -926,3 +974,7 @@ shrine_sacrifice_percent = 40
 shrine_defense = 2
 shrine_max_health = 15
 shrine_speed = 0.1
+
+[lighting]
+base_light = "#FFFFFF"
+light_steps = 8

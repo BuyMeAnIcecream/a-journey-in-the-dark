@@ -126,6 +126,9 @@
             height: 320px;
             pointer-events: none;
             z-index: 10;
+            /* It holds the colour of the light; multiplied over the view, it lights it */
+            mix-blend-mode: multiply;
+            image-rendering: pixelated;
         }
         
         /* The shop menu: above the lighting, under the death screen */
