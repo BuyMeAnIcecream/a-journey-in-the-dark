@@ -163,7 +163,7 @@ the game mirrors a sprite to face right.
 - **Orcs:** invaders, and not a backwards horde. They are a modern, industrial evil: an army
   that came down into the dwarves' ruins with forges and machines. About 14 to 16 art pixels tall, broad
   and hunched, their shapes angular where the dwarves' are round. They wear heavy plate of
-  blackened steel, riveted and welded, with big shoulder plates, visored helmets and vents and
+  blackened steel, welded, with big shoulder plates, visored helmets and vents and
   pipes that glow red-hot. They fight with heavy machine-made blades, cleavers, hammers and
   chain weapons. Not medieval: no fur, no horned helmets, no wooden shields, no rags. No guns
   either. Their eyes and vents are their only bright pixels, so they read as dark iron shapes
@@ -186,7 +186,7 @@ the game mirrors a sprite to face right.
 - **Flat areas, few shades.** Each material has a base color, one shadow, and a highlight
   only where light hits.
 - **No dithering or noise.** Texture comes from shapes (blocks, cracks, clumps of moss,
-  rivets on a plate), not from scattered pixels.
+  a seam on a plate), not from scattered pixels.
 
 ## The palette: teal glow, warm stone
 
@@ -274,7 +274,7 @@ Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the
 - Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
 - Characters are small and very simple: a silhouette and one signature color, no eyes, mouth or facial detail. Three-quarter view facing left.
 - A dwarf is about 12 to 14 pixels tall in its 16-pixel cell, short and wide: a rounded mass of beard, a hood or helmet, a weapon, and a cloak or hood in its signature color.
-- An orc is about 14 to 16 pixels tall, broad and hunched, angular: heavy riveted plate of blackened steel, big shoulder plates, a visored helmet, vents and pipes glowing red-hot, red eyes, a heavy machine-made blade, cleaver or hammer. Not medieval: no fur, no horns, no wooden shields, no rags. No guns.
+- An orc is about 14 to 16 pixels tall, broad and hunched, angular: heavy plate of blackened steel, big shoulder plates, a visored helmet, vents and pipes glowing red-hot, red eyes, a heavy machine-made blade, cleaver or hammer. Not medieval: no fur, no horns, no wooden shields, no rags. No guns.
 - Things a player can use (chests, items, gold, potions, shrines): one tile, a clean silhouette, bright accent colors and the strongest contrast; nothing growing over them. Decor never uses the accent colors.
 - No gore: no corpses, no blood sprays. No sci-fi: no screens, no glitch effects, no scanlines.
 - Floor and wall tiles: seen from above at a three-quarter angle, filled edge to edge, joining their neighbours without a seam. Floors are dark blue flagstones that run across tile edges.
