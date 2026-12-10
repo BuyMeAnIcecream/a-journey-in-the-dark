@@ -17,6 +17,10 @@ impl Room {
     }
 }
 
+fn room_holds(room: &Room, x: usize, y: usize) -> bool {
+    (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y)
+}
+
 /// How a depth's rooms are joined (`extra_corridors` and `wide_corridor_percent` in a level
 /// of game_config.toml).
 #[derive(Clone, Copy, Debug)]
@@ -224,6 +228,86 @@ impl Dungeon {
         for (x, y) in spots {
             if rng.gen_ratio(percent.min(100), 100) {
                 self.tiles[y][x] = Tile::from(decor);
+            }
+        }
+    }
+
+    /// Stands `statue` in the middle of some big rooms (`statue_percent` of them) and four of
+    /// `pillar` set in from the corners of some others (`pillar_percent`). They are solid, so
+    /// rooms have corners to fight around. Each stands with floor all round it, clear of the
+    /// room's (oval) wall where the corridors come in, and the pillars never touch each other,
+    /// so every floor square stays reachable. A room with no room for that gets none.
+    pub fn raise_pillars(&mut self, pillar: Option<&crate::game_object::GameObject>, statue: Option<&crate::game_object::GameObject>, pillar_percent: u32, statue_percent: u32) {
+        let mut rng = rand::thread_rng();
+        for room in self.rooms.clone() {
+            let (w, h) = (room.width, room.height);
+            let (cx, cy) = room.center();
+            if let Some(statue) = statue.filter(|_| w >= 7 && h >= 7 && rng.gen_ratio(statue_percent.min(100), 100)) {
+                if self.clear_around(cx, cy) {
+                    self.tiles[cy][cx] = Tile::from(statue);
+                }
+            } else if let Some(pillar) = pillar.filter(|_| w >= 6 && h >= 6 && rng.gen_ratio(pillar_percent.min(100), 100)) {
+                let inset = if w >= 8 && h >= 8 { 2 } else { 1 };
+                let corners = [(room.x + inset, room.y + inset), (room.x + w - 1 - inset, room.y + inset),
+                               (room.x + inset, room.y + h - 1 - inset), (room.x + w - 1 - inset, room.y + h - 1 - inset)];
+                let spots: Option<Vec<(usize, usize)>> = corners.iter().map(|&c| self.slide_in(c, (cx, cy))).collect();
+                let apart = |s: &[(usize, usize)]| s.iter().enumerate().all(|(i, a)| s[i + 1..].iter()
+                    .all(|b| a.0.abs_diff(b.0) >= 2 || a.1.abs_diff(b.1) >= 2));
+                if let Some(spots) = spots.filter(|s| apart(s)) {
+                    for (x, y) in spots {
+                        self.tiles[y][x] = Tile::from(pillar);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first square from `from` stepping diagonally toward `middle` that has floor all round
+    /// it, or None if it reaches the middle without finding one
+    fn slide_in(&self, from: (usize, usize), middle: (usize, usize)) -> Option<(usize, usize)> {
+        let (mut x, mut y) = from;
+        loop {
+            if self.clear_around(x, y) {
+                return Some((x, y));
+            }
+            if (x, y) == middle {
+                return None;
+            }
+            x = if x < middle.0 { x + 1 } else if x > middle.0 { x - 1 } else { x };
+            y = if y < middle.1 { y + 1 } else if y > middle.1 { y - 1 } else { y };
+        }
+    }
+
+    /// Whether (x, y) and all eight squares round it are floor
+    fn clear_around(&self, x: usize, y: usize) -> bool {
+        (y.saturating_sub(1)..=y + 1).all(|ny| (x.saturating_sub(1)..=x + 1)
+            .all(|nx| x > 0 && y > 0 && self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable)))
+    }
+
+    /// A puddle of one to three squares of `puddle` in `percent` of the rooms, on floor with no
+    /// wall (or pillar) beside it, so it lies out in the room. It is floor, walked over like any
+    /// other.
+    pub fn pool_puddles(&mut self, puddle: &crate::game_object::GameObject, percent: u32) {
+        let mut rng = rand::thread_rng();
+        for room in self.rooms.clone() {
+            if !rng.gen_ratio(percent.min(100), 100) {
+                continue;
+            }
+            let open = |d: &Self, (x, y): (usize, usize)| room_holds(&room, x, y) && d.tiles[y][x].walkable
+                && d.tiles[y][x].tile_id != puddle.id && !d.beside_wall(x, y);
+            let spots: Vec<(usize, usize)> = (room.y..room.y + room.height)
+                .flat_map(|y| (room.x..room.x + room.width).map(move |x| (x, y)))
+                .filter(|&p| open(self, p))
+                .collect();
+            let Some(&(mut x, mut y)) = spots.choose(&mut rng) else { continue };
+            for _ in 0..rng.gen_range(1..=3) {
+                self.tiles[y][x] = Tile::from(puddle);
+                let next: Vec<(usize, usize)> = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+                    .into_iter().filter(|&p| open(self, p)).collect();
+                match next.choose(&mut rng) {
+                    Some(&p) => (x, y) = p,
+                    None => break,
+                }
             }
         }
     }
@@ -436,6 +520,100 @@ mod tests {
             }
         }
         assert!((10..15).all(|x| !grown(x, 7)), "the corridor stays bare");
+    }
+
+    /// A `w` by `h` room at (2, 2) in 20 by 20 of rock
+    fn big_room(w: usize, h: usize) -> Dungeon {
+        let mut tiles = walls(20);
+        for row in tiles.iter_mut().skip(2).take(h) {
+            for tile in row.iter_mut().skip(2).take(w) {
+                *tile = Tile::new(true, 1, 0);
+            }
+        }
+        Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default() }
+    }
+
+    fn object(id: &str, walkable: bool) -> crate::game_object::GameObject {
+        crate::game_object::GameObject { id: id.into(), object_type: "decor".into(), walkable, ..Default::default() }
+    }
+
+    /// How many floor squares can be reached from (x, y)
+    fn reachable(d: &Dungeon, from: (usize, usize)) -> usize {
+        let mut seen = std::collections::HashSet::from([from]);
+        let mut todo = vec![from];
+        while let Some((x, y)) = todo.pop() {
+            for p in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if d.is_walkable(p.0, p.1) && seen.insert(p) {
+                    todo.push(p);
+                }
+            }
+        }
+        seen.len()
+    }
+
+    fn solid_squares(d: &Dungeon, id: &str) -> Vec<(usize, usize)> {
+        (0..d.height).flat_map(|y| (0..d.width).map(move |x| (x, y))).filter(|&(x, y)| d.tiles[y][x].tile_id == id).collect()
+    }
+
+    #[test]
+    fn a_big_room_gets_four_pillars_set_in_from_its_corners_and_every_square_stays_reachable() {
+        let mut d = big_room(8, 8);
+        d.raise_pillars(Some(&object("pillar", false)), None, 100, 0);
+        assert_eq!(solid_squares(&d, "pillar"), vec![(4, 4), (7, 4), (4, 7), (7, 7)]);
+        assert_eq!(reachable(&d, (2, 2)), 64 - 4);
+    }
+
+    #[test]
+    fn a_statue_stands_in_the_middle_of_a_big_room_instead_of_pillars() {
+        let mut d = big_room(7, 7);
+        d.raise_pillars(Some(&object("pillar", false)), Some(&object("statue", false)), 100, 100);
+        assert_eq!(solid_squares(&d, "statue"), vec![(5, 5)]);
+        assert!(solid_squares(&d, "pillar").is_empty());
+        assert_eq!(reachable(&d, (2, 2)), 49 - 1);
+    }
+
+    #[test]
+    fn in_an_oval_room_pillars_move_in_off_the_curved_wall() {
+        // A 7 by 7 room carved round, the way rooms are: the pillars' first spots touch rock
+        let mut d = big_room(7, 7);
+        for y in 0..7 {
+            for x in 0..7 {
+                let (dx, dy) = ((x as f32 + 0.5 - 3.5) / 3.5, (y as f32 + 0.5 - 3.5) / 3.5);
+                if dx * dx + dy * dy > 1.0 {
+                    d.tiles[y + 2][x + 2] = Tile::new(false, 0, 0);
+                }
+            }
+        }
+        let floor = d.tiles.iter().flatten().filter(|t| t.walkable).count();
+        d.raise_pillars(Some(&object("pillar", false)), None, 100, 0);
+        let pillars = solid_squares(&d, "pillar");
+        assert_eq!(pillars, vec![(4, 4), (6, 4), (4, 6), (6, 6)]);
+        for &(x, y) in &pillars {
+            let rock = |nx: usize, ny: usize| !d.tiles[ny][nx].walkable && d.tiles[ny][nx].tile_id != "pillar";
+            assert!(!(x - 1..=x + 1).any(|nx| (y - 1..=y + 1).any(|ny| rock(nx, ny))), "({}, {}) touches the wall", x, y);
+        }
+        assert_eq!(reachable(&d, (5, 5)), floor - 4, "nothing is cut off");
+    }
+
+    #[test]
+    fn a_small_room_stays_open() {
+        let mut d = big_room(5, 5);
+        d.raise_pillars(Some(&object("pillar", false)), Some(&object("statue", false)), 100, 100);
+        assert!(d.tiles.iter().flatten().all(|t| t.tile_id != "pillar" && t.tile_id != "statue"));
+    }
+
+    #[test]
+    fn a_puddle_is_one_to_three_squares_out_in_the_room_and_is_walked_over() {
+        for _ in 0..20 {
+            let mut d = big_room(9, 9);
+            d.pool_puddles(&object("puddle", true), 100);
+            let wet = solid_squares(&d, "puddle");
+            assert!((1..=3).contains(&wet.len()), "{:?}", wet);
+            for &(x, y) in &wet {
+                assert!(!d.beside_wall(x, y), "({}, {}) is beside a wall", x, y);
+                assert!(d.is_walkable(x, y));
+            }
+        }
     }
 
     #[test]

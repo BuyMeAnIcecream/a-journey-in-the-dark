@@ -12,6 +12,11 @@ use crate::ai::AGGRO_RANGE;
 
 /// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
 const FUNGUS_ID: &str = "fungus";
+/// What stands in big rooms (`pillar_percent`, `statue_percent`) and lies in rooms
+/// (`puddle_percent`)
+const PILLAR_ID: &str = "pillar";
+const STATUE_ID: &str = "statue";
+const PUDDLE_ID: &str = crate::combat::PUDDLE_ID;
 
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
@@ -39,6 +44,14 @@ impl MapGenerator {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
         let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
+        // Pillars first, so puddles keep clear of them and fungus grows at their feet
+        if let Some(depth) = level_config {
+            dungeon.raise_pillars(object_registry.get_object(PILLAR_ID), object_registry.get_object(STATUE_ID),
+                depth.pillar_percent, depth.statue_percent);
+            if let Some(puddle) = object_registry.get_object(PUDDLE_ID) {
+                dungeon.pool_puddles(puddle, depth.puddle_percent);
+            }
+        }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);
         }
@@ -248,3 +261,4 @@ fn room_floor<'a>(dungeon: &'a Dungeon, room: &Room) -> impl Iterator<Item = (us
         .flat_map(move |y| (x0..x0 + w).map(move |x| (x, y)))
         .filter(|&(x, y)| dungeon.is_walkable(x, y))
 }
+

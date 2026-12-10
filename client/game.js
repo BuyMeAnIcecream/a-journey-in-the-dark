@@ -116,7 +116,8 @@ let itemInfo = new Map();  // item object_id -> { name, description, brokenDescr
 // doesn't pop in at the edge
 const LIGHT_REACH_SQUARES = 3;
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
-let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
+let decorIds = new Set();  // objects that only dress the floor (fungus, puddles), drawn off the grid by decor.js
+let tallIds = new Set();  // solid things two squares tall (pillars, statues): not wall, drawn by decor.js
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -161,6 +162,7 @@ async function loadGameConfig() {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
                 if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
+                if (obj.tall) tallIds.add(obj.id);
                 if (obj.light_color) {
                     objectLights.set(obj.id, {
                         color: hexToRgb(obj.light_color),
@@ -368,6 +370,7 @@ function render() {
     drawFeatures(ctx);
     drawItems(ctx);
     drawCharacters(ctx);
+    drawTallTops(ctx);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
 
@@ -384,7 +387,7 @@ function drawTiles(ctx) {
             const tile = tileAt(x, y);
             if (!tile) continue;
             if (!spriteSource(getTileSpriteInfo(tile))) drawPlainTile(ctx, tile, x, y);
-            else if (tile.walkable) drawFloor(ctx, tile, x, y);
+            else if (tile.walkable || tallIds.has(tile.tile_id)) drawFloor(ctx, tile, x, y);
             else drawWall(ctx, tile, x, y);
         }
     }
@@ -394,10 +397,11 @@ function tileAt(x, y) {
     return gameState.map[y] && gameState.map[y][x];
 }
 
-// Off the map counts as rock too
+// Wall, for drawing: off the map counts too. A pillar or statue is solid but stands on the
+// floor, so it isn't.
 function isRock(x, y) {
     const tile = tileAt(x, y);
-    return !tile || !tile.walkable;
+    return !tile || (!tile.walkable && !tallIds.has(tile.tile_id));
 }
 
 function drawPlainTile(ctx, tile, x, y) {
@@ -409,11 +413,14 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus) shows the
-// floor under it; drawDecor() lays the fungus over it, off the grid.
+// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus, a puddle,
+// a pillar) shows the floor under it; drawDecor() lays the decor over it.
 function drawFloor(ctx, tile, x, y) {
-    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id)) drawSprite(ctx, flagstone(x, y), x, y);
-    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id) || tallIds.has(tile.tile_id)) {
+        drawSprite(ctx, flagstone(x, y), x, y);
+    } else {
+        drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    }
     if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
 }
 
@@ -468,13 +475,22 @@ function wallLook(objectId, x, y) {
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
 }
 
-// Fungus and the sprigs around it, shifted off the grid so they spill across the squares' edges
-// (decor.js lays them out). Under everything else on the floor.
+// Puddles, fungus and the sprigs around it, glow on the walls and the feet of pillars and
+// statues, shifted off the grid so they spill across the squares' edges (decor.js lays them
+// out). Under everything else on the floor.
 function drawDecor(ctx) {
     window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, tileAt, isRock,
-        tile => decorIds.has(tile.tile_id), id => spriteFrames.get(id) || 0);
+        tile => decorIds.has(tile.tile_id), tile => tallIds.has(tile.tile_id), id => spriteFrames.get(id) || 0);
     for (const d of window.Decor.all()) {
         drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
+    }
+}
+
+// The tops of pillars and statues, over the square behind them and over whoever stands there:
+// they are nearer to us
+function drawTallTops(ctx) {
+    for (const d of window.Decor.all()) {
+        if (d.kind === 'tall') drawSprite(ctx, getVariantSpriteInfo(d.objectId, 1), d.x, d.y - 1);
     }
 }
 
@@ -603,9 +619,9 @@ function drawStatuses(ctx, entity, x, y) {
 }
 
 // The light over everything drawn so far: the base light from game_config.toml's [lighting],
-// and the light of every living character, fire and clump of glowing fungus that carries one
-// (`light_color`), whose light reaches into the view. Fungus gives its light where decor.js put
-// it, off the grid.
+// and the light of every living character, fire and piece of decor that carries one
+// (`light_color`: fungus, glowing walls, a statue's runes), whose light reaches into the view.
+// Decor gives its light where decor.js put it, off the grid.
 function drawLighting() {
     if (!webglLighting) return;
     const lights = [];

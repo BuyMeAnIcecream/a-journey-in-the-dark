@@ -157,6 +157,16 @@
       "label": "Light strength (1.0 is full)"
     },
     {
+      "name": "tall",
+      "field_type": "bool",
+      "optional": true,
+      "default": "false",
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Two squares tall (top drawn over the square behind)"
+    },
+    {
       "name": "gold_min",
       "field_type": "Option<u32>",
       "optional": true,

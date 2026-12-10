@@ -38,6 +38,18 @@ pub struct LevelConfig {
     /// `fungus` object). None if left out.
     #[serde(default)]
     pub fungus_percent: u32,
+    /// Chance in percent that a big room gets four pillars (the `pillar` object), set in from
+    /// its corners. None if left out.
+    #[serde(default)]
+    pub pillar_percent: u32,
+    /// Chance in percent that a big room has a statue (the `statue` object) in its middle
+    /// instead. None if left out.
+    #[serde(default)]
+    pub statue_percent: u32,
+    /// Chance in percent that a room has a puddle (the `puddle` object) of one to three squares,
+    /// away from its walls. None if left out.
+    #[serde(default)]
+    pub puddle_percent: u32,
 }
 
 fn default_extra_corridors() -> u32 {

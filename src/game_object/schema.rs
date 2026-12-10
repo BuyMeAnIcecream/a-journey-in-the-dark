@@ -139,6 +139,14 @@ impl GameObjectSchema {
                 label: Some("Light strength (1.0 is full)".to_string()),
             },
             FieldSchema {
+                name: "tall".to_string(),
+                field_type: "bool".to_string(),
+                optional: true,
+                default: Some("false".to_string()),
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Two squares tall (top drawn over the square behind)".to_string()),
+            },
+            FieldSchema {
                 name: "gold_min".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
