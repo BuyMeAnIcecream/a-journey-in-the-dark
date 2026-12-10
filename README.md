@@ -59,7 +59,7 @@ Games live in the server's memory, so it runs as one instance, and every deploy 
 
 ### Sprites
 
-The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the sheets below are still in the old look and get redrawn in it, depth by depth.
 
 All of the game's art is its own. Each sheet in `assets/` is cut from a generated source image in `art/`, which sits next to the prompt that made it:
 
@@ -76,7 +76,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
 | `features.png` | the gambling machine, the shrine, the anvil and the mimic | `art/features-source.jpeg` | `tools/cut_sprites.py art/features-source.jpeg assets/features.png --grid 128x32 --same-scale` |
 
-Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
+Every tool snaps the pixels to the game's 34-color palette in `art/palette.txt`, so all the sheets share the same colors. That palette is now the new look's, so re-cutting an old source gives different colors from the sheet in `assets/`; `tools/draw_walls.py`, `tools/draw_shop.py` and the floor lift in `tools/cut_tiles.py` still use the old colors and go when their sheets are redrawn. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
 
 The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The shadow is see-through, so it darkens whichever floor it falls on.
 
