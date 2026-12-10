@@ -59,7 +59,7 @@ Games live in the server's memory, so it runs as one instance, and every deploy 
 
 ### Sprites
 
-The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the sheets below are still in the old look and get redrawn in it, depth by depth.
 
 All of the game's art is its own. Each sheet in `assets/` is cut from a generated source image in `art/`, which sits next to the prompt that made it:
 
@@ -76,7 +76,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
 | `features.png` | the gambling machine, the shrine, the anvil and the mimic | `art/features-source.jpeg` | `tools/cut_sprites.py art/features-source.jpeg assets/features.png --grid 128x32 --same-scale` |
 
-Every tool snaps the pixels to the game's palette in `art/palette.txt` (the 34 colours of the new look, the same ones `tools/pixel_art.py` draws with), so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, `--cells N` cuts figures that touch into N equal columns, and `--scale 2` cuts art in the new look: each figure fits into 16 art pixels, each drawn as a 2×2 block. Squeezing bigger art down that far turns it to mush, so art for the new look has to be generated at 16 pixels a tile to begin with (`art/orcs-16-source.prompt.txt` is the prompt for the orcs).
+Every tool snaps the pixels to the game's palette in `art/palette.txt` (the 34 colours of the new look, the same ones `tools/pixel_art.py` draws with), so all the sheets share the same colors. Re-cutting a source made before the new look gives different colors from its sheet in `assets/`; `tools/draw_shop.py` and the stairs' lift in `tools/cut_tiles.py` still use the old colors and go when their sheets are redrawn. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, `--cells N` cuts figures that touch into N equal columns, and `--scale 2` cuts art in the new look: each figure fits into 16 art pixels, each drawn as a 2×2 block. Squeezing bigger art down that far turns it to mush, so art for the new look has to be generated at 16 pixels a tile to begin with (`art/orcs-16-source.prompt.txt` is the prompt for the orcs).
 
 The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The shadow is see-through, so it darkens whichever floor it falls on.
 
@@ -134,7 +134,7 @@ client/
 ├── sleep_marks.js     the "z" over a monster asleep in an alcove
 ├── decor.js           fungus off the grid, the sprigs around it and its drifting spores
 ├── sound.js           sound effects (M mutes)
-└── webgl_lighting.js  the light map, multiplied over the view
+└── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet

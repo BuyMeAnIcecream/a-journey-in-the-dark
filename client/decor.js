@@ -4,7 +4,6 @@
 // position, so every player sees the same room and it stays put as the view moves.
 (function () {
     const ART_PX = 2;            // one art pixel in game pixels: every shift lands on the art's grid
-    const SQUARE = 32;
     const SPRIG_ID = 'fungus_sprig';
     const SPRIG_CHANCE = 45;     // in percent, for each floor square touching fungus
     // How far a clump may slide off its square, in art pixels, across and up or down
@@ -43,9 +42,10 @@
     }
 
     // Lay out the decor around the view. `view` is the squares in view (minX..maxY), `reach` how
-    // many squares further to look (their light reaches in), `growsOn(tile)` whether a square is
-    // decor, and `frames(id)` how many looks an object has.
-    function update(view, reach, tileAt, isRock, growsOn, frames) {
+    // many squares further to look (their light reaches in), `square` a square's size in game
+    // pixels, `growsOn(tile)` whether a square is decor, and `frames(id)` how many looks an
+    // object has.
+    function update(view, reach, square, tileAt, isRock, growsOn, frames) {
         placed = [];
         for (let y = view.minY - reach; y <= view.maxY + reach; y++) {
             for (let x = view.minX - reach; x <= view.maxX + reach; x++) {
@@ -53,11 +53,11 @@
                 if (!tile || !tile.walkable) continue;
                 if (growsOn(tile)) {
                     const { dx, dy } = offset(x, y, 1, isRock);
-                    placed.push({ objectId: tile.tile_id, variant: tile.variant, x: x + dx / SQUARE, y: y + dy / SQUARE, clump: true });
+                    placed.push({ objectId: tile.tile_id, variant: tile.variant, x: x + dx / square, y: y + dy / square, clump: true });
                 } else if (besideGrowth(x, y, tileAt, growsOn) && spot(x, y, 7) % 100 < SPRIG_CHANCE) {
                     const { dx, dy } = offset(x, y, 3, isRock);
                     const looks = Math.max(1, frames(SPRIG_ID));
-                    placed.push({ objectId: SPRIG_ID, variant: spot(x, y, 9) % looks, x: x + dx / SQUARE, y: y + dy / SQUARE, clump: false });
+                    placed.push({ objectId: SPRIG_ID, variant: spot(x, y, 9) % looks, x: x + dx / square, y: y + dy / square, clump: false });
                 }
             }
         }
