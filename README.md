@@ -65,7 +65,7 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 
 | Sheet | What's on it | Source | Cut with |
 |---|---|---|---|
-| `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
+| `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | drawn pixel by pixel in the new palette, 16 art pixels a square | `python3 tools/draw_dwarves.py` |
 | `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
 | `halls.png` | the floor, eight slabs, and four clusters of glowing fungus: the first art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
@@ -141,6 +141,8 @@ tools/
 ├── cut_tiles.py       cuts the generated map tiles into dungeon.png
 ├── draw_walls.py      draws the wall pieces into dungeon.png
 ├── draw_halls.py      draws the floor and the glowing fungus into halls.png
+├── draw_dwarves.py    draws the four player dwarves into dwarves.png
+├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites

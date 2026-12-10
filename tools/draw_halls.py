@@ -9,55 +9,23 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
     (0..3,1)  fungus growing on that floor, in four clusters. A square of fungus gives teal
               light (`light_color` on the fungus in game_config.toml).
 
-The colours are the new palette's, from the style guide:
+The colours are the new palette's (tools/pixel_art.py):
     python3 tools/draw_halls.py
 """
 from pathlib import Path
 
-from PIL import Image
+from pixel_art import ART, Square, write_sheet
 
 SHEET = Path(__file__).resolve().parent.parent / "assets" / "halls.png"
-ART = 16    # art pixels per square
-SCALE = 2   # game pixels per art pixel
-
-PALETTE = {
-    'd': '#0C1220',  # deep shadow: chips, holes
-    'h': '#132036',  # shadow: joints and cracks
-    'f': '#1B2C46',  # floor
-    'F': '#243A57',  # floor light: a lighter slab, pebbles
-    'M': '#0E3A3A',  # moss dark
-    'm': '#17605A',  # moss: fungus stems
-    'g': '#2FC4B2',  # glow: fungus caps
-    'G': '#6FF2DF',  # glow bright: the tops of the caps
-    'c': '#D4FFF8',  # glow core: one bright pixel a cap
-}
 
 
-def colour(key):
-    h = PALETTE[key]
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-
-
-class Square:
-    """One square of art, 16 by 16, drawn on with palette keys"""
+class Slab(Square):
+    """A square of floor: one slab with a dark joint along its top and down its left"""
 
     def __init__(self, base='f'):
-        self.px = [[base] * ART for _ in range(ART)]
-        self.line(0, 0, ART, 1, 'h')  # the joint along the top
-        self.line(0, 0, 1, ART, 'h')  # and down the left
-
-    def put(self, x, y, key):
-        if 0 <= x < ART and 0 <= y < ART:
-            self.px[y][x] = key
-
-    def line(self, x, y, w, h, key):
-        for j in range(h):
-            for i in range(w):
-                self.put(x + i, y + j, key)
-
-    def dots(self, points, key):
-        for x, y in points:
-            self.put(x, y, key)
+        super().__init__(base)
+        self.line(0, 0, ART, 1, 'h')
+        self.line(0, 0, 1, ART, 'h')
 
     def cap(self, x, y, big=True):
         """One fungus: a teal dome on a short stem, brightest on top. (x, y) is the dome's
@@ -77,22 +45,22 @@ class Square:
 
 
 def floors():
-    plain = Square()
-    lighter = Square('F')
-    cracked = Square()
+    plain = Slab()
+    lighter = Slab('F')
+    cracked = Slab()
     cracked.dots([(5, 3), (5, 4), (6, 5), (6, 6), (7, 7), (8, 8), (8, 9), (9, 10), (10, 11)], 'h')
-    split_across = Square()
+    split_across = Slab()
     split_across.line(1, 8, ART - 1, 1, 'h')
     split_across.line(1, 9, ART - 1, ART - 9, 'F')
-    split_down = Square('F')
+    split_down = Slab('F')
     split_down.line(8, 1, 1, ART - 1, 'h')
     split_down.line(9, 1, ART - 9, ART - 1, 'f')
-    chipped = Square()
+    chipped = Slab()
     chipped.line(12, 12, 3, 2, 'd')
     chipped.line(13, 11, 2, 1, 'd')
-    pebbles = Square()
+    pebbles = Slab()
     pebbles.dots([(4, 11), (5, 11), (11, 5), (12, 13)], 'F')
-    mossy = Square()
+    mossy = Slab()
     mossy.line(1, 12, 4, 3, 'M')
     mossy.line(1, 10, 2, 2, 'M')
     mossy.line(5, 14, 2, 1, 'M')
@@ -109,7 +77,7 @@ def fungus():
     ]
     looks = []
     for caps in clusters:
-        square = Square()
+        square = Slab()
         square.line(1, 13, ART - 2, 2, 'M')  # moss the fungus grows from
         for x, y, big in caps:
             square.cap(x, y, big)
@@ -118,17 +86,7 @@ def fungus():
 
 
 def main():
-    rows = [floors(), fungus()]
-    cell = ART * SCALE
-    sheet = Image.new('RGBA', (cell * max(len(r) for r in rows), cell * len(rows)), (0, 0, 0, 0))
-    for row, squares in enumerate(rows):
-        for col, square in enumerate(squares):
-            for y in range(ART):
-                for x in range(ART):
-                    block = Image.new('RGBA', (SCALE, SCALE), colour(square.px[y][x]))
-                    sheet.paste(block, (col * cell + x * SCALE, row * cell + y * SCALE))
-    sheet.save(SHEET)
-    print(f"Wrote {SHEET}")
+    write_sheet(SHEET, [floors(), fungus()])
 
 
 if __name__ == '__main__':
