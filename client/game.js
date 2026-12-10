@@ -116,6 +116,7 @@ let itemInfo = new Map();  // item object_id -> { name, description, brokenDescr
 // doesn't pop in at the edge
 const LIGHT_REACH_SQUARES = 3;
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
+let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -159,6 +160,7 @@ async function loadGameConfig() {
             for (const obj of gameConfig.game_objects) {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
+                if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
                 if (obj.light_color) {
                     objectLights.set(obj.id, {
                         color: hexToRgb(obj.light_color),
@@ -354,6 +356,7 @@ function render() {
     lastViewport = viewAround(camera || { x: 0, y: 0 });
 
     drawTiles(ctx);
+    drawDecor(ctx);
     // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
     // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
     if (gameState.stairs_position) {
@@ -406,9 +409,11 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A wall's face casts a shadow on the floor at its foot
+// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus) shows the
+// floor under it; drawDecor() lays the fungus over it, off the grid.
 function drawFloor(ctx, tile, x, y) {
-    drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id)) drawSprite(ctx, flagstone(x, y), x, y);
+    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
     if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
 }
 
@@ -440,12 +445,37 @@ function besideRoom(x, y) {
     return false;
 }
 
+// The floor is big flagstones, two squares by two, laid staggered like bricks: every other row
+// of stones is shifted by a square, so joints fall every two squares and never line up with
+// the grid. The floor object's sprites come four to a stone (top left, top right, bottom left,
+// bottom right); each stone picks its look from where it lies.
+const FLAGSTONE_ID = 'floor_stone';
+function flagstone(x, y) {
+    const row = Math.floor(y / 2);
+    const across = x + (row & 1);
+    const col = Math.floor(across / 2);
+    const looks = Math.max(1, Math.floor((spriteFrames.get(FLAGSTONE_ID) || 0) / 4));
+    const spot = Math.imul(col, 73856093) ^ Math.imul(row, 19349663);
+    const look = (spot >>> 0) % looks;
+    return getVariantSpriteInfo(FLAGSTONE_ID, look * 4 + (y & 1) * 2 + (across & 1));
+}
+
 // A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
 // wall keeps its look as the view moves
 function wallLook(objectId, x, y) {
     const looks = spriteFrames.get(objectId) || 1;
     const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
+}
+
+// Fungus and the sprigs around it, shifted off the grid so they spill across the squares' edges
+// (decor.js lays them out). Under everything else on the floor.
+function drawDecor(ctx) {
+    window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, TILE_SIZE, tileAt, isRock,
+        tile => decorIds.has(tile.tile_id), id => spriteFrames.get(id) || 0);
+    for (const d of window.Decor.all()) {
+        drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
+    }
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -573,8 +603,9 @@ function drawStatuses(ctx, entity, x, y) {
 }
 
 // The light over everything drawn so far: the base light from game_config.toml's [lighting],
-// and the light of every living character, fire and square of glowing fungus that carries one
-// (`light_color`), whose light reaches into the view
+// and the light of every living character, fire and clump of glowing fungus that carries one
+// (`light_color`), whose light reaches into the view. Fungus gives its light where decor.js put
+// it, off the grid.
 function drawLighting() {
     if (!webglLighting) return;
     const lights = [];
@@ -593,16 +624,10 @@ function drawLighting() {
         if (entity.burning) add('burning', x, y);
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
-    const v = lastViewport;
-    const reach = LIGHT_REACH_SQUARES;
-    for (let y = v.minY - reach; y <= v.maxY + reach; y++) {
-        for (let x = v.minX - reach; x <= v.maxX + reach; x++) {
-            const tile = tileAt(x, y);
-            if (tile) add(tile.tile_id, x, y);
-        }
-    }
+    for (const d of window.Decor.all()) add(d.objectId, d.x, d.y);
     const lighting = gameConfig && gameConfig.lighting;
-    webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8, lights);
+    webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8,
+        lighting ? lighting.edge_dark : 0, lights);
 }
 
 // '#RRGGBB' as [r, g, b], each from 0 to 1
@@ -614,6 +639,7 @@ function hexToRgb(hex) {
 // numbers and gold pickups
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
+    window.Decor.draw(uiCtx, toScreen, performance.now());
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
         const info = getSpriteInfo(objectId);
         return {

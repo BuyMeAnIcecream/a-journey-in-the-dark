@@ -80,11 +80,14 @@ pub struct Lighting {
     pub base_light: String,
     /// Light falls off in this many visible steps, like pixel art, rather than smoothly
     pub light_steps: u32,
+    /// How much darker the edges of the view are than its middle, from 0 (not at all) to 1
+    /// (black), so the eye goes to the middle of the room
+    pub edge_dark: f32,
 }
 
 impl Default for Lighting {
     fn default() -> Self {
-        Self { base_light: "#FFFFFF".to_string(), light_steps: 8 }
+        Self { base_light: "#3C4A78".to_string(), light_steps: 16, edge_dark: 0.4 }
     }
 }
 

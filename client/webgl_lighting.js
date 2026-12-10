@@ -1,5 +1,6 @@
-// The dungeon's light. The light everywhere is the base light; each light source (a dwarf's
-// torch, an orc's red-hot armour, a fire) adds its colour on top, strongest at its centre. The
+// The dungeon's light. The light everywhere is the base light; each light source (glowing
+// fungus, an orc's red-hot armour, a fire, a dwarf's lamp) adds its colour on top, strongest at
+// its centre. The edges of the view are darker, so the eye goes to the middle of the room. The
 // result is worked out per block of BLOCK game pixels and rounded down to a few steps, so it falls
 // off in visible steps like pixel art (docs/art/style-guide.md, "Darkness and light").
 //
@@ -26,12 +27,13 @@ class WebGLLighting {
         if (this.layers.length === 0) console.warn('[Lighting] WebGL not supported, lighting disabled');
     }
 
-    // Draw the light. `base` is the base light as [r, g, b] from 0 to 1; each light is
-    // { x, y, radius, intensity, color: [r, g, b] }, in game pixels on the view.
-    render(base, steps, lights) {
+    // Draw the light. `base` is the base light as [r, g, b] from 0 to 1, `edgeDark` how much
+    // darker the view's edges are (0 to 1); each light is { x, y, radius, intensity,
+    // color: [r, g, b] }, in game pixels on the view.
+    render(base, steps, edgeDark, lights) {
         if (this.layers.length === 0) return;
         const shown = this.nearest(lights, this.layers[0].canvas.height);
-        for (const layer of this.layers) layer.render(base, steps, shown);
+        for (const layer of this.layers) layer.render(base, steps, edgeDark, shown);
     }
 
     // The lights that reach furthest into the view, so any left out are at its edges and the same
@@ -65,6 +67,7 @@ class LightLayer {
             uniform float u_height;
             uniform vec3 u_base;
             uniform float u_steps;
+            uniform float u_edge_dark;
             uniform int u_count;
             uniform vec4 u_lights[${MAX_LIGHTS}];  // x, y, radius (game pixels), intensity
             uniform vec3 u_colors[${MAX_LIGHTS}];
@@ -78,6 +81,9 @@ class LightLayer {
                     float f = max(0.0, 1.0 - distance(at, u_lights[i].xy) / u_lights[i].z);
                     light += u_colors[i] * f * f * u_lights[i].w;
                 }
+                // 0 in the middle of the view, 1 in its corners
+                float edge = distance(at, vec2(u_height) * 0.5) / (u_height * 0.7071);
+                light *= 1.0 - u_edge_dark * smoothstep(0.35, 1.0, edge);
                 // Rounded down to steps of the light itself, so a light of exactly 1 is 1
                 light = floor(min(light, vec3(${BRIGHTEST})) * u_steps + 0.001) / u_steps;
                 ${this.lift
@@ -110,7 +116,7 @@ class LightLayer {
         return buffer;
     }
 
-    render(base, steps, lights) {
+    render(base, steps, edgeDark, lights) {
         const gl = this.gl;
         const positions = new Float32Array(MAX_LIGHTS * 4);
         const colors = new Float32Array(MAX_LIGHTS * 3);
@@ -124,6 +130,7 @@ class LightLayer {
         gl.uniform1f(this.where('u_height'), this.canvas.height);
         gl.uniform3fv(this.where('u_base'), base);
         gl.uniform1f(this.where('u_steps'), steps);
+        gl.uniform1f(this.where('u_edge_dark'), edgeDark);
         gl.uniform1i(this.where('u_count'), lights.length);
         gl.uniform4fv(this.where('u_lights'), positions);
         gl.uniform3fv(this.where('u_colors'), colors);
