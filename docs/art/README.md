@@ -9,7 +9,8 @@ its prompt block goes in front of every request.
 1. Write what you want: the things to draw, numbered, and how to lay them out.
 2. Generate it in the Gemini app in Chrome, with the style block in front.
 3. Check it at full size.
-4. Cut it into 32×32 sprites with our tools.
+4. Cut it into sprites with our tools. The art is drawn at 16 art pixels per tile (see the
+   [style guide](style-guide.md)), and each art pixel becomes 2×2 game pixels in the 32×32 cells.
 5. Point `game_config.toml` at the new sheet and look at it in the game.
 6. Commit the source image, its prompt and the cut sheet.
 
@@ -111,10 +112,11 @@ rows and columns most like their neighbours, never blended. `--same-scale` shrin
 figure by the same share, so sizes stay relative (a squire next to a warrior); `--fit
 INDEX:WxH` sizes one figure by hand (the potion). `--cells N` cuts the picture into N equal columns, for
 figures that touch with no empty column between them (the rat's tail under the troll's club). `cut_items.py` keeps one game pixel per
-art pixel; for art drawn at half the game's size, `--scale 2` doubles it, reading each
+art pixel; for art drawn at half the game's size, which is all new art, `--scale 2` doubles it, reading each
 quarter on its own so half-size detail stays crisp. `cut_items.py` finds the block size by
 itself and prints it: if it says something odd (it said 12.61 for the flames' 12), pass
-`--block`.
+`--block`. `cut_sprites.py` and `cut_tiles.py` have no `--scale` yet; they need one before
+the first 16-pixel sheet goes through them.
 
 Then look at the result at 4× next to the existing sheets, on the dungeon floor (a quick
 mock room of `dungeon.png` tiles shows sizes and contrast best). Never put 32rogues art in
@@ -126,8 +128,9 @@ these previews.
   (`!/assets/<name>.png`): other images in `assets/` are left over from the 32rogues pack,
   which can't be committed. Don't reuse its file names (`tiles.png`, `monsters.png`,
   `items.png`, `animated-tiles.png`).
-- Add the sheet to `SHEETS` in `tools/style_reference.py` and rebuild the reference, so
-  the next request sees it.
+- Once a sheet in the new look is one we're happy with, add it to `SHEETS` in
+  `tools/style_reference.py` (the golden set) and rebuild the reference, so the next request
+  sees it. Until the first one, the reference holds only the palette.
 - Point the objects in `game_config.toml` at it: `sprite_sheet = "<name>.png"`, with `x`
   the cell number and `y = 0`.
 - The client loads any sheet the config names. Check it in the game (`cargo run`, then

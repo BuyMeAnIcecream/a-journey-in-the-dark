@@ -58,14 +58,15 @@ def key_out_magenta(im, exact=False):
             r, g, b, _ = px[x, y]
             if exact:
                 # magenta, or an edge block that is part magenta (it would snap to a red
-                # or purple fringe). No palette color is this magenta: muted purple is 32.
-                if magentaness(r, g, b) > 50:
+                # or purple fringe). No palette color is this magenta: violet, the players'
+                # cloak, is 47, and the gap keeps a violet Gemini drew a little off.
+                if magentaness(r, g, b) > 70:
                     px[x, y] = (0, 0, 0, 0)
                 continue
             m = magentaness(r, g, b)
             if m > 70:
                 px[x, y] = (0, 0, 0, 0)
-            elif m > 25 and r > 90 and b > 90:
+            elif m > 55 and r > 90 and b > 90:  # above violet, so a cloak isn't taken for a fringe
                 px[x, y] = OUTLINE + (255,)
 
 
