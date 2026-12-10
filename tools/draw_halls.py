@@ -6,8 +6,11 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
     (0..7,0)  the floor, in eight looks: big navy slabs with a dark joint along the top and
               left, some lighter, one cracked, two split in half, one chipped, one with
               pebbles, one with moss creeping in. The map picks one at random per square.
-    (0..3,1)  fungus growing on that floor, in four clusters. A square of fungus gives teal
-              light (`light_color` on the fungus in game_config.toml).
+    (0..3,1)  glowing fungus, four clumps on nothing: the game draws a fungus square's floor,
+              then the clump over it, shifted off the grid so it spills into the next square.
+              It gives teal light (`light_color` on the fungus in game_config.toml).
+    (4..6,1)  fungus sprigs: a lone cap, a pair, a few specks of spore light. The game scatters
+              them on the floor around the fungus.
     (0..2,2)  the top of a wall, in three looks: dark slabs seen from above. Every wall
               square next to a room shows one.
     (3,2)     a lit rim along a wall top's north edge, laid over it where a room lies north;
@@ -36,6 +39,10 @@ class Slab(Square):
         self.line(0, 0, ART, 1, 'h')
         self.line(0, 0, 1, ART, 'h')
 
+
+class Clump(Square):
+    """Fungus on nothing: the game lays it over the floor, shifted off the square's grid"""
+
     def cap(self, x, y, big=True):
         """One fungus: a teal dome on a short stem, brightest on top. (x, y) is the dome's
         bottom-left corner."""
@@ -51,6 +58,10 @@ class Slab(Square):
             self.line(x, y, 4, 1, 'g')
             self.line(x + 1, y - 1, 2, 1, 'G')
             self.put(x + 1, y - 1, 'c')
+
+    def tuft(self, x, y, w):
+        """The moss a cap grows from, just under it"""
+        self.line(x, y, w, 1, 'M')
 
 
 def floors():
@@ -77,21 +88,37 @@ def floors():
 
 
 def fungus():
-    # Each cap: x, y, and whether it's a big one
+    # Each cap: x, y, and whether it's a big one. The clumps sit in the middle of their square
+    # so the game can shift them half a square any way and they still don't leave it by much.
     clusters = [
-        [(2, 9, True), (8, 6, True), (9, 11, False), (6, 11, False)],
-        [(4, 10, True), (10, 8, False), (2, 6, False)],
-        [(3, 6, True), (9, 10, True), (5, 12, False), (11, 4, False)],
-        [(6, 8, True), (3, 11, False)],
+        [(3, 9, True), (9, 7, True), (9, 11, False), (6, 12, False)],
+        [(4, 10, True), (10, 8, False), (3, 6, False)],
+        [(3, 7, True), (8, 10, True), (5, 12, False), (11, 5, False)],
+        [(5, 8, True), (3, 11, False)],
     ]
-    looks = []
-    for caps in clusters:
-        square = Slab()
-        square.line(1, 13, ART - 2, 2, 'M')  # moss the fungus grows from
-        for x, y, big in caps:
-            square.cap(x, y, big)
-        looks.append(square)
-    return looks
+    return [clump(caps) for caps in clusters]
+
+
+def sprigs():
+    """Smaller growth the game scatters on the floor around the fungus: a lone cap, a pair, a
+    few specks of spore light"""
+    return [clump([(6, 9, False)]), clump([(4, 8, False), (8, 10, False)]), specks()]
+
+
+def clump(caps):
+    square = Clump()
+    for x, y, big in caps:
+        square.tuft(x - 1, y + (3 if big else 2), 8 if big else 6)
+    for x, y, big in caps:
+        square.cap(x, y, big)
+    return square
+
+
+def specks():
+    square = Clump()
+    square.dots([(4, 5), (11, 7), (7, 12)], 'G')
+    square.dots([(9, 3), (3, 10)], 'g')
+    return square
 
 
 def wall_top(look):
@@ -154,7 +181,7 @@ def walls():
 
 
 def main():
-    write_sheet(SHEET, [floors(), fungus(), walls(), [wall_face(look) for look in range(4)]])
+    write_sheet(SHEET, [floors(), fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)]])
 
 
 if __name__ == '__main__':

@@ -137,8 +137,8 @@ walkable = true
 sprite_sheet = "halls.png"
 monster = false
 light_color = "#2FC4B2"
-light_radius = 2.0
-light_intensity = 0.9
+light_radius = 2.5
+light_intensity = 1.0
 [[game_objects.sprites]]
 x = 0
 y = 1
@@ -157,14 +157,37 @@ y = 1
 
 
 [[game_objects]]
+id = "fungus_sprig"
+name = "Fungus sprig"
+object_type = "decor"
+walkable = true
+sprite_sheet = "halls.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 1.0
+light_intensity = 0.5
+[[game_objects.sprites]]
+x = 4
+y = 1
+
+[[game_objects.sprites]]
+x = 5
+y = 1
+
+[[game_objects.sprites]]
+x = 6
+y = 1
+
+
+[[game_objects]]
 id = "player"
 name = "Player Character"
 object_type = "character"
 walkable = true
 sprite_sheet = "dwarves.png"
 light_color = "#FFB54A"
-light_radius = 4.0
-light_intensity = 1.4
+light_radius = 3.0
+light_intensity = 1.0
 health = 100
 attack = 10
 monster = false
@@ -976,5 +999,6 @@ shrine_max_health = 15
 shrine_speed = 0.1
 
 [lighting]
-base_light = "#FFFFFF"
-light_steps = 8
+base_light = "#3C4A78"
+light_steps = 16
+edge_dark = 0.4

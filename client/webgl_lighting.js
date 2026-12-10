@@ -2,8 +2,9 @@
 // the page multiplies it over the game view (mix-blend-mode: multiply in index.html): white
 // leaves a sprite as drawn, darker dims it, blue tints it cold.
 //
-// The light everywhere is the base light; each light source (a dwarf's torch, an orc's red-hot
-// armour, a fire) adds its colour on top, strongest at its centre. The result is worked out per
+// The light everywhere is the base light; each light source (glowing fungus, an orc's red-hot
+// armour, a fire, a dwarf's lamp) adds its colour on top, strongest at its centre. The edges of
+// the view are darker, so the eye goes to the middle of the room. The result is worked out per
 // block of BLOCK game pixels and rounded down to a few steps, so it falls off in visible steps
 // like pixel art (docs/art/style-guide.md, "Darkness and light").
 
@@ -42,6 +43,7 @@ class WebGLLighting {
             uniform float u_height;
             uniform vec3 u_base;
             uniform float u_steps;
+            uniform float u_edge_dark;
             uniform int u_count;
             uniform vec4 u_lights[${MAX_LIGHTS}];  // x, y, radius (game pixels), intensity
             uniform vec3 u_colors[${MAX_LIGHTS}];
@@ -55,6 +57,9 @@ class WebGLLighting {
                     float f = max(0.0, 1.0 - distance(at, u_lights[i].xy) / u_lights[i].z);
                     light += u_colors[i] * f * f * u_lights[i].w;
                 }
+                // 0 in the middle of the view, 1 in its corners
+                float edge = distance(at, vec2(u_height) * 0.5) / (u_height * 0.7071);
+                light *= 1.0 - u_edge_dark * smoothstep(0.35, 1.0, edge);
                 light = floor(min(light / ${BRIGHTEST}, 1.0) * u_steps) / u_steps;
                 gl_FragColor = vec4(light, 1.0);
             }`));
@@ -84,9 +89,10 @@ class WebGLLighting {
         return buffer;
     }
 
-    // Draw the light map. `base` is the base light as [r, g, b] from 0 to 1; each light is
-    // { x, y, radius, intensity, color: [r, g, b] }, in game pixels on the view.
-    render(base, steps, lights) {
+    // Draw the light map. `base` is the base light as [r, g, b] from 0 to 1, `edgeDark` how much
+    // darker the view's edges are (0 to 1); each light is { x, y, radius, intensity,
+    // color: [r, g, b] }, in game pixels on the view.
+    render(base, steps, edgeDark, lights) {
         if (!this.gl) return;
         const gl = this.gl;
         const shown = lights
@@ -105,6 +111,7 @@ class WebGLLighting {
         gl.uniform1f(this.where('u_height'), this.canvas.height);
         gl.uniform3fv(this.where('u_base'), base);
         gl.uniform1f(this.where('u_steps'), steps);
+        gl.uniform1f(this.where('u_edge_dark'), edgeDark);
         gl.uniform1i(this.where('u_count'), shown.length);
         gl.uniform4fv(this.where('u_lights'), positions);
         gl.uniform3fv(this.where('u_colors'), colors);
