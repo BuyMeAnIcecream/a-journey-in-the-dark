@@ -33,16 +33,14 @@ let myPlayerId = null;  // Store this client's own player ID
 let lastOwnPosition = null;  // Where our character last stood alive (the camera stays there after we fall)
 let lastViewport = null;  // The squares the last frame showed, and where: see viewAround()
 
-// Colors that tell you apart from your teammates, in the glow, the player list and the
-// level card (level_flow.js uses playerColor)
+// Colors that tell you apart from your teammates, in the player list and the level card
+// (level_flow.js uses playerColor)
 const MY_COLOR = '#00ff00';
 const TEAMMATE_COLOR = '#3d9bff';
 const MONSTER_COLOR = '#ff0000';
 
-// A soft glow in those colors around each character, instead of a box. Players glow
-// brighter (two passes) than monsters so the dwarves stand out most.
+// How far a glow spreads around a sprite's shape (loot, fire, a burning or chilled monster)
 const GLOW_BLUR = 8;
-const MONSTER_GLOW = 'rgba(255, 40, 40, 0.75)';
 // Loot glows warm gold (a colour no character uses), and an opened chest is dimmed so
 // it reads as emptied and doesn't compete with the potion sitting on it.
 const ITEM_GLOW = 'rgba(255, 215, 130, 0.9)';
@@ -85,7 +83,9 @@ function startAnimationLoop() {
     requestAnimationFrame(step);
 }
 
-// A burning monster glows like its flames, a chilled one like ice (docs/design/items.md)
+// A burning monster glows like its flames, a chilled one like ice (docs/design/items.md).
+// Otherwise characters have no glow: their own light (a dwarf's torch, an orc's red-hot
+// armour) makes them stand out.
 const BURNING_GLOW = 'rgba(255, 140, 40, 0.95)';
 const CHILLED_GLOW = 'rgba(140, 210, 255, 0.95)';
 const BLEED_COLOR = '#c8102e';
@@ -93,8 +93,7 @@ const BLEED_COLOR = '#c8102e';
 function glowFor(entity) {
     if (entity.burning) return { color: BURNING_GLOW, passes: 2 };
     if (entity.chilled) return { color: CHILLED_GLOW, passes: 2 };
-    if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
-    return { color: MONSTER_GLOW, passes: 1 };
+    return { color: 'transparent', passes: 1 };
 }
 
 // Which frame of an animated object (a burning tile, flames) to show now. `seed` staggers
@@ -113,6 +112,10 @@ let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
 let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
+// How far outside the view to look for squares that give light (fungus), so their light
+// doesn't pop in at the edge
+const LIGHT_REACH_SQUARES = 3;
+let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -156,6 +159,13 @@ async function loadGameConfig() {
             for (const obj of gameConfig.game_objects) {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
+                if (obj.light_color) {
+                    objectLights.set(obj.id, {
+                        color: hexToRgb(obj.light_color),
+                        radius: obj.light_radius ?? 2,
+                        intensity: obj.light_intensity ?? 1,
+                    });
+                }
                 if (obj.object_type === 'item' && obj.item) {
                     itemInfo.set(obj.id, {
                         name: obj.name,
@@ -343,13 +353,6 @@ function render() {
     const camera = cameraSquare();
     lastViewport = viewAround(camera || { x: 0, y: 0 });
 
-    // The lighting canvas stays at game pixels: a smooth gradient, no text. Sizing it also
-    // clears it.
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    lightingCanvas.width = VIEW_PX;
-    lightingCanvas.height = VIEW_PX;
-    if (webglLighting) webglLighting.resize();
-
     drawTiles(ctx);
     // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
     // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
@@ -365,10 +368,7 @@ function render() {
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
 
-    if (webglLighting && camera) {
-        const v = lastViewport;
-        webglLighting.render(camera.x, camera.y, v.minX, v.minY, v.offsetX, v.offsetY, TILE_SIZE);
-    }
+    drawLighting();
     updateControlsHint();
     drawUi();
 }
@@ -488,14 +488,17 @@ function drawItems(ctx) {
 
 // Every living player and monster, on top of everything on the floor. Each stands on its
 // feet, so a hit can tip it like a figurine.
+// A monster still playing its steps is drawn where its steps have got to, not where the server
+// says it ended up (MonsterSteps), and its light goes with it
+function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
+    return step ? { x: step.x, y: step.y } : { x: entity.x, y: entity.y };
+}
+
 function drawCharacters(ctx) {
     const v = lastViewport;
     for (const entity of gameState.entities) {
-        // A monster still playing its steps is drawn where its steps have got to, not where
-        // the server says it ended up (MonsterSteps)
         const step = window.MonsterSteps.pose(entity.id);
-        const ex = step ? step.x : entity.x;
-        const ey = step ? step.y : entity.y;
+        const { x: ex, y: ey } = characterSquare(entity, step);
         // Mid-hop it may be partly in view
         if (ex <= v.minX - 1 || ex >= v.maxX + 1 || ey <= v.minY - 1 || ey >= v.maxY + 1) continue;
 
@@ -563,6 +566,44 @@ function drawStatuses(ctx, entity, x, y) {
         }
         ctx.globalAlpha = 1;
     }
+}
+
+// The light over everything drawn so far: the base light from game_config.toml's [lighting],
+// and the light of every living character, fire and square of glowing fungus that carries one
+// (`light_color`), whose light reaches into the view
+function drawLighting() {
+    if (!webglLighting) return;
+    const lights = [];
+    const add = (objectId, x, y) => {
+        const light = objectLights.get(objectId);
+        if (!light) return;
+        const at = toScreen(x + 0.5, y + 0.5);
+        const radius = light.radius * TILE_SIZE;
+        if (at.x < -radius || at.y < -radius || at.x > VIEW_PX + radius || at.y > VIEW_PX + radius) return;
+        lights.push({ x: at.x, y: at.y, radius, intensity: light.intensity, color: light.color });
+    };
+    for (const entity of gameState.entities) {
+        if (entity.current_health === 0) continue;
+        const { x, y } = characterSquare(entity);
+        add(entity.object_id, x, y);
+        if (entity.burning) add('burning', x, y);
+    }
+    for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
+    const v = lastViewport;
+    const reach = LIGHT_REACH_SQUARES;
+    for (let y = v.minY - reach; y <= v.maxY + reach; y++) {
+        for (let x = v.minX - reach; x <= v.maxX + reach; x++) {
+            const tile = tileAt(x, y);
+            if (tile) add(tile.tile_id, x, y);
+        }
+    }
+    const lighting = gameConfig && gameConfig.lighting;
+    webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8, lights);
+}
+
+// '#RRGGBB' as [r, g, b], each from 0 to 1
+function hexToRgb(hex) {
+    return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 }
 
 // The UI canvas, above the lighting so the dark never hides it: a feature's menu, then damage
@@ -1365,12 +1406,15 @@ function init() {
     render();
     updateControlsHint();
     
-    // Initialize WebGL lighting overlay (on separate canvas)
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    lightingCanvas.width = VIEW_PX;
-    lightingCanvas.height = VIEW_PX;
+    // The light: two WebGL canvases at game pixels over the view, one dimming it and one lifting
+    // it (webgl_lighting.js). No text goes on them.
+    const lightCanvases = ['lightingOverlay', 'lightLift'].map(id => document.getElementById(id));
+    for (const canvas of lightCanvases) {
+        canvas.width = VIEW_PX;
+        canvas.height = VIEW_PX;
+    }
     try {
-        webglLighting = new WebGLLighting(lightingCanvas);
+        webglLighting = new WebGLLighting(...lightCanvases);
     } catch (error) {
         console.warn('[Client] WebGL lighting not available:', error);
     }

@@ -525,6 +525,9 @@ class GameObjectEditor:
                 {"name": "crit_damage_percent", "field_type": "Option<u32>", "optional": True, "default": "150", "show_for_types": ["character", "item"], "label": "Crit Damage %"},
                 {"name": "monster", "field_type": "Option<bool>", "optional": True, "default": "false", "show_for_types": ["character"], "label": "Monster"},
                 {"name": "speed", "field_type": "Option<f32>", "optional": True, "default": "1.0", "show_for_types": ["character"], "label": "Speed (0-2)"},
+                {"name": "light_color", "field_type": "Option<String>", "optional": True, "default": None, "show_for_types": ["character", "effect", "decor"], "label": "Light colour (#RRGGBB)"},
+                {"name": "light_radius", "field_type": "Option<f32>", "optional": True, "default": "2.0", "show_for_types": ["character", "effect", "decor"], "label": "Light radius (squares)"},
+                {"name": "light_intensity", "field_type": "Option<f32>", "optional": True, "default": "1.0", "show_for_types": ["character", "effect", "decor"], "label": "Light strength (1.0 is full)"},
                 {"name": "healing_power", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["consumable"], "label": "Healing Power"},
                 {"name": "sprites", "field_type": "Vec<SpriteCoord>", "optional": False, "default": "[]", "show_for_types": [], "label": "Sprites"},
                 {"name": "interactable", "field_type": "Option<InteractableData>", "optional": True, "default": None, "show_for_types": ["chest"], "label": "Interactable"},
@@ -1359,6 +1362,16 @@ class GameObjectEditor:
                     self.current_object["speed"] = None
                 if "properties" in self.current_object and "speed" in self.current_object["properties"]:
                     del self.current_object["properties"]["speed"]
+            elif key in ("light_color", "light_radius", "light_intensity"):
+                # Lights are top-level; an empty field means no light (or the default)
+                val = var.get().strip()
+                if key == "light_color":
+                    self.current_object[key] = val if val and val.lower() != "none" else None
+                else:
+                    try:
+                        self.current_object[key] = float(val) if val and val.lower() != "none" else None
+                    except ValueError:
+                        self.current_object[key] = None
             elif key == "healing_power":
                 val = var.get().strip()
                 # Store healing_power as top-level property (not in properties map)

@@ -582,7 +582,7 @@ mod tests {
     fn registry(objects: Vec<GameObject>) -> GameObjectRegistry {
         let mut objects = objects;
         objects.push(GameObject { id: "gold".into(), name: "Gold".into(), object_type: "gold".into(), walkable: true, ..Default::default() });
-        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default() })
+        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default(), lighting: Default::default() })
     }
 
     /// A dwarf: attack 10, no spread, no crits, 100 health, no defense
