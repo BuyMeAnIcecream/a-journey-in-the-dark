@@ -1,125 +1,276 @@
 # Art style guide
 
-This is the look of the game's own art. The block under "The prompt block" is sent at the
-top of every image request: paste it above your own prompt in the Gemini app.
-(`tools/gen_art.py`, the API route we don't use, reads it from this file too.) Change the look here, in one place.
+This is the look of the game. The block under "The prompt block" goes in front of every image
+request. [README.md](README.md) explains how we make and cut the art.
 
-The look is serious and minimal. Our first sprites (big heads, front-facing, toy colors)
-read as cartoonish next to a game called *A Journey in the Dark*. A good sprite here uses
-few pixels and few colors, and still you see at once what it is, because its silhouette
-and proportions say it: a dwarf is short, broad and mostly beard and kit; an orc is tall,
-hunched and long-armed. Bodies are light against the dark floor, colors are few and flat,
-and bright color is kept for small accents.
+The sheets in `assets/` are still in the old look (muted, "minimal" sprites), which didn't work
+out. They get redrawn in this style, starting with the first three depths. Don't use them as a
+style reference.
 
-The look was settled by four style tests (`art/style-test-*.jpeg`, each with its prompt)
-and fixed by one sheet, [`art/dwarves-anchor-source.webp`](../../art/dwarves-anchor-source.webp):
-eight dwarves, of which the players are the plate-armor dwarf, the barbarian, the miner
-and the berserker. When in doubt, new art should look like it came from that sheet.
+## In one sentence
 
-Gemini keeps a style best when it sees it, so every request also attaches
-[`art/style-reference.png`](../../art/style-reference.png): our sprites in this style,
-enlarged 8× on magenta, with the palette as a strip underneath. It holds only our own art.
-Rebuild it with `python3 tools/style_reference.py` when one of those sheets changes.
+You walk, small and alone, through the vast ruins of a dwarf kingdom that nature has taken
+back: geometric stone halls in darkness, lit by glowing fungus, moss and old runes, and now
+held by an orc army that brought its machines underground.
 
-## What the style tests taught
+## The one rule: suggest, don't define
 
-- **Light bodies win.** Sprites drawn in dark armor or shadow sank into the floor and read as
-  blurry. The anchor's bodies are pale steel, skin and rust, all far lighter than the floor.
-- **Richer is worse.** A grimmer, more shaded take was harder to read, not more serious.
-  Serious comes from proportions and stance, not from detail or darkness.
-- **No checker patterns.** Gemini draws chain mail as a checkerboard of light and dark
-  pixels. At 32 px that is noise: ask for armor as one flat color with one solid shade.
-- **Say the whole picture's size.** Asked for "32x32 cells", Gemini drew 40 or 48 pixel
-  cells, and shrinking them blurs them. Adding "so the whole picture is 128 by 32 big
-  pixels" got exact 32-pixel cells. Ask for weapons held close, or they stick out of the cell.
-- **Faces are fine when they are small and stern.** The barbarian and the berserker show
-  theirs and still look serious; big eyes, cheeks and smiles do not.
+Show the shape and the light, and let the player's imagination finish the rest. A dwarf is a
+block of colour, a white beard and an axe; a cave full of fungus is a pool of teal and a few
+drifting specks. Nothing tries to look defined or realistic, and nothing needs to be perfect: a
+crooked edge or a lumpy clump of moss feels found rather than made, which suits a ruin.
 
-## The look, in short
+- **Very few pixels.** If a shape reads with fewer pixels, use fewer. Add a pixel only when the
+  thing stops reading without it.
+- **No fine detail.** No buckles, rivets, strands of hair, faces or texture. The eye fills them in.
+- **Light does most of the work.** Where light falls and where it doesn't says more than any
+  sprite detail, so a simple sprite in good light beats a detailed one.
+- **When a tool adds definition, take it away.** Image models (Gemini, PixelLab) push toward
+  outlines, shading and detail. Ask for silhouettes and flat colour, then simplify what comes back.
 
-- **Low-res pixel art.** Every art pixel is a crisp square block on one grid. A character
-  is drawn on a 32×32 grid and fills its height. An item icon or tile is drawn on a 16×16
-  grid and doubled into its 32×32 cell.
-- **No outline.** Shapes are separated by color, not by a dark line around them. It's the
-  rule Gemini breaks most often.
-- **Minimal.** Few pixels and 5 to 8 colors per sprite, in big flat areas: each material a
-  base color and one darker shade. A detail is there only if it says what the thing is
-  (the beard, the helmet, the weapon). No highlights, rivets, straps, texture or dithering.
-- **Read by silhouette.** The outline of the shape alone should tell you what it is. The
-  proportions of the kind carry it: dwarves short and nearly as wide as tall, orcs tall and
-  hunched, humans upright.
-- **Muted and dusty.** Grey-lavender steel, olive, rust, plum shadows. A strong color only on
-  a small accent: a scarf, a buckle, a gem, fire, blood.
-- **Serious proportions.** Small heads, never chibi. A dwarf is about 22 pixels tall and
-  nearly as wide, with short legs and a beard down to the belt; an orc or a human is about
-  30 pixels tall with long limbs. Weaker monsters are smaller and hunched, stronger ones broad.
-- **Three-quarter view, facing left** (the game mirrors a sprite to face right), in a
-  ready stance with the weapon out to one side.
-- **Small, stern faces.** Eyes are a dark slit; a face shows a brow, a beard, at most a
-  shout. No pupils, eye whites, cheeks or smiles. Helmets and hoods hide many faces.
-- **Thin, long weapons**, 1 or 2 art pixels wide, at real size: a sword is taller than the
-  head.
-- **Flat magenta background** (`#FF00FF`). Our tools turn it transparent. No shadow under
-  anything, no ground, no text, no frame.
+Hyper Light Drifter and Risk of Rain both work this way: very few pixels, and you still get the
+idea at once.
 
-## The palette
+## The feeling: lonely grandeur
 
-Every sprite uses the same 32 colors, listed with what each is for in
-[`art/palette.txt`](../../art/palette.txt): plum-tinted darks for the floor and shadows, grey
-lavender steel, warm stone for walls, rust and leather browns, olive for orc skin, and a
-few saturated accents (accent red, gold, pale flame) kept for small things. Most come in
-ramps of a base color and a darker shade.
+A great people built this and is gone. The halls are huge, quiet and beautiful, and a little
+sad. The player should stop for a moment when a new room comes into view. Danger is there,
+but the first thing you feel is how big and old the place is, not how grim it is.
 
-The palette is kept in two ways. Gemini sees it, as the strip in the reference image and as
-the list in the prompt block, which brings its colors close. Then the cut tools snap every
-pixel to the nearest palette color, which makes them exact: the same steel is the same
-steel on every sprite, whichever request drew it.
+## What we take from Hyper Light Drifter and Risk of Rain
 
-To change a color, change `art/palette.txt`, run `python3 tools/style_reference.py`, update
-the list in the prompt block below, and re-cut the sheets from their sources. Every
-character should still have one main color of their own, so players can tell them apart at
-a glance.
+Hyper Light Drifter is the game we look at most, and Risk of Rain shows how few pixels a
+character needs. We learn from them; we don't copy them. Never send their screenshots or any
+of their art to an image model, and never trace them. Describe what you want in words, as this
+guide does.
+
+What we take:
+
+- **Hard ruins, soft growth.** Architecture is geometric: straight edges, right angles, big
+  blocks, carved panels. Plants are the opposite: round, blobby, dripping, spilling over the
+  edges of the stone. The contrast between the two is most of the beauty.
+- **Few colors that fight.** A place has two or three hues and keeps to them. Ours are warm
+  stone against cold teal light (see the palette).
+- **Big flat shapes.** Areas of one color with one or two shades. Detail goes where the eye
+  should go (a rune panel, a fungus cluster), and the rest stays calm.
+- **The world is the star.** Characters are small and simple. Decor is large and does the
+  storytelling: a toppled statue, a pillar wrapped in roots, a carved door taller than three dwarves.
+- **Light you can see.** Glowing things bleed color into the dark around them.
+
+What we leave out:
+
+- **Gore.** No piles of bodies, sprays of blood or gibs. A fight leaves at most a small dark
+  stain that fades; the dead disappear. The ruins are sad, not gruesome.
+- **Sci-fi effects:** screens, glitch effects, chromatic aberration, scanlines. The dwarves'
+  ancient craft is runes and stonework, not electronics.
+- **Neon pink and magenta.** Magenta stays the cut-out background and never appears in a sprite.
+- **Busy screens.** Ours stay calm, so a turn-based player can read the board at a glance.
+- **Decor you mistake for something to use.** We keep the curiosity and lose the confusion:
+  see "Decor and things you can use".
+
+## Where: the overgrown dwarf halls (depths 1 to 3)
+
+The first three depths are one place with one color scheme. Later locations get their own
+scheme and their own section here; the rest of this guide stays the same for them.
+
+What's in the halls:
+
+- **Stonework:** walls of large cut blocks, square pillars with plain capitals, carved panels
+  with runes, stairs, doorways, broken statues of dwarves. Edges are straight but worn and
+  chipped; some pillars stand whole, some are snapped in half with rubble around them.
+- **Growth:** glowing fungus in clusters on floors and walls, moss creeping up from the
+  floor and hanging from ledges, roots coming through cracks, pale shelf mushrooms. It grows
+  in clumps where stone meets floor, never evenly over everything.
+- **Light sources:** fungus clusters, rune panels that still glow faintly, the players'
+  torches, fires, and the orcs' red-hot iron.
+- **What the dwarves left:** a toppled statue, a cart on broken rails, a cold forge. Telling
+  details, few and far apart, in the room's own colours so they never look like something to
+  pick up.
+- **What the orcs brought:** iron barricades, chains, braziers, furnaces, banners of black
+  metal. Angular and ugly next to the dwarves' calm stonework, and lit red.
+
+## Darkness and light
+
+The dungeon is dim, not black. A base light of about 38% (tinted blue) lets you see the whole
+room, its walls and floor slabs, while the pools of coloured light still stand out. Brighter
+than that and the glow stops mattering; darker and the room disappears. Light falls off in
+visible steps, like pixel art, not in a smooth gradient. Each kind of light says who it
+belongs to:
+
+- **Teal is the world:** fungus and runes. It shows the shape of a room before you get there.
+- **Amber is the players:** the torch around each dwarf, and fire. Where it meets the teal,
+  the scene looks its best.
+- **Red is the orcs:** their eyes, the vents in their armour, their braziers and furnaces.
+  Red light in the dark always means orcs.
+- **Glowing things are not dimmed.** A fungus cap, a rune line or an orc's eye stays bright in
+  the dark part of the screen, because it is the light.
+
+This needs the lighting code to learn two things it doesn't do today: decor that is a light
+source with its own color, and glowing pixels that the darkness doesn't cover.
+
+## Scale and the grid
+
+The game keeps its 32×32 tiles and its 10×10 view. The grid must not show:
+
+- **Big decor:** pillars, statues, fungus trees, doorways and orc machines span 2 to 4 tiles
+  and stand in front of the floor and walls. A room has one or two big pieces, not a field of
+  one-tile props.
+- **Floors that ignore the tile edges:** large flagstones that run across tiles, moss patches
+  and cracks that cross seams, darker worn paths. Every floor tile must still join every other
+  without a visible seam.
+- **Ragged walls:** wall tops and faces break up with missing blocks, roots and moss, so a
+  wall reads as a ruin rather than a row of identical squares.
+
+## Decor and things you can use
+
+A player must be able to tell at a glance what they can pick up, open, use or fight, and what
+is only the room. Decor should still make you want to explore, but it shouldn't trick you.
+
+- **Things you can use are bright.** Chests, items, gold, potions, the shrine, the anvil, the
+  gambling machine and the stairs carry the bright accents (gold, amber, bone, violet, azure)
+  and the strongest contrast in the room. Decor stays in the room's own colours (stone, moss,
+  teal glow, and orc iron and red) and never uses those accents.
+- **Things you can use stand clear.** They fill one tile, sit on the floor with a clean
+  silhouette and nothing growing over them. Decor sits against walls and in corners, is
+  overgrown, and is often bigger than a tile.
+- **Things you can use catch the light.** A small glint that comes and goes marks them; decor
+  never glints.
+- **Decor leads you; it doesn't stand in.** A trail of fungus light can lead to a side room or a
+  chest, but nothing in the decor is shaped like an item you could pick up.
+- **The mimic is the one deliberate lie.** It looks exactly like a chest, and that's the joke.
+
+## Characters
+
+Characters are small and very simple: a silhouette and one signature color, almost no face.
+You recognise a character by shape and color, not detail. Three-quarter view, facing left;
+the game mirrors a sprite to face right.
+
+- **Dwarves:** short and wide, about 12 to 14 art pixels tall in their 16-pixel tile, so they
+  look small in the halls. A rounded mass of beard, a hood or helmet, a weapon. No eyes, mouth or facial
+  detail; at most a dark gap under the helmet. Each player has their own signature colour on a
+  cloak or hood: orange, crimson, azure or violet. Orange stands out most against the blue
+  dark, so the first player gets it. Crimson is flat cloth and never glows, which keeps it apart
+  from the orcs' red-hot light. Beards are bone, a step brighter than the stone, so they stay
+  white in the blue base light.
+- **Orcs:** invaders, and not a backwards horde. They are a modern, industrial evil: an army
+  that came down into the dwarves' ruins with forges and machines. About 14 to 16 art pixels tall, broad
+  and hunched, their shapes angular where the dwarves' are round. They wear heavy plate of
+  blackened steel, riveted and welded, with big shoulder plates, visored helmets and vents and
+  pipes that glow red-hot. They fight with heavy machine-made blades, cleavers, hammers and
+  chain weapons. Not medieval: no fur, no horned helmets, no wooden shields, no rags. No guns
+  either. Their eyes and vents are their only bright pixels, so they read as dark iron shapes
+  with red light, watching from the dark. Rank shows in size and armour: a squire is small with
+  scraps of plate, the warchief is huge and fully armoured.
+- **Beasts:** their own shape first (the rat low and long, the troll a hulking mass), in the
+  room's colours with one accent.
+
+## Pixels
+
+- **16 art pixels per tile, everywhere.** Every sprite, tile, icon and piece of decor is drawn
+  at 16×16 per tile, and each art pixel shows as a 2×2 block on the game's 32-pixel grid. Mixed
+  pixel sizes made the old art look off, so nothing is drawn at 32, and nothing at 32 is shrunk
+  down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has to be
+  suggested rather than defined; at 32 every empty spot invites another buckle.
+- **Sizes, in art pixels:** a dwarf about 12 to 14 tall, an orc about 14 to 16 (a warchief can
+  overflow his tile), an item icon within 12×12 so it has a margin, big decor 2 to 4 tiles
+  (32 to 64 art pixels).
+- **No outline.** Shapes are separated by color and value.
+- **Flat areas, few shades.** Each material has a base color, one shadow, and a highlight
+  only where light hits.
+- **No dithering or noise.** Texture comes from shapes (blocks, cracks, clumps of moss,
+  rivets on a plate), not from scattered pixels.
+
+## The palette: teal glow, warm stone
+
+Depths 1 to 3 use these 34 colors and no others. They are in
+[`art/palette.txt`](../../art/palette.txt), and the cut tools snap every pixel to them.
+
+| Group | Colors |
+|---|---|
+| The dark (floor, shadow) | `#07090F` void · `#0C1220` deep shadow · `#132036` shadow · `#1B2C46` floor · `#243A57` floor light |
+| Stone (warm sandstone) | `#5A4636` stone dark · `#7E644C` stone · `#A8876A` stone lit · `#CFB48A` stone light · `#EEDDB8` stone edge |
+| Growth and glow (teal) | `#0E3A3A` moss dark · `#17605A` moss · `#23857A` moss light · `#2FC4B2` glow · `#6FF2DF` glow bright · `#D4FFF8` glow core |
+| Fire and torchlight | `#7A2E1C` ember · `#D2642A` torch · `#FFB54A` amber · `#FFE7A6` flame core |
+| Players | `#E8762E` orange · `#E5483A` crimson · `#4FA3FF` azure · `#9A6BE0` violet |
+| Things you can use, beards | `#F2EEE2` bone · `#E8C547` gold |
+| Blood (small stains only) | `#8E2A2E` blood |
+| Orcs | `#6E7A3A` orc skin · `#454A24` orc shade · `#1E1D25` black steel · `#3E3F4C` steel · `#6C6E80` steel edge |
+| Orc fire | `#9E1E10` hot iron · `#FF4A1C` red-hot |
+
+The rules behind it:
+
+- **Two hues carry the place:** warm sandstone and cold teal. Everything else is an accent.
+- **The darks are blue, never grey or brown,** so the warm stone and torchlight stand out.
+- **The brightest colors are glow, flame, red-hot iron, the players and the things you can
+  use.** Nothing else may be as bright, so the eye goes to light, to the players, to enemies
+  and to what they can take.
+- **Each accent has one owner.** Orange, crimson, azure and violet belong to the players; gold
+  and bone to things you can use (and the beards); red-hot light belongs to orcs; teal belongs to the world. Never borrow one for something else.
+
+To change a color, change `art/palette.txt` and this table, run
+`python3 tools/style_reference.py`, update the list in the prompt block below, and re-cut the
+sheets from their sources.
+
+## Animation
+
+Still to be decided, in its own section. The status panel and menus get their own guide.
+
+## How we get there
+
+1. **Mock one room first.** Floor, walls, two pillars (one broken), fungus, a rune panel, a
+   dwarf and two orcs, at game size and with the lighting. Judge the style on that screen, not
+   on single sprites.
+2. **Try PixelLab for the tiles and characters.** It draws pixel art at its final size and
+   makes floor and wall tilesets that join up. Compare its room with a Gemini one.
+3. **Keep a golden set.** The first 5 or 6 sprites we're happy with go into
+   `tools/style_reference.py`'s `SHEETS`, so every later request attaches them and every new
+   sprite is judged against them. Until then the reference image holds only the palette.
+4. **Then replace the sheets,** depth by depth.
+
+## What never goes to an image model
+
+- **Hyper Light Drifter, or any other game's art.** We describe what we like in words.
+- **The 32rogues pack.** Its license forbids using its art with generative AI. Never attach
+  anything from it: no sheet from `assets/` that isn't committed to this repo, no screenshot of
+  the game that shows it. `tools/gen_art.py` refuses any reference file git doesn't track.
+
+Only our own art goes in as a reference.
 
 ## Things Gemini gets wrong
 
 - It adds a dark outline. Say "no outline" again in the request when it matters.
 - It drifts off the grid: pixels of mixed sizes, or soft edges. Ask for "every art pixel the
   same size, aligned to one grid".
-- It draws the wrong small symbol: the ace of spades came back with a club. Check the
-  details at full size before cutting.
-- Fixes come back with smaller pixels: asked to swap the club for a spade, it drew the
-  spade with half-size pixels. Say "with the same pixel size as the rest", and check.
+- It draws its own pixel size. Asked for "32x32 cells" it drew 40 or 48 pixel cells; saying
+  the whole picture's size ("so the whole picture is 128 by 32 big pixels") got exact cells.
+  For our 16-pixel cells, a row of four is "64 by 16 big pixels".
+- It draws chain mail and texture as a checkerboard of light and dark pixels. Ask for one flat
+  color with one solid shade.
+- It draws the wrong small symbol: the ace of spades came back with a club. Check the details
+  at full size before cutting.
+- Fixes come back with smaller pixels. Say "with the same pixel size as the rest", and check.
 - The app sometimes answers a long follow-up with an error. Shorten it and send again.
-- It puts things in the wrong order or count in a grid. Number the things in the prompt
-  and say "left to right, top to bottom".
-
-## Never use the 32rogues art
-
-The 32rogues license forbids using its art with generative AI. Never attach anything from
-the 32rogues pack as a reference: no sheet from `assets/` that isn't committed to this repo,
-no screenshot of the game that shows it. Use only our own art (`art/`, `assets/dwarves.png`,
-`assets/shop.png`, `assets/item_icons.png`) as a reference. `tools/gen_art.py` refuses any
-reference file git doesn't track.
+- It puts things in the wrong order or count in a grid. Number the things in the prompt and
+  say "left to right, top to bottom".
 
 ## The prompt block
 
 ```text
-Art style for "A Journey in the Dark", a dark-fantasy dungeon roguelike. Serious and minimal, not cute or cartoonish. Follow it exactly.
+Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the vast, dark, ruined halls of a lost dwarf kingdom, overgrown by glowing fungus and now held by an industrial orc army. Lonely and grand. Not cute, not gory. Follow it exactly.
 
-- True low-resolution pixel art. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
-- No outline. Never a dark line around a shape; shapes and parts are separated by color only.
-- Minimal: very few, big pixels and only 5 to 8 colors per sprite, in big flat areas. Each material is a base color and one darker shade. Draw a detail only if it says what the thing is. No highlights, no rivets, no straps, no texture.
-- Readable by silhouette alone: the outline of the shape tells you what it is, through the proportions of its kind.
-- Palette: only these 32 colors, the strip in the attached image: #0E0C12, #1A1620, #26212D, #362C3A, #4E4452, #6E6A80, #9C9AB2, #CBCADB, #E8E6EE, #4A3E3A, #6B5A50, #8C7866, #4A2A22, #73402C, #9C5A36, #D49473, #F8B895, #B0482A, #D07A3A, #3E4A2A, #5E7038, #889A52, #5A1A24, #8E2A2E, #C8423A, #A8782A, #E0B84A, #F0E08A, #2E3A58, #4A6488, #7A9CB8, #5A3A6A. Never magenta in a sprite.
-- Muted, dusty colors: grey-lavender steel, olive, rust, plum shadows. A strong color only on a small accent (a scarf, a buckle, a gem, fire, blood).
-- Characters: on a 32x32 grid, small heads, never chibi. A dwarf is about 22 pixels tall and nearly as wide, short legs, a big beard down to the belt, a helmet. An orc or human is about 30 pixels tall with long limbs. Three-quarter view facing left, in a ready stance with the weapon out to one side.
-- Faces: small and stern. Eyes are a short dark slit. No pupils, no eye whites, no smile, no cheeks. Helmets and hoods often hide the face.
-- Bodies light: armor, skin and cloth are much lighter than the floor so the figure pops out of the dark. Armor and mail are one flat color with one solid shade, never a checker pattern.
-- Weapons and tools: thin (1 or 2 art pixels wide) and long, at real size: a sword is taller than the head. Never oversized or chunky.
-- Monsters: their own skin color and the same proportions. Weaker kinds are smaller and hunched, stronger ones broad and fill the cell.
-- Objects and item icons: on a 16x16 grid, filling most of it, from a slight three-quarter angle, plain and believable, not toy-like.
-- Floor and wall tiles: on a 16x16 grid, filled edge to edge, seen from above, no magenta inside. Floors are near black with a few slightly lighter flat stones in the middle, never at the edges, so floors sit side by side without a seam. Walls are lighter and warmer than any floor.
+- True low-resolution pixel art at 16 art pixels per tile: a character or item fits a 16 by 16 cell, nothing finer. Suggest shapes with very few pixels; no fine detail, no faces, no texture. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
+- No outline. Never a dark line around a shape; shapes are separated by color and value only.
+- Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
+- Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
+- Two hues carry the world: warm sandstone and cold teal glow, on near-black blue darkness. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
+- Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
+- Characters are small and very simple: a silhouette and one signature color, no eyes, mouth or facial detail. Three-quarter view facing left.
+- A dwarf is about 12 to 14 pixels tall in its 16-pixel cell, short and wide: a rounded mass of beard, a hood or helmet, a weapon, and a cloak or hood in its signature color.
+- An orc is about 14 to 16 pixels tall, broad and hunched, angular: heavy riveted plate of blackened steel, big shoulder plates, a visored helmet, vents and pipes glowing red-hot, red eyes, a heavy machine-made blade, cleaver or hammer. Not medieval: no fur, no horns, no wooden shields, no rags. No guns.
+- Things a player can use (chests, items, gold, potions, shrines): one tile, a clean silhouette, bright accent colors and the strongest contrast; nothing growing over them. Decor never uses the accent colors.
+- No gore: no corpses, no blood sprays. No sci-fi: no screens, no glitch effects, no scanlines.
+- Floor and wall tiles: seen from above at a three-quarter angle, filled edge to edge, joining their neighbours without a seam. Floors are dark blue flagstones that run across tile edges.
 - Animation frames: the same thing at the same size, on the same bottom line in every frame, changing a little between frames.
-- Background: flat pure magenta (#FF00FF). No shadows, no ground, no text, no labels, no borders, no frames.
+- Background: flat pure magenta (#FF00FF). No shadows under things, no ground, no text, no labels, no borders, no frames.
 - Several things in one image: each in its own equal grid cell, centered, with wide even magenta gaps, in the exact order listed.
 ```
