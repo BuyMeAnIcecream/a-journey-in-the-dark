@@ -409,10 +409,10 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus) shows a
-// plain floor stone here; drawDecor() lays the fungus over it, off the grid.
+// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus) shows the
+// floor under it; drawDecor() lays the fungus over it, off the grid.
 function drawFloor(ctx, tile, x, y) {
-    if (decorIds.has(tile.tile_id)) drawSprite(ctx, spotLook('floor_stone', x, y), x, y);
+    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id)) drawSprite(ctx, flagstone(x, y), x, y);
     else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
     if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
 }
@@ -421,8 +421,8 @@ function drawFloor(ctx, tile, x, y) {
 // shows its front face; any other wall beside a room shows its top. Solid rock away from the
 // rooms stays black, so the rooms stand out.
 function drawWall(ctx, tile, x, y) {
-    if (!isRock(x, y + 1)) drawSprite(ctx, spotLook('wall_face', x, y), x, y);
-    else if (besideRoom(x, y)) drawSprite(ctx, spotLook(tile.tile_id, x, y), x, y);
+    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook('wall_face', x, y), x, y);
+    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
     else return;
     drawWallRims(ctx, x, y);
 }
@@ -445,10 +445,24 @@ function besideRoom(x, y) {
     return false;
 }
 
-// A look for something the server leaves to the client (a wall cracked or mossy, the stone under
-// fungus): it comes from where it stands, so neighbours differ and it keeps its look as the view
-// moves
-function spotLook(objectId, x, y) {
+// The floor is big flagstones, two squares by two, laid staggered like bricks: every other row
+// of stones is shifted by a square, so joints fall every two squares and never line up with
+// the grid. The floor object's sprites come four to a stone (top left, top right, bottom left,
+// bottom right); each stone picks its look from where it lies.
+const FLAGSTONE_ID = 'floor_stone';
+function flagstone(x, y) {
+    const row = Math.floor(y / 2);
+    const across = x + (row & 1);
+    const col = Math.floor(across / 2);
+    const looks = Math.max(1, Math.floor((spriteFrames.get(FLAGSTONE_ID) || 0) / 4));
+    const spot = Math.imul(col, 73856093) ^ Math.imul(row, 19349663);
+    const look = (spot >>> 0) % looks;
+    return getVariantSpriteInfo(FLAGSTONE_ID, look * 4 + (y & 1) * 2 + (across & 1));
+}
+
+// A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
+// wall keeps its look as the view moves
+function wallLook(objectId, x, y) {
     const looks = spriteFrames.get(objectId) || 1;
     const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);

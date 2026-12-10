@@ -3,9 +3,11 @@
 This is the art in the new look (docs/art/style-guide.md): 16 art pixels per square,
 each shown as a 2x2 block, flat colours, no outline, and very few pixels.
 
-    (0..7,0)  the floor, in eight looks: big navy slabs with a dark joint along the top and
-              left, some lighter, one cracked, two split in half, one chipped, one with
-              pebbles, one with moss creeping in. The map picks one at random per square.
+    (0..7,0)  the floor: big navy flagstones, two squares by two, each as its four squares
+    (0..3,4)  (top left, top right, bottom left, bottom right). (0..3,0) is cracked with
+              pebbles, (4..7,0) lighter and worn by feet, (0..3,4) has moss creeping in. The
+              game lays them staggered like bricks and picks a stone per slab, so the floor
+              doesn't show the grid.
     (0..3,1)  glowing fungus, four clumps on nothing: the game draws a fungus square's floor,
               then the clump over it, shifted off the grid so it spills into the next square.
               It gives teal light (`light_color` on the fungus in game_config.toml).
@@ -31,13 +33,38 @@ from pixel_art import ART, Square, write_sheet
 SHEET = Path(__file__).resolve().parent.parent / "assets" / "halls.png"
 
 
-class Slab(Square):
-    """A square of floor: one slab with a dark joint along its top and down its left"""
+class Flagstone:
+    """One big floor stone, two squares by two, with a dark joint along its top and down its
+    left (the stones beside and below give the other two). The game lays them staggered like
+    bricks, so joints fall every two squares and never line up with the grid. Drawn whole, then
+    cut into its four squares, so a crack or moss can run across them."""
+
+    SIZE = 2 * ART
 
     def __init__(self, base='f'):
-        super().__init__(base)
-        self.line(0, 0, ART, 1, 'h')
-        self.line(0, 0, 1, ART, 'h')
+        self.px = [[base] * self.SIZE for _ in range(self.SIZE)]
+        self.line(0, 0, self.SIZE, 1, 'h')
+        self.line(0, 0, 1, self.SIZE, 'h')
+
+    def line(self, x, y, w, h, key):
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                if 0 <= i < self.SIZE and 0 <= j < self.SIZE:
+                    self.px[j][i] = key
+
+    def dots(self, points, key):
+        for x, y in points:
+            self.line(x, y, 1, 1, key)
+
+    def squares(self):
+        """Its four squares: top left, top right, bottom left, bottom right"""
+        out = []
+        for qy in (0, 1):
+            for qx in (0, 1):
+                square = Square()
+                square.px = [row[qx * ART:(qx + 1) * ART] for row in self.px[qy * ART:(qy + 1) * ART]]
+                out.append(square)
+        return out
 
 
 class Clump(Square):
@@ -65,26 +92,25 @@ class Clump(Square):
 
 
 def floors():
-    plain = Slab()
-    lighter = Slab('F')
-    cracked = Slab()
-    cracked.dots([(5, 3), (5, 4), (6, 5), (6, 6), (7, 7), (8, 8), (8, 9), (9, 10), (10, 11)], 'h')
-    split_across = Slab()
-    split_across.line(1, 8, ART - 1, 1, 'h')
-    split_across.line(1, 9, ART - 1, ART - 9, 'F')
-    split_down = Slab('F')
-    split_down.line(8, 1, 1, ART - 1, 'h')
-    split_down.line(9, 1, ART - 9, ART - 1, 'f')
-    chipped = Slab()
-    chipped.line(12, 12, 3, 2, 'd')
-    chipped.line(13, 11, 2, 1, 'd')
-    pebbles = Slab()
-    pebbles.dots([(4, 11), (5, 11), (11, 5), (12, 13)], 'F')
-    mossy = Slab()
-    mossy.line(1, 12, 4, 3, 'M')
-    mossy.line(1, 10, 2, 2, 'M')
-    mossy.line(5, 14, 2, 1, 'M')
-    return [plain, lighter, cracked, split_across, split_down, chipped, pebbles, mossy]
+    """Three big stones, each as its four squares: a cracked one with pebbles, a lighter one
+    worn by feet, and one with moss creeping in from its corner"""
+    cracked = Flagstone()
+    cracked.dots([(19, 5), (20, 6), (20, 7), (21, 8), (22, 9), (22, 10), (23, 11), (24, 12),
+                  (24, 13), (25, 14), (26, 15), (26, 16), (27, 17)], 'h')
+    cracked.dots([(6, 22), (7, 22), (12, 27), (25, 26)], 'F')
+    worn = Flagstone('F')
+    worn.line(10, 14, 8, 1, 'f')
+    worn.line(12, 16, 10, 1, 'f')
+    worn.line(16, 18, 5, 1, 'f')
+    worn.line(27, 26, 3, 2, 'd')
+    worn.line(28, 25, 2, 1, 'd')
+    mossy = Flagstone()
+    mossy.line(1, 23, 5, 8, 'M')
+    mossy.line(1, 20, 3, 3, 'M')
+    mossy.line(6, 27, 4, 4, 'M')
+    mossy.line(10, 30, 3, 1, 'M')
+    mossy.dots([(20, 6), (21, 6), (9, 12)], 'F')
+    return [cracked.squares(), worn.squares(), mossy.squares()]
 
 
 def fungus():
@@ -181,7 +207,8 @@ def walls():
 
 
 def main():
-    write_sheet(SHEET, [floors(), fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)]])
+    cracked, worn, mossy = floors()
+    write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)], mossy])
 
 
 if __name__ == '__main__':
