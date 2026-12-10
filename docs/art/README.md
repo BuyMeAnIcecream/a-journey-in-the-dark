@@ -95,7 +95,7 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Characters or objects in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
 | Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
-| Wall pieces (not generated) | `tools/draw_walls.py` | wall tops, faces, rims and the face's shadow, drawn into `dungeon.png` after `cut_tiles.py` |
+| Art in the new look (not generated) | `tools/draw_halls.py`, `tools/draw_dwarves.py` | floor, fungus and wall pieces into `halls.png`, the dwarves into `dwarves.png`, drawn pixel by pixel from `tools/pixel_art.py` |
 
 The exact command for every sheet we have is in the README's Sprites table. `cut_tiles.py` also lifts the floors one
 palette step, so the shadow at the foot of a wall shows on them. Walls are drawn by a script

@@ -47,12 +47,18 @@ PALETTE = {
 }
 CLEAR = '.'
 
+# See-through shade, laid over whatever is under it: the shadow at the foot of a wall
+SHADES = {
+    ':': ('#07090F', 150),  # deep shade
+    ';': ('#07090F', 80),   # light shade
+}
+
 
 def colour(key):
     if key == CLEAR:
         return (0, 0, 0, 0)
-    h = PALETTE[key]
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+    h, alpha = SHADES.get(key, (PALETTE.get(key), 255))
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
 
 
 class Square:

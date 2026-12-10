@@ -3,18 +3,18 @@ id = "wall_dirt_top"
 name = "Wall"
 object_type = "tile"
 walkable = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
 x = 0
-y = 0
+y = 2
 
 [[game_objects.sprites]]
-x = 8
-y = 1
+x = 1
+y = 2
 
 [[game_objects.sprites]]
-x = 9
-y = 1
+x = 2
+y = 2
 
 
 [[game_objects]]
@@ -23,22 +23,22 @@ name = "Wall face"
 object_type = "decor"
 walkable = false
 monster = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
 x = 0
-y = 1
+y = 3
 
 [[game_objects.sprites]]
 x = 1
-y = 1
+y = 3
 
 [[game_objects.sprites]]
 x = 2
-y = 1
+y = 3
 
 [[game_objects.sprites]]
 x = 3
-y = 1
+y = 3
 
 
 [[game_objects]]
@@ -47,10 +47,10 @@ name = "Wall rim, north"
 object_type = "decor"
 walkable = false
 monster = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
-x = 4
-y = 1
+x = 3
+y = 2
 
 
 [[game_objects]]
@@ -59,10 +59,10 @@ name = "Wall rim, west"
 object_type = "decor"
 walkable = false
 monster = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
-x = 5
-y = 1
+x = 4
+y = 2
 
 
 [[game_objects]]
@@ -71,10 +71,10 @@ name = "Wall rim, east"
 object_type = "decor"
 walkable = false
 monster = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
-x = 6
-y = 1
+x = 5
+y = 2
 
 
 [[game_objects]]
@@ -83,10 +83,10 @@ name = "Wall shadow"
 object_type = "decor"
 walkable = false
 monster = false
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
-x = 7
-y = 1
+x = 6
+y = 2
 
 
 [[game_objects]]

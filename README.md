@@ -68,8 +68,8 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | drawn pixel by pixel in the new palette, 16 art pixels a square | `python3 tools/draw_dwarves.py` |
 | `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
-| `halls.png` | the floor, eight slabs, and four clusters of glowing fungus: the first art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
-| `dungeon.png` | eight old floors (no longer used) and the stairs; the wall pieces: three wall tops, four front faces, three lit rims and the shadow under a face | floors and stairs: `art/tiles-source.jpeg`; wall pieces: drawn pixel by pixel in palette colors | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png`, then `python3 tools/draw_walls.py` |
+| `halls.png` | the floor, eight slabs; four clusters of glowing fungus; the wall pieces: three wall tops, four sandstone front faces, three lit rims and the shadow under a face. The art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
+| `dungeon.png` | the stairs; the old floors and wall pieces on it are no longer used | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
 | `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
@@ -139,8 +139,7 @@ tools/
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
 ├── cut_tiles.py       cuts the generated map tiles into dungeon.png
-├── draw_walls.py      draws the wall pieces into dungeon.png
-├── draw_halls.py      draws the floor and the glowing fungus into halls.png
+├── draw_halls.py      draws the floor, the glowing fungus and the walls into halls.png
 ├── draw_dwarves.py    draws the four player dwarves into dwarves.png
 ├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
