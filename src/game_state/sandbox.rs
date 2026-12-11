@@ -62,6 +62,7 @@ impl GameState {
     fn build_sandbox_room(&mut self, objects: &[GameObject]) {
         self.dungeon = self.empty_hall();
         self.map_version += 1;
+        self.monsters_on_show = true;
         self.entities.clear();
         self.consumables.clear();
         self.chests.clear();
