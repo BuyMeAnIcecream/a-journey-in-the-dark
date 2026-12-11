@@ -47,10 +47,6 @@ pub struct LevelConfig {
     /// left out.
     #[serde(default)]
     pub statue: bool,
-    /// Chance in percent that a room has a puddle (the `puddle` object) of one to three squares,
-    /// away from its walls. None if left out.
-    #[serde(default)]
-    pub puddle_percent: u32,
 }
 
 fn default_extra_corridors() -> u32 {

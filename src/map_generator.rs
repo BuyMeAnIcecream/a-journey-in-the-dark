@@ -12,12 +12,10 @@ use crate::ai::AGGRO_RANGE;
 
 /// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
 const FUNGUS_ID: &str = "fungus";
-/// The monuments that stand in big rooms (the king's statue on one depth a run, pillars as
-/// much as `pillar_percent`: each pillar is one of these at random) and what lies in rooms
-/// (`puddle_percent`)
+/// The monuments that stand in big rooms: the king's statue on one depth a run, and pillars as
+/// much as `pillar_percent`, each one of these at random
 const STATUE_ID: &str = "statue";
 const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
-const PUDDLE_ID: &str = crate::combat::PUDDLE_ID;
 
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
@@ -47,14 +45,11 @@ impl MapGenerator {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
         let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
-        // Monuments first, so puddles keep clear of them and fungus grows at their feet
+        // Monuments first, so fungus grows at their feet
         if let Some(depth) = level_config {
             let pillars: Vec<&GameObject> = PILLAR_IDS.iter().filter_map(|id| object_registry.get_object(id)).collect();
             let statue = object_registry.get_object(STATUE_ID).filter(|_| statue);
             dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
-            if let Some(puddle) = object_registry.get_object(PUDDLE_ID) {
-                dungeon.pool_puddles(puddle, depth.puddle_percent);
-            }
         }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);

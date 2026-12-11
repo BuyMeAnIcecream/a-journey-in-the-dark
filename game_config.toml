@@ -219,81 +219,6 @@ y = 5
 
 
 [[game_objects]]
-id = "puddle"
-name = "Puddle"
-object_type = "decor"
-walkable = true
-sprite_sheet = "halls.png"
-monster = false
-light_color = "#2FC4B2"
-light_radius = 1.2
-light_intensity = 0.3
-[[game_objects.sprites]]
-x = 0
-y = 6
-
-[[game_objects.sprites]]
-x = 1
-y = 6
-
-[[game_objects.sprites]]
-x = 2
-y = 6
-
-[[game_objects.sprites]]
-x = 3
-y = 6
-
-[[game_objects.sprites]]
-x = 4
-y = 6
-
-[[game_objects.sprites]]
-x = 5
-y = 6
-
-[[game_objects.sprites]]
-x = 6
-y = 6
-
-[[game_objects.sprites]]
-x = 7
-y = 6
-
-[[game_objects.sprites]]
-x = 0
-y = 7
-
-[[game_objects.sprites]]
-x = 1
-y = 7
-
-[[game_objects.sprites]]
-x = 2
-y = 7
-
-[[game_objects.sprites]]
-x = 3
-y = 7
-
-[[game_objects.sprites]]
-x = 4
-y = 7
-
-[[game_objects.sprites]]
-x = 5
-y = 7
-
-[[game_objects.sprites]]
-x = 6
-y = 7
-
-[[game_objects.sprites]]
-x = 7
-y = 7
-
-
-[[game_objects]]
 id = "pillar"
 name = "Pillar"
 object_type = "decor"
@@ -1101,7 +1026,6 @@ level_number = 1
 fungus_percent = 25
 pillar_percent = 70
 statue = true
-puddle_percent = 45
 name = "The Upper Halls"
 min_rooms = 5
 max_rooms = 7
@@ -1119,7 +1043,6 @@ level_number = 2
 fungus_percent = 30
 pillar_percent = 75
 statue = true
-puddle_percent = 50
 name = "The Deep Mines"
 min_rooms = 6
 max_rooms = 8
@@ -1137,7 +1060,6 @@ level_number = 3
 fungus_percent = 35
 pillar_percent = 80
 statue = true
-puddle_percent = 40
 name = "The Warchief's Hall"
 min_rooms = 7
 max_rooms = 9

@@ -118,7 +118,7 @@ const LIGHT_REACH_SQUARES = 3;
 // How solid a monument is drawn while something stands behind it
 const MONUMENT_SEE_THROUGH = 0.45;
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
-let decorIds = new Set();  // objects that only dress the floor (fungus, puddles), drawn off the grid by decor.js
+let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 // Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
 // wall; drawn as one picture by drawMonuments()
 const monuments = new Map();
@@ -420,8 +420,8 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus, a puddle,
-// a monument) shows the floor under it; the decor is laid over it.
+// A wall's face casts a shadow on the floor at its foot. A square of decor (fungus, a
+// monument) shows the floor under it; the decor is laid over it.
 function drawFloor(ctx, tile, x, y) {
     if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id) || monuments.has(tile.tile_id)) {
         drawSprite(ctx, flagstone(x, y), x, y);
@@ -482,7 +482,7 @@ function wallLook(objectId, x, y) {
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
 }
 
-// Puddles, fungus and the sprigs around it, and glow on the walls, shifted off the grid so they
+// Fungus and the sprigs around it, and glow on the walls, shifted off the grid so they
 // spill across the squares' edges (decor.js lays them out, and the monuments too). Under
 // everything else on the floor.
 function drawDecor(ctx) {
@@ -519,8 +519,8 @@ function monumentAlpha(d) {
     return thingSquares().some(t => behind(t.x, t.y)) ? MONUMENT_SEE_THROUGH : 1;
 }
 
-// The squares of everything drawn on the floor that decor mustn't cover: the living, chests,
-// items, features, fires and the stairs
+// The squares of everything drawn on the floor that a monument mustn't hide: the living,
+// chests, items, features, fires and the stairs
 function thingSquares() {
     const things = [
         ...gameState.entities.filter(e => e.current_health > 0).map(characterSquare),
@@ -530,23 +530,18 @@ function thingSquares() {
     return things;
 }
 
-// The glowing pixels (the colours in [lighting] glow_colors) of monuments and puddles alone,
-// on the UI canvas above the dark, so a monument's fungus and the light caught on a puddle
-// glow rather than dim. Not on a puddle square someone stands in: it would shine through them.
-function drawDecorGlow(uiCtx) {
-    const things = thingSquares();
+// A monument's glowing pixels (the colours in [lighting] glow_colors) alone, on the UI canvas
+// above the dark, so its fungus glows rather than dims
+function drawMonumentGlow(uiCtx) {
     for (const d of window.Decor.all()) {
-        const monument = d.kind === 'monument';
-        if (!monument && d.kind !== 'flat') continue;
-        if (!monument && things.some(t => t.x === d.x && t.y === d.y)) continue;
-        const [width, height] = monument ? [d.width, d.height] : [1, 1];
-        const glow = glowPicture(d.objectId, d.variant, width, height);
+        if (d.kind !== 'monument') continue;
+        const glow = glowPicture(d.objectId, d.variant, d.width, d.height);
         if (!glow) continue;
-        const top = monument ? monumentTop(d) : d;
+        const top = monumentTop(d);
         const at = toScreen(top.x, top.y);
         uiCtx.save();
-        uiCtx.globalAlpha = monument ? monumentAlpha(d) : 1;
-        uiCtx.drawImage(glow, at.x, at.y, width * TILE_SIZE, height * TILE_SIZE);
+        uiCtx.globalAlpha = monumentAlpha(d);
+        uiCtx.drawImage(glow, at.x, at.y, d.width * TILE_SIZE, d.height * TILE_SIZE);
         uiCtx.restore();
     }
 }
@@ -742,7 +737,7 @@ function hexToRgb(hex) {
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
     window.Decor.draw(uiCtx, toScreen, performance.now());
-    drawDecorGlow(uiCtx);
+    drawMonumentGlow(uiCtx);
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
         const info = getSpriteInfo(objectId);
         return {
