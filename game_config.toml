@@ -207,7 +207,7 @@ monster = false
 light_color = "#2FC4B2"
 light_radius = 1.8
 light_intensity = 0.8
-scatter_percent = 18
+scatter_percent = 60
 [[game_objects.sprites]]
 x = 0
 y = 5
@@ -1103,4 +1103,3 @@ shrine_speed = 0.1
 base_light = "#3C4A78"
 light_steps = 16
 edge_dark = 0.4
-glow_colors = ["#2FC4B2", "#6FF2DF", "#D4FFF8"]
