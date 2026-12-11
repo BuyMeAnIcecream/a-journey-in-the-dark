@@ -38,6 +38,15 @@ pub struct LevelConfig {
     /// `fungus` object). None if left out.
     #[serde(default)]
     pub fungus_percent: u32,
+    /// Chance in percent that a big room gets a pair of pillars (each a `pillar` or a
+    /// `pillar_broken`) either side of its middle. None if left out.
+    #[serde(default)]
+    pub pillar_percent: u32,
+    /// Whether this depth may hold the king's statue (the `statue` object). A run has one: it
+    /// stands in a room of one of these depths, picked at random when the run starts. False if
+    /// left out.
+    #[serde(default)]
+    pub statue: bool,
 }
 
 fn default_extra_corridors() -> u32 {

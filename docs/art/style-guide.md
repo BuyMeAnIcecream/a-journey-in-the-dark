@@ -3,8 +3,12 @@
 This is the look of the game. The block under "The prompt block" goes in front of every image
 request. [README.md](README.md) explains how we make and cut the art.
 
-The sheets in `assets/` are still in the old look (muted, "minimal" sprites), which didn't work
-out. They get redrawn in this style, starting with the first three depths. Don't use them as a
+What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
+(`halls.png`: the floor, walls, glowing fungus, glowing walls) and the monuments
+(`monuments.png`: a colossal statue, a pillar and a snapped pillar),
+under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
+icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
+sprites), which didn't work out. They get redrawn in this style next. Don't use them as a
 style reference.
 
 ## In one sentence
@@ -26,7 +30,8 @@ crooked edge or a lumpy clump of moss feels found rather than made, which suits 
 - **Light does most of the work.** Where light falls and where it doesn't says more than any
   sprite detail, so a simple sprite in good light beats a detailed one.
 - **When a tool adds definition, take it away.** Image models (Gemini, PixelLab) push toward
-  outlines, shading and detail. Ask for silhouettes and flat colour, then simplify what comes back.
+  shading and detail. Ask for silhouettes and flat colour, then simplify what comes back. The
+  one thing we keep is the dark outline around a character (see "Characters").
 
 Hyper Light Drifter and Risk of Rain both work this way: very few pixels, and you still get the
 idea at once.
@@ -96,11 +101,21 @@ dark is just hard to look at; what makes it beautiful is the glow of fungus, run
 orc steel. Light falls off in visible steps, like pixel art, not in a smooth gradient, and it
 can lift what it falls on above how it's drawn.
 
-**For now nothing is darkened** (`base_light` is `#FFFFFF` in `game_config.toml`): the floor is
-a lighter navy so a room reads on its own, and the lights pool colour on top. Once the dungeon
-is full of glowing things (fungus, runes, braziers, lit doorways), bring the base light down,
-a step at a time, and only as far as the rooms still look inviting. Darker than the glow can
-fill, and the room disappears.
+**The halls are dark now.** `[lighting]` in `game_config.toml` sets it:
+
+- `base_light = "#3C4A78"`: where no light falls, a dusky blue is left, dark enough that the
+  lights matter and light enough that you still see the shape of a room you're standing in.
+- `light_steps = 16`: how many steps a light falls off in.
+- `edge_dark = 0.4`: the edges of the view are darker than the middle, so the eye rests on the
+  dwarf and the room around them.
+
+The light is drawn in two layers (`client/webgl_lighting.js`): one darkens the view, the other
+lifts what a light falls on above how it's drawn, so a lit sprite glows rather than clipping.
+
+Each room needs something glowing in it, or it sinks into the dark: the fungus along its walls,
+glowing crystals on a wall face, the fungus on a monument. We got here a step at a time: `#34406A`
+was too dark (a dwarf nearly vanished between lights). Before taking the base light down
+further, add more glow; darker than the glow can fill, and the room disappears.
 
 Each kind of light says who it belongs to:
 
@@ -112,22 +127,42 @@ Each kind of light says who it belongs to:
 - **Glowing things are not dimmed.** A fungus cap, a rune line or an orc's eye stays bright in
   the dark part of the screen, because it is the light.
 
-Decor gives light with `light_color` on its object, like the fungus does. Glowing pixels that
-the darkness doesn't cover come with the first dark base light; while nothing is darkened, they
-need nothing.
+What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
+little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
+each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
+`light_color`, `light_radius` and `light_intensity`. Everything else, the spores drifting up
+from fungus and a monument's teal included, is drawn under the light like any sprite: the dark
+dims it, and it glows where its own light or another's falls on it.
 
 ## Scale and the grid
 
-The game keeps its 32×32 tiles and its 10×10 view. The grid must not show:
+The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. What we do:
 
-- **Big decor:** pillars, statues, fungus trees, doorways and orc machines span 2 to 4 tiles
-  and stand in front of the floor and walls. A room has one or two big pieces, not a field of
-  one-tile props.
-- **Floors that ignore the tile edges:** large flagstones that run across tiles, moss patches
-  and cracks that cross seams, darker worn paths. Every floor tile must still join every other
-  without a visible seam.
-- **Ragged walls:** wall tops and faces break up with missing blocks, roots and moss, so a
-  wall reads as a ruin rather than a row of identical squares.
+- **Floors of big flagstones.** Each stone is two squares by two, cut into its four squares,
+  and the game lays them staggered like bricks, picking each stone's look (cracked, worn,
+  mossy) from its position. The joints run on a bigger grid than the squares', so the squares
+  don't show. Every stone still joins every other without a seam.
+- **Decor off the grid.** A clump of fungus slides up to a few art pixels off its square and
+  spills into the next; smaller sprigs scatter on the floor around it; a wall's glow slides a little along its face. Every shift is a whole number of
+  art pixels, so the art stays on its own grid, and nothing slides onto a wall's top.
+- **The same room for everyone.** Where decor sits, which stone goes where and which walls
+  glow all come from the square's position, never from chance in the client, so every player
+  sees the same room and it doesn't jump as the view moves. Which squares hold fungus
+  and monuments is the server's call, because monuments change the rules.
+- **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
+  of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
+  off over their rubble. A monument stands on a few solid squares and its picture rises over
+  the squares behind, over whoever stands there; while something stands behind it, it turns
+  see-through, so it never hides an orc, a chest or the stairs. It lights the floor round its
+  foot, and that light lifts the fungus on it.
+- **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
+  and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
+  fungus grows at their foot.
+
+Still to come: more big pieces (fungus trees, carved doorways, orc machines, a toppled
+statue), rune panels, and wall faces broken up with missing blocks and roots, so a
+wall reads as a ruin rather than a row of the same squares. A room has one or two big pieces,
+not a field of one-tile props.
 
 ## Decor and things you can use
 
@@ -139,13 +174,16 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
   and the strongest contrast in the room. Decor stays in the room's own colours (stone, moss,
   teal glow, and orc iron and red) and never uses those accents.
 - **Things you can use stand clear.** They fill one tile, sit on the floor with a clean
-  silhouette and nothing growing over them. Decor sits against walls and in corners, is
-  overgrown, and is often bigger than a tile.
+  silhouette and nothing growing over them. Decor sits against walls, in corners or in a set
+  pattern (a pair of pillars), is overgrown, and is often bigger than a tile.
 - **Things you can use catch the light.** A small glint that comes and goes marks them; decor
   never glints.
 - **Decor leads you; it doesn't stand in.** A trail of fungus light can lead to a side room or a
   chest, but nothing in the decor is shaped like an item you could pick up.
 - **The mimic is the one deliberate lie.** It looks exactly like a chest, and that's the joke.
+- **Terrain says what it does by what it is.** Some decor changes how a room plays: pillars and
+  statues are solid, so you fight around them. It stays in the room's colours like any decor,
+  and its shape tells you what it does: a pillar is plainly in the way. It never glints.
 
 ## Characters
 
@@ -153,10 +191,19 @@ Characters are small and very simple: a silhouette and one signature color, almo
 You recognise a character by shape and color, not detail. Three-quarter view, facing left;
 the game mirrors a sprite to face right.
 
-- **Dwarves:** short and wide, about 12 to 14 art pixels tall in their 16-pixel tile, so they
-  look small in the halls. A rounded mass of beard, a hood or helmet, a weapon. No eyes, mouth or facial
-  detail; at most a dark gap under the helmet. Each player has their own signature colour on a
-  cloak or hood: orange, crimson, azure or violet. Orange stands out most against the blue
+- **Characters have a dark outline; the world doesn't.** Dwarves, orcs and beasts are edged
+  in a one-pixel dark line, mostly black steel (`#1E1D25`) and steel (`#3E3F4C`). It can break
+  where a bright part (a cloak, a beard, a blade) sits on the edge, so that part catches the
+  light. It keeps a character readable on the lit floor among the glowing fungus, where colour
+  alone sank in. The orcs came out of Gemini with it, we kept them, and the dwarves were
+  redrawn to match. Floors, walls, growth, decor and items have no outline: they're shaped
+  by colour and value, and an outline would cut them out of the room.
+
+- **Dwarves:** short and wide, 14 art pixels tall in their 16-pixel tile, so they look small
+  in the halls. A steel helmet, a big white beard, dark steel armour, a one-sided axe held out
+  to the side, and a cloak. No eyes, mouth or facial detail; at most a dark gap under the
+  helmet. All four are one figure with the cloak recoloured, so players tell them apart by
+  colour alone, never by kit: orange, crimson, azure or violet. Orange stands out most against the blue
   dark, so the first player gets it. Crimson is flat cloth and never glows, which keeps it apart
   from the orcs' red-hot light. Beards are bone, a step brighter than the stone, so they stay
   white under any light.
@@ -167,8 +214,9 @@ the game mirrors a sprite to face right.
   pipes that glow red-hot. They fight with heavy machine-made blades, cleavers, hammers and
   chain weapons. Not medieval: no fur, no horned helmets, no wooden shields, no rags. No guns
   either. Their eyes and vents are their only bright pixels, so they read as dark iron shapes
-  with red light, watching from the dark. Rank shows in size and armour: a squire is small with
-  scraps of plate, the warchief is huge and fully armoured.
+  with red light, watching from the dark. Rank shows in size and armour: a squire is small
+  (11 or 12 art pixels) with olive skin showing and scraps of plate, a warrior is 14 to 16 in
+  blackened plate, and the warchief fills his tile, huge and fully armoured.
 - **Beasts:** their own shape first (the rat low and long, the troll a hulking mass), in the
   room's colours with one accent.
 
@@ -179,10 +227,11 @@ the game mirrors a sprite to face right.
   pixel sizes made the old art look off, so nothing is drawn at 32, and nothing at 32 is shrunk
   down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has to be
   suggested rather than defined; at 32 every empty spot invites another buckle.
-- **Sizes, in art pixels:** a dwarf about 12 to 14 tall, an orc about 14 to 16 (a warchief can
-  overflow his tile), an item icon within 12×12 so it has a margin, big decor 2 to 4 tiles
-  (32 to 64 art pixels).
-- **No outline.** Shapes are separated by color and value.
+- **Sizes, in art pixels:** a dwarf 14 tall, an orc squire 11 or 12, an orc warrior 14 to 16
+  (a warchief can overflow his tile), an item icon within 12×12 so it has a margin, big decor
+  2 to 4 tiles (32 to 64 art pixels).
+- **Outlines on characters only.** A one-pixel dark outline around dwarves, orcs and beasts;
+  everything else is separated by color and value.
 - **Flat areas, few shades.** Each material has a base color, one shadow, and a highlight
   only where light hits.
 - **No dithering or noise.** Texture comes from shapes (blocks, cracks, clumps of moss,
@@ -225,15 +274,20 @@ Still to be decided, in its own section. The status panel and menus get their ow
 
 ## How we get there
 
-1. **Mock one room first.** Floor, walls, two pillars (one broken), fungus, a rune panel, a
-   dwarf and two orcs, at game size and with the lighting. Judge the style on that screen, not
-   on single sprites.
-2. **Try PixelLab for the tiles and characters.** It draws pixel art at its final size and
-   makes floor and wall tilesets that join up. Compare its room with a Gemini one.
-3. **Keep a golden set.** The first 5 or 6 sprites we're happy with go into
-   `tools/style_reference.py`'s `SHEETS`, so every later request attaches them and every new
-   sprite is judged against them. Until then the reference image holds only the palette.
-4. **Then replace the sheets,** depth by depth.
+1. **Judge it in the game.** Depth 1 is the mock room now: the floor, walls, fungus, the
+   monuments, the dwarves and orcs, at game size and under the lighting. Judge new art
+   there, next to what's already in, not on single sprites.
+2. **Characters and monuments from Gemini, the halls by hand.** The orcs and dwarves were drawn
+   by Gemini and cut with `tools/cut_sprites.py`; the monuments came back at their true size
+   (one image pixel per art pixel) and only needed `tools/scale_art.py`. Floors, walls and
+   small decor that must join exactly or sit on the floor art are drawn pixel by pixel in
+   `tools/draw_halls.py`, in the palette's colours. Big decor is drawn by Gemini: ask for it
+   with our halls art attached, and say how big it is next to a dwarf.
+3. **Keep a golden set.** The dwarves and orcs are in `tools/style_reference.py`'s `SHEETS`, so
+   every request attaches them and every new sprite is judged against them. Add a sheet there
+   once we're happy with it in the game.
+4. **Then replace the rest,** depth by depth: the beasts, objects, flames, item icons, the shop,
+   the machines and the stairs.
 
 ## What never goes to an image model
 
@@ -246,7 +300,8 @@ Only our own art goes in as a reference.
 
 ## Things Gemini gets wrong
 
-- It adds a dark outline. Say "no outline" again in the request when it matters.
+- It adds a dark outline to everything. Characters keep it; for tiles, decor and items say
+  "no outline" again in the request.
 - It drifts off the grid: pixels of mixed sizes, or soft edges. Ask for "every art pixel the
   same size, aligned to one grid".
 - It draws its own pixel size. Asked for "32x32 cells" it drew 40 or 48 pixel cells; saying
@@ -267,13 +322,13 @@ Only our own art goes in as a reference.
 Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the vast, dark, ruined halls of a lost dwarf kingdom, overgrown by glowing fungus and now held by an industrial orc army. Lonely and grand. Not cute, not gory. Follow it exactly.
 
 - True low-resolution pixel art at 16 art pixels per tile: a character or item fits a 16 by 16 cell, nothing finer. Suggest shapes with very few pixels; no fine detail, no faces, no texture. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
-- No outline. Never a dark line around a shape; shapes are separated by color and value only.
+- Outlines on characters only: a dwarf, orc or beast has a one-pixel dark outline in black steel (#1E1D25). Floors, walls, plants, decor and items have no outline; their shapes are separated by color and value only.
 - Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
 - Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
 - Two hues carry the world: warm sandstone and cold teal glow, on deep navy stone floors. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
 - Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
-- Characters are small and very simple: a silhouette and one signature color, no eyes, mouth or facial detail. Three-quarter view facing left.
-- A dwarf is about 12 to 14 pixels tall in its 16-pixel cell, short and wide: a rounded mass of beard, a hood or helmet, a weapon, and a cloak or hood in its signature color.
+- Characters are small and very simple: a silhouette and one signature color, no mouth or facial detail. Three-quarter view facing left.
+- A dwarf is 14 pixels tall in its 16-pixel cell, short and wide: a steel helmet, a big white beard, dark steel armour, a one-sided axe held out to the side, and a cloak in its signature color.
 - An orc is about 14 to 16 pixels tall, broad and hunched, angular: heavy plate of blackened steel, big shoulder plates, a visored helmet, vents and pipes glowing red-hot, red eyes, a heavy machine-made blade, cleaver or hammer. Not medieval: no fur, no horns, no wooden shields, no rags. No guns.
 - Things a player can use (chests, items, gold, potions, shrines): one tile, a clean silhouette, bright accent colors and the strongest contrast; nothing growing over them. Decor never uses the accent colors.
 - No gore: no corpses, no blood sprays. No sci-fi: no screens, no glitch effects, no scanlines.

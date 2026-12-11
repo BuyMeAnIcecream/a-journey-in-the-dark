@@ -129,14 +129,14 @@
         return true;
     }
 
-    // Draw the menu (or clear it) on the overlay canvas. `toScreen(x, y)` gives a map square's
-    // top-left corner in canvas pixels; `sprite(objectId)` gives { sheet, sx, sy } or null.
+    // Draw the menu, if one is open, on the overlay canvas, over what's already there.
+    // `toScreen(x, y)` gives a map square's top-left corner in canvas pixels; `sprite(objectId)`
+    // gives { sheet, sx, sy } or null.
     function draw(ctx, state, myId, toScreen, tile, sprite) {
         // The canvas may be drawn at 2x for sharp text; work in game pixels
         const scale = ctx.getTransform().a || 1;
         const W = ctx.canvas.width / scale;
         const H = ctx.canvas.height / scale;
-        ctx.clearRect(0, 0, W, H);
         const feature = findFeature(state);
         if (!feature) return;
         const me = findMe(state, myId);

@@ -528,7 +528,7 @@ class GameObjectEditor:
                 {"name": "light_color", "field_type": "Option<String>", "optional": True, "default": None, "show_for_types": ["character", "effect", "decor"], "label": "Light colour (#RRGGBB)"},
                 {"name": "light_radius", "field_type": "Option<f32>", "optional": True, "default": "2.0", "show_for_types": ["character", "effect", "decor"], "label": "Light radius (squares)"},
                 {"name": "light_intensity", "field_type": "Option<f32>", "optional": True, "default": "1.0", "show_for_types": ["character", "effect", "decor"], "label": "Light strength (1.0 is full)"},
-                {"name": "scatter_percent", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["decor"], "label": "Scattered around fungus, % of squares"},
+                {"name": "scatter_percent", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["decor"], "label": "Scattered: % of squares it can grow on"},
                 {"name": "spore_color", "field_type": "Option<String>", "optional": True, "default": None, "show_for_types": ["decor"], "label": "Spore colour (#RRGGBB)"},
                 {"name": "healing_power", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["consumable"], "label": "Healing Power"},
                 {"name": "sprites", "field_type": "Vec<SpriteCoord>", "optional": False, "default": "[]", "show_for_types": [], "label": "Sprites"},

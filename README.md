@@ -24,6 +24,8 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
 - **Lighting.** The halls are dark navy; the light comes from what's in them. Glowing fungus, the orcs' red-hot armour, fires and each dwarf's small lamp pool their own coloured light, falling off in visible steps, one art pixel at a time, and lifting what it falls on above how it's drawn. The base light under it all is `[lighting]` in `game_config.toml`: `base_light` is a colour, how much of each of red, green and blue is left where no light falls (`#FFFFFF` would darken nothing), `light_steps` how many steps the light falls off in, and `edge_dark` how much darker the edges of the view are than its middle (0 to 1). A character, effect or decor gives light with `light_color`, `light_radius` (in squares) and `light_intensity` (1.0 is full).
 - **Glowing fungus.** Rooms grow clusters of teal fungus along their walls, each clump giving light. Smaller sprigs (`fungus_sprig`) grow on the room floor touching it, on `scatter_percent` of those squares. Both are floor, walked over like any other, and never grow in a doorway or a corridor. The server picks the squares; the client draws each clump and sprig off the grid, spilling into the next square but never onto a wall, and lets spores (`spore_color`) drift up out of the fungus. Where each sits comes from its square's position, so every player sees the same room. Each depth sets how much with `fungus_percent`, the chance a room's floor square beside a wall grows it (none if left out). The look it serves is in [docs/art/style-guide.md](docs/art/style-guide.md).
+- **Monuments.** The fallen dwarves' great works stand in the big rooms. Once a run, in the middle of one room, a colossal statue of their king, five squares tall: the run picks its depth at random when it starts, and the depth a room big enough for it. Elsewhere, pairs of massive pillars either side of the middle with three squares of floor between them, each one whole or snapped off over its rubble. Moss and glowing fungus have grown over them, and their teal glows in the dark. They are solid (a statue covers three squares by two, a pillar three by one): you fight around them, and a monster has to go round too. Each has floor all round it, so it never touches a wall, a doorway or another monument, and nothing is ever cut off; a room without the space gets none. A monument rises over the squares behind it, over whoever stands there, and turns see-through while anything stands behind it, so it never hides an orc, a chest or the stairs. Each depth sets the chance a room gets pillars with `pillar_percent` (none if left out) and whether it may hold the king's statue with `statue = true` (the run picks one of those depths). A monument object has `width` (squares across), `depth` (rows of floor it stands on, solid) and `height` (squares tall its picture is), and its sprite is the top left square of a picture that size.
+- **Glowing walls.** Here and there teal crystals, climbing fungus or a vein of light break out of a wall's face, each giving a little light (`wall_glow`), on `scatter_percent` of the wall faces with fungus growing at their foot, where it has climbed the wall. Looks only; which walls glow comes from their position, so every player sees the same ones.
 
 ## Running it
 
@@ -59,7 +61,7 @@ Games live in the server's memory, so it runs as one instance, and every deploy 
 
 ### Sprites
 
-The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the sheets below are still in the old look and get redrawn in it, depth by depth.
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the dwarves, the orcs and the halls are in it, and the other sheets below are still in the old look and get redrawn in it, depth by depth.
 
 All of the game's art is its own. Each sheet in `assets/` is cut from a generated source image in `art/`, which sits next to the prompt that made it:
 
@@ -68,7 +70,8 @@ All of the game's art is its own. Each sheet in `assets/` is cut from a generate
 | `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | `art/dwarves-16-source.png`, made in Gemini from `art/dwarves-16-source.prompt.txt` in the orcs' chat, so they match the orcs; all four are the same figure with the cloak recoloured | `tools/cut_sprites.py art/dwarves-16-source.png assets/dwarves.png --grid 64x16 --same-scale --scale 2` |
 | `orcs.png` | two orc warriors (a cleaver, a hammer), three squires (a blade, a pipe, a chain), the warchief; in the new look, 16 art pixels a square | `art/orcs-16-source.png`, made in Gemini from `art/orcs-16-source.prompt.txt` with `art/orcs-16-reference.png` attached | `tools/cut_sprites.py art/orcs-16-source.png assets/orcs.png --grid 96x16 --same-scale --scale 2` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
-| `halls.png` | the floor, three big flagstones two squares by two, each cut into its four squares (the game lays them staggered like bricks so the floor doesn't show the grid); four clumps of glowing fungus and three sprigs, on nothing so the game can lay them over the floor; the wall pieces: three wall tops, four sandstone front faces, three lit rims and the shadow under a face. The art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
+| `halls.png` | the floor, three big flagstones two squares by two, each cut into its four squares (the game lays them staggered like bricks so the floor doesn't show the grid); four clumps of glowing fungus and three sprigs, on nothing so the game can lay them over the floor; the wall pieces: three wall tops, four sandstone front faces, three lit rims and the shadow under a face; three kinds of glow for a wall's face. The art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
+| `monuments.png` | the monuments, each a picture three squares wide: a statue of a dwarf king five squares tall, a pillar four tall and a snapped pillar three tall, overgrown with moss and glowing fungus. In the new look, 16 art pixels a square | `art/monuments-source.png`, drawn by Gemini at its true size | `python3 tools/scale_art.py art/monuments-source.png assets/monuments.png` |
 | `dungeon.png` | the stairs; the old floors and wall pieces on it are no longer used | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
@@ -132,7 +135,7 @@ client/
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
 ├── sleep_marks.js     the "z" over a monster asleep in an alcove
-├── decor.js           fungus off the grid, the sprigs around it and its drifting spores
+├── decor.js           fungus off the grid, the sprigs and spores, glowing walls, where monuments stand
 ├── sound.js           sound effects (M mutes)
 └── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
@@ -140,7 +143,8 @@ tools/
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
 ├── cut_tiles.py       cuts the generated map tiles into dungeon.png
-├── draw_halls.py      draws the floor, the glowing fungus and the walls into halls.png
+├── draw_halls.py      draws the floor, fungus, walls and wall glow into halls.png
+├── scale_art.py       turns art Gemini drew at its true size into a sheet (monuments.png)
 ├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite

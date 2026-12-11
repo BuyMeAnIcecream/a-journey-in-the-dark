@@ -198,6 +198,83 @@ y = 1
 
 
 [[game_objects]]
+id = "wall_glow"
+name = "Glowing wall growth"
+object_type = "decor"
+walkable = false
+sprite_sheet = "halls.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 1.8
+light_intensity = 0.8
+scatter_percent = 60
+[[game_objects.sprites]]
+x = 0
+y = 5
+
+[[game_objects.sprites]]
+x = 1
+y = 5
+
+[[game_objects.sprites]]
+x = 2
+y = 5
+
+
+[[game_objects]]
+id = "pillar"
+name = "Pillar"
+object_type = "decor"
+walkable = false
+sprite_sheet = "monuments.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.7
+width = 3
+depth = 1
+height = 4
+[[game_objects.sprites]]
+x = 3
+y = 1
+
+[[game_objects]]
+id = "pillar_broken"
+name = "Broken pillar"
+object_type = "decor"
+walkable = false
+sprite_sheet = "monuments.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.8
+width = 3
+depth = 1
+height = 3
+[[game_objects.sprites]]
+x = 6
+y = 2
+
+
+[[game_objects]]
+id = "statue"
+name = "Statue of a dwarf king"
+object_type = "decor"
+walkable = false
+sprite_sheet = "monuments.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 3.5
+light_intensity = 0.9
+width = 3
+depth = 2
+height = 5
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
 id = "player"
 name = "Player Character"
 object_type = "character"
@@ -950,6 +1027,8 @@ heal_percent = 25
 [[levels]]
 level_number = 1
 fungus_percent = 25
+pillar_percent = 70
+statue = true
 name = "The Upper Halls"
 min_rooms = 5
 max_rooms = 7
@@ -965,6 +1044,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 [[levels]]
 level_number = 2
 fungus_percent = 30
+pillar_percent = 75
+statue = true
 name = "The Deep Mines"
 min_rooms = 6
 max_rooms = 8
@@ -980,6 +1061,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 [[levels]]
 level_number = 3
 fungus_percent = 35
+pillar_percent = 80
+statue = true
 name = "The Warchief's Hall"
 min_rooms = 7
 max_rooms = 9

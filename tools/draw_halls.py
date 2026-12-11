@@ -22,6 +22,8 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
               lip, then big sandstone blocks. Two plain, one cracked, one with moss hanging
               from the lip.
 
+    (0..2,5)  glow on a wall's face, laid over it: crystals, climbing fungus, a lit vein
+
 The map is seen from above and a little from the south; game.js picks each wall square's piece
 from its neighbours. The colours are the new palette's, in tools/pixel_art.py. Run from anywhere:
     python3 tools/draw_halls.py
@@ -206,9 +208,40 @@ def walls():
     return [wall_top(0), wall_top(1), wall_top(2), rim('north'), rim('west'), rim('east'), shadow()]
 
 
+def wall_glow(look):
+    """Something glowing on a wall's face, laid over it: teal crystals breaking out of the lower
+    course, fungus climbing it, or a vein of light in a crack"""
+    glow = Square()
+    if look == 0:
+        glow.stamp([
+            "....c.....",
+            "...gG..c..",
+            "...gG.gG..",
+            ".c.gGmgGc.",
+            "gG.gGmgGgG",
+            "gGmmmmmmgG",
+        ], 3, 10)
+    if look == 1:
+        glow.stamp([
+            ".gg.......",
+            "gGGg..gg..",
+            ".mm..gGGg.",
+            ".m....mm..",
+            "Mm.gg..m..",
+            "MmgGGgMm..",
+            "MMMmmMMMM.",
+        ], 4, 9)
+    if look == 2:
+        glow.dots([(11, 5), (10, 6), (10, 7), (9, 8), (8, 9), (8, 10), (7, 11), (6, 12), (6, 13)], 'g')
+        glow.dots([(10, 6), (8, 9), (6, 12)], 'G')
+        glow.dots([(9, 8)], 'c')
+    return glow
+
+
 def main():
     cracked, worn, mossy = floors()
-    write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)], mossy])
+    write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)],
+                        mossy, [wall_glow(look) for look in range(3)]])
 
 
 if __name__ == '__main__':

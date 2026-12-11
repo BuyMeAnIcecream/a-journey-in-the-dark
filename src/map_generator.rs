@@ -12,6 +12,10 @@ use crate::ai::AGGRO_RANGE;
 
 /// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
 const FUNGUS_ID: &str = "fungus";
+/// The monuments that stand in big rooms: the king's statue on one depth a run, and pillars as
+/// much as `pillar_percent`, each one of these at random
+const STATUE_ID: &str = "statue";
+const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
 /// The smaller growth scattered around the fungus, as much as its own `scatter_percent`
 const SPRIG_ID: &str = "fungus_sprig";
 
@@ -32,15 +36,23 @@ pub struct MapGenerator;
 
 impl MapGenerator {
     /// A new map with its monsters, chests and stairs (or boss) placed. Closed chests are in
-    /// `dungeon.blocked`, so monsters walk around them.
+    /// `dungeon.blocked`, so monsters walk around them. With `statue`, the run's king's statue
+    /// stands in one of its rooms.
     pub fn generate_map(
         tile_registry: &TileRegistry,
         object_registry: &GameObjectRegistry,
         level_config: Option<&LevelConfig>,
+        statue: bool,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
         let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
+        // Monuments first, so fungus grows at their feet
+        if let Some(depth) = level_config {
+            let pillars: Vec<&GameObject> = PILLAR_IDS.iter().filter_map(|id| object_registry.get_object(id)).collect();
+            let statue = object_registry.get_object(STATUE_ID).filter(|_| statue);
+            dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
+        }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);
             if let Some(sprig) = object_registry.get_object(SPRIG_ID) {
@@ -253,3 +265,4 @@ fn room_floor<'a>(dungeon: &'a Dungeon, room: &Room) -> impl Iterator<Item = (us
         .flat_map(move |y| (x0..x0 + w).map(move |x| (x, y)))
         .filter(|&(x, y)| dungeon.is_walkable(x, y))
 }
+
