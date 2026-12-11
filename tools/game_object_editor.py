@@ -528,6 +528,8 @@ class GameObjectEditor:
                 {"name": "light_color", "field_type": "Option<String>", "optional": True, "default": None, "show_for_types": ["character", "effect", "decor"], "label": "Light colour (#RRGGBB)"},
                 {"name": "light_radius", "field_type": "Option<f32>", "optional": True, "default": "2.0", "show_for_types": ["character", "effect", "decor"], "label": "Light radius (squares)"},
                 {"name": "light_intensity", "field_type": "Option<f32>", "optional": True, "default": "1.0", "show_for_types": ["character", "effect", "decor"], "label": "Light strength (1.0 is full)"},
+                {"name": "scatter_percent", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["decor"], "label": "Scattered: % of squares it can grow on"},
+                {"name": "spore_color", "field_type": "Option<String>", "optional": True, "default": None, "show_for_types": ["decor"], "label": "Spore colour (#RRGGBB)"},
                 {"name": "healing_power", "field_type": "Option<u32>", "optional": True, "default": None, "show_for_types": ["consumable"], "label": "Healing Power"},
                 {"name": "sprites", "field_type": "Vec<SpriteCoord>", "optional": False, "default": "[]", "show_for_types": [], "label": "Sprites"},
                 {"name": "interactable", "field_type": "Option<InteractableData>", "optional": True, "default": None, "show_for_types": ["chest"], "label": "Interactable"},
@@ -1362,10 +1364,10 @@ class GameObjectEditor:
                     self.current_object["speed"] = None
                 if "properties" in self.current_object and "speed" in self.current_object["properties"]:
                     del self.current_object["properties"]["speed"]
-            elif key in ("light_color", "light_radius", "light_intensity"):
-                # Lights are top-level; an empty field means no light (or the default)
+            elif key in ("light_color", "spore_color", "light_radius", "light_intensity"):
+                # Lights and spores are top-level; an empty field means none (or the default)
                 val = var.get().strip()
-                if key == "light_color":
+                if key in ("light_color", "spore_color"):
                     self.current_object[key] = val if val and val.lower() != "none" else None
                 else:
                     try:
@@ -1403,7 +1405,7 @@ class GameObjectEditor:
                 if not val or val.lower() == "none":
                     # Only set to None if this is an optional field (not required)
                     # For required int fields, use 0 as default
-                    self.current_object[key] = None if key in ["health", "attack", "defense", "attack_spread_percent", "crit_chance_percent", "crit_damage_percent", "healing_power"] else 0
+                    self.current_object[key] = None if key in ["health", "attack", "defense", "attack_spread_percent", "crit_chance_percent", "crit_damage_percent", "healing_power", "scatter_percent"] else 0
                 else:
                     try:
                         self.current_object[key] = int(val)

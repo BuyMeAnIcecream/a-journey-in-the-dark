@@ -163,6 +163,22 @@ impl GameObjectSchema {
                 label: Some("Squares tall its picture is (a monument)".to_string()),
             },
             FieldSchema {
+                name: "scatter_percent".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Scattered: % of squares it can grow on".to_string()),
+            },
+            FieldSchema {
+                name: "spore_color".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Spore colour (#RRGGBB)".to_string()),
+            },
+            FieldSchema {
                 name: "gold_min".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

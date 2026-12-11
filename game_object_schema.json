@@ -187,6 +187,26 @@
       "label": "Squares tall its picture is (a monument)"
     },
     {
+      "name": "scatter_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Scattered: % of squares it can grow on"
+    },
+    {
+      "name": "spore_color",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Spore colour (#RRGGBB)"
+    },
+    {
       "name": "gold_min",
       "field_type": "Option<u32>",
       "optional": true,
