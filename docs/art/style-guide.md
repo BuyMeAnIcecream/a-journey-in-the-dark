@@ -130,10 +130,9 @@ Each kind of light says who it belongs to:
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
 little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
 each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
-`light_color`, `light_radius` and `light_intensity`. Specks that are only light, like the
-spores drifting up from fungus, are drawn above the darkness (on the `uiOverlay` canvas), so
-nothing dims them. So are a monument's glowing pixels: any pixel in one of `[lighting]`'s
-`glow_colors` is drawn again above the dark.
+`light_color`, `light_radius` and `light_intensity`. Everything else, the spores drifting up
+from fungus and a monument's teal included, is drawn under the light like any sprite: the dark
+dims it, and it glows where its own light or another's falls on it.
 
 ## Scale and the grid
 
@@ -154,10 +153,11 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over
   the squares behind, over whoever stands there; while something stands behind it, it turns
-  see-through, so it never hides an orc, a chest or the stairs. Its teal (the `glow_colors`)
-  is drawn above the dark, so the fungus on it glows, and it lights the floor round its foot.
+  see-through, so it never hides an orc, a chest or the stairs. It lights the floor round its
+  foot, and that light lifts the fungus on it.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
-  and a shadow at their foot. Some faces glow with crystals or climbing fungus.
+  and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
+  fungus grows at their foot.
 
 Still to come: more big pieces (fungus trees, carved doorways, orc machines, a toppled
 statue), rune panels, and wall faces broken up with missing blocks and roots, so a

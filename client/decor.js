@@ -2,8 +2,9 @@
 // their squares, spores drift up out of the fungus, and some wall faces glow with crystals or
 // climbing fungus. Monuments (a statue, pillars) are laid out here too, one picture over all
 // their squares. The server says which squares hold fungus, sprigs and monuments; everything
-// here is looks only. Where each sits and which walls glow come from the square's position, so
-// every player sees the same room and it stays put as the view moves.
+// here is looks only. Walls glow only above fungus. Where each sits and which walls glow come
+// from the square's position, so every player sees the same room and it stays put as the view
+// moves.
 (function () {
     const ART_PX = BLOCK;        // one art pixel in game pixels (webgl_lighting.js): every shift lands on the art's grid
     const WALL_GLOW_ID = 'wall_glow';
@@ -53,7 +54,8 @@
     // size in game pixels, `isWall(x, y)` whether a square is wall, `isDecor(tile)` whether a
     // floor square grows decor (fungus, sprigs), and `object(id)` what an object needs here:
     // { frames, scatterPercent, sporeColor, shape } (`shape` a monument's { width, depth,
-    // height }; `scatterPercent` for the wall glow, the share of wall faces that glow).
+    // height }; `scatterPercent` for the wall glow, the share of wall faces with fungus at
+    // their foot that glow).
     function update(view, reach, square, tileAt, isWall, isDecor, object) {
         placed = [];
         const glow = object(WALL_GLOW_ID);
@@ -67,7 +69,7 @@
                         placed.push({ objectId: tile.tile_id, variant: tile.variant, x, y, kind: 'monument', ...shape });
                     }
                 } else if (isWall(x, y)) {
-                    if (!isWall(x, y + 1) && spot(x, y, 11) % 100 < glow.scatterPercent) {
+                    if (!isWall(x, y + 1) && fungusBelow(x, y, tileAt, isDecor) && spot(x, y, 11) % 100 < glow.scatterPercent) {
                         placed.push({
                             objectId: WALL_GLOW_ID,
                             variant: spot(x, y, 13) % Math.max(1, glow.frames),
@@ -90,6 +92,16 @@
                 }
             }
         }
+    }
+
+    // Whether fungus grows on the floor at the foot of the wall on (x, y), right below it or
+    // beside that: a wall glows only where the fungus has climbed it
+    function fungusBelow(x, y, tileAt, isDecor) {
+        for (let dx = -1; dx <= 1; dx++) {
+            const tile = tileAt(x + dx, y + 1);
+            if (tile && tile.walkable && isDecor(tile)) return true;
+        }
+        return false;
     }
 
     // Whether (x, y) is the top left square of the monument on it: monuments never touch, so
