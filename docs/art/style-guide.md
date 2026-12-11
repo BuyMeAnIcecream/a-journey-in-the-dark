@@ -194,7 +194,11 @@ the game mirrors a sprite to face right.
 - **No outlines, characters included.** Nothing gets a dark line around it: not a floor,
   a chest or a statue, and not a dwarf, an orc or a beast either. A figure's edge is its own
   colour against the room, and its darker shade goes inside the body, underneath and on the
-  side away from the light. That keeps everything in one world instead of cut out and laid
+  side away from the light.
+  An outline is a ring of a darker colour running round the outside of a shape, on its lit
+  side as well as its shadow side. Dark shading inside the shape is not one, and neither is
+  shadow that reaches the edge underneath or away from the light: the test is whether the lit
+  side of the figure meets the room in its own colour. That keeps everything in one world instead of cut out and laid
   on top. The giant rat and the troll were drawn this way; the dwarves and orcs still carry
   some dark edge pixels from earlier art and lose them when they are next redrawn.
 
