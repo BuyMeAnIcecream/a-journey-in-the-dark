@@ -1,74 +1,145 @@
-//! A test room for trying the room features by hand. Start the server with `SANDBOX=1` and
-//! every new game opens in one room with every kind of feature, a chest and a mimic, and each
-//! dwarf arrives with gold and items to spend. The stairs lead on to the real depth 2.
+//! A test room for trying the room features by hand and for seeing every sprite in the game
+//! in place. Start the server with `SANDBOX=1` and every new game opens in one hall with every
+//! kind of feature and chest, every monster, consumable, item and piece of decor in the config,
+//! and each dwarf arrives with gold and items to spend. The monsters stand still to be looked at.
+//! The stairs lead on to the real depth 2.
+//!
+//! Everything shown comes from `game_config.toml`, in its order, so a new monster, item or
+//! decor object shows up here without any change to this file.
 
 use rand::seq::SliceRandom;
 
 use super::GameState;
 use crate::chest::Chest;
 use crate::config::GameConfig;
+use crate::consumable::Consumable;
 use crate::dungeon::{Dungeon, Room};
+use crate::entity::{Entity, EntityController};
 use crate::feature::FeatureKind;
+use crate::game_object::GameObject;
+use crate::tile::Tile;
 
 /// What each dwarf arrives with in the test room: plenty for many gambling pulls, and items
 /// for the anvil to take.
 const SANDBOX_GOLD: u32 = 500;
 const SANDBOX_ITEMS: [&str; 3] = ["match_box", "loaded_die", "porcupine_vest"];
 
+/// The hall: walls round a room from (2, 2) to (37, 24). The dwarves start in its top left
+/// corner (the first floor square, see `Dungeon::start`), clear of everything on show.
+const WIDTH: usize = 40;
+const HEIGHT: usize = 27;
+const ROOM: Room = Room { x: 2, y: 2, width: 36, height: 23 };
+/// Where each row of things on show starts; they run left to right with a square between them
+const FIRST_X: usize = 4;
+const LAST_X: usize = 36;
+const FEATURE_ROW: usize = 4;
+const MONSTER_ROW: usize = 8;
+const CONSUMABLE_ROW: usize = 11;
+/// Items take two rows if they need them
+const ITEM_ROW: usize = 14;
+const MONUMENT_ROW: usize = 19;
+/// Walkable decor (fungus, puddles) lies in patches along the bottom wall, right of the monuments
+const DECOR_ROW: usize = 24;
+const DECOR_FIRST_X: usize = 22;
+const STAIRS: (usize, usize) = (35, 21);
+/// One of each gold object at these amounts shows its coin, small stack and big stack
+const GOLD_AMOUNTS: [u32; 3] = [1, 3, 5];
+/// The monster that only ever appears out of a chest: it's on show as the mimic chest
+const MIMIC_ID: &str = "mimic";
+
 impl GameState {
     /// A game that starts in the test room instead of depth 1's map.
     pub fn sandbox(config: &GameConfig) -> Self {
         let mut game = Self::from_config(config);
         game.sandbox = true;
-        game.build_sandbox_room();
+        game.build_sandbox_room(&config.game_objects);
         game
     }
 
-    /// One walled room, no monsters. Along the top: a vending machine, a gambling machine, a
-    /// shrine, an anvil and a second shrine (a shrine works once). Below: a chest on the left
-    /// and a mimic in the middle. The stairs are in the bottom right corner.
-    fn build_sandbox_room(&mut self) {
-        let (width, height) = (30, 16);
-        let room = Room { x: 2, y: 2, width: 26, height: 12 };
-        let wall = self.tile_registry.get_wall_tiles().first().cloned()
-            .unwrap_or_else(|| self.tile_registry.get_wall_dirt_top());
-        let floors = self.tile_registry.get_walkable_tiles();
-        let mut rng = rand::thread_rng();
-        let tiles = (0..height)
-            .map(|y| (0..width).map(|x| {
-                let inside = (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y);
-                match floors.choose(&mut rng) {
-                    Some(floor) if inside => {
-                        let mut tile = floor.clone();
-                        tile.randomize_sprite();
-                        tile
-                    }
-                    _ => wall.clone(),
-                }
-            }).collect())
-            .collect();
-        self.dungeon = Dungeon { width, height, tiles, rooms: vec![room], blocked: Default::default() };
+    /// The hall, then everything on show in rows down it: the features and chests, the
+    /// monsters, the potions and gold, the items, and the monuments with fungus and puddles
+    /// by the bottom wall. `objects` is the config's list, which gives the order.
+    fn build_sandbox_room(&mut self, objects: &[GameObject]) {
+        self.dungeon = self.empty_hall();
         self.map_version += 1;
         self.entities.clear();
         self.consumables.clear();
         self.chests.clear();
         self.features.clear();
         self.fires.clear();
-        self.stairs_position = Some((26, 12));
+        self.stairs_position = Some(STAIRS);
         // Nothing grows when a friend joins
         self.solo_monsters = 0;
         self.solo_chests = 0;
         self.scaled_for_party = 1;
 
+        self.show_features_and_chests();
+        let of_type = |t: &'static str| objects.iter().filter(move |o| o.object_type == t);
+
+        let monsters = objects.iter().filter(|o| o.object_type == "character" && o.monster == Some(true) && o.id != MIMIC_ID);
+        for (i, (o, (x, y))) in monsters.zip(row(MONSTER_ROW, 3)).enumerate() {
+            let mut monster = Entity::from_object(o, format!("on_show_{i}"), x, y, EntityController::AI);
+            monster.facing_right = false;
+            self.entities.push(monster);
+        }
+
+        let gold = of_type("gold").flat_map(|o| GOLD_AMOUNTS.map(|amount| (o, amount)));
+        let piles = of_type("consumable").map(|o| (o, 0)).chain(gold);
+        for ((o, amount), (x, y)) in piles.zip(row(CONSUMABLE_ROW, 2)) {
+            self.consumables.push(Consumable::gold(x, y, o.id.clone(), amount));
+        }
+        for (o, (x, y)) in of_type("item").zip(row(ITEM_ROW, 2)) {
+            self.consumables.push(Consumable::new(x, y, o.id.clone()));
+        }
+
+        let decor: Vec<&GameObject> = of_type("decor").collect();
+        let mut x = FIRST_X;
+        for monument in decor.iter().filter(|o| !o.walkable && o.width.is_some()) {
+            if self.dungeon.raise(monument, x, MONUMENT_ROW) {
+                x += monument.width.unwrap_or(1) as usize + 2;
+            }
+        }
+        for (i, patch) in decor.iter().filter(|o| o.walkable).enumerate() {
+            let x = DECOR_FIRST_X + i * 5;
+            for x in x..(x + 3).min(LAST_X + 1) {
+                self.dungeon.tiles[DECOR_ROW][x] = Tile::from(*patch);
+            }
+        }
+    }
+
+    /// Walls all round, floor inside, each floor square one of the floor tiles at random.
+    fn empty_hall(&self) -> Dungeon {
+        let wall = self.tile_registry.get_wall_tiles().first().cloned()
+            .unwrap_or_else(|| self.tile_registry.get_wall_dirt_top());
+        let floors = self.tile_registry.get_walkable_tiles();
+        let mut rng = rand::thread_rng();
+        let inside = |x: usize, y: usize| (ROOM.x..ROOM.x + ROOM.width).contains(&x) && (ROOM.y..ROOM.y + ROOM.height).contains(&y);
+        let tiles = (0..HEIGHT)
+            .map(|y| (0..WIDTH).map(|x| match floors.choose(&mut rng) {
+                Some(floor) if inside(x, y) => {
+                    let mut tile = floor.clone();
+                    tile.randomize_sprite();
+                    tile
+                }
+                _ => wall.clone(),
+            }).collect())
+            .collect();
+        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default() }
+    }
+
+    /// Along the top: a vending machine, a gambling machine, a shrine, an anvil and a second
+    /// shrine (a shrine works once), then a chest, a mimic and an open chest.
+    fn show_features_and_chests(&mut self) {
         use FeatureKind::*;
         for (kind, x) in [(Shop, 6), (Gamble, 10), (Shrine, 14), (Anvil, 18), (Shrine, 22)] {
-            self.add_feature(kind, x, 5);
+            self.add_feature(kind, x, FEATURE_ROW);
         }
-        let chest = self.object_registry.random_of_type("chest").map(|o| o.id.clone());
-        for (i, (x, mimic)) in [(8, false), (14, true)].into_iter().enumerate() {
-            let Some(object_id) = chest.clone() else { break };
-            self.chests.push(Chest { id: format!("sandbox_chest_{i}"), x, y: 10, object_id, is_open: false, mimic });
-            self.dungeon.blocked.insert((x, 10));
+        let Some(object_id) = self.object_registry.random_of_type("chest").map(|o| o.id.clone()) else { return };
+        for (i, (x, mimic, is_open)) in [(27, false, false), (30, true, false), (33, false, true)].into_iter().enumerate() {
+            self.chests.push(Chest { id: format!("sandbox_chest_{i}"), x, y: FEATURE_ROW, object_id: object_id.clone(), is_open, mimic });
+            if !is_open {
+                self.dungeon.blocked.insert((x, FEATURE_ROW));
+            }
         }
     }
 
@@ -81,4 +152,13 @@ impl GameState {
             }
         }
     }
+}
+
+/// The squares of a row of things on show starting at `y`, `step` apart, running on into the
+/// row two below when one is full.
+fn row(y: usize, step: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..).map(move |i| {
+        let per_row = (LAST_X - FIRST_X) / step + 1;
+        (FIRST_X + (i % per_row) * step, y + (i / per_row) * 2)
+    })
 }

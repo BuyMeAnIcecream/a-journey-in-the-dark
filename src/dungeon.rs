@@ -279,7 +279,7 @@ impl Dungeon {
 
     /// Stands `monument` with its top left on (x, y) if it and every square round it are floor.
     /// Whether it stood.
-    fn raise(&mut self, monument: &GameObject, x: usize, y: usize) -> bool {
+    pub fn raise(&mut self, monument: &GameObject, x: usize, y: usize) -> bool {
         let (w, d) = footprint(monument);
         let floor = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable);
         let clear = x > 0 && y > 0 && (y - 1..=y + d).all(|ny| (x - 1..=x + w).all(|nx| floor(nx, ny)));

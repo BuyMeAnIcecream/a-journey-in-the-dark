@@ -531,10 +531,12 @@ impl GameState {
         self.turn_phase = TurnPhase::AIPhase;
         let standing = self.living_players();
         let dropped_from = self.consumables.len();
+        // The test room's monsters are there to be looked at: they never move or swing
+        let on_show = self.sandbox;
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
-        let steps = process_ai_turns(&mut fight);
+        let steps = if on_show { Vec::new() } else { process_ai_turns(&mut fight) };
         combat::end_round(&mut fight);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
@@ -2029,7 +2031,7 @@ mod tests {
     }
 
     #[test]
-    fn the_test_room_has_every_feature_a_chest_and_a_mimic_and_no_monsters() {
+    fn the_test_room_shows_every_feature_chest_monster_item_and_decor_in_the_config() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let mut g = GameState::sandbox(&config);
         g.add_player("a".into());
@@ -2038,10 +2040,39 @@ mod tests {
             assert!(g.features.iter().any(|f| f.kind == kind), "no {kind:?}");
         }
         assert_eq!(g.chests.iter().filter(|c| c.mimic).count(), 1);
-        assert_eq!(g.chests.iter().filter(|c| !c.mimic).count(), 1);
-        assert!(g.entities.iter().all(|e| e.controller == EntityController::Player), "no monsters, even for two");
+        assert_eq!(g.chests.iter().filter(|c| !c.mimic && !c.is_open).count(), 1);
+        assert_eq!(g.chests.iter().filter(|c| c.is_open).count(), 1);
+        for o in &config.game_objects {
+            let shown = match o.object_type.as_str() {
+                "character" if o.monster == Some(true) && o.id != "mimic" => g.entities.iter().any(|e| e.object_id == o.id),
+                "consumable" | "item" | "gold" => g.consumables.iter().any(|c| c.object_id == o.id),
+                "decor" if o.walkable || o.width.is_some() => g.dungeon.tiles.iter().flatten().any(|t| t.tile_id == o.id),
+                _ => continue,
+            };
+            assert!(shown, "{} isn't on show", o.id);
+        }
+        let gold = g.consumables.iter().filter(|c| c.object_id == "gold").map(|c| c.amount).collect::<Vec<_>>();
+        assert_eq!(gold, vec![1, 3, 5], "a coin, a small stack and a big stack");
+        let start = g.dungeon.start();
+        assert!(g.consumables.iter().all(|c| (c.x, c.y) != start), "nothing is picked up on arrival");
         assert!(player(&g, "b").gold >= 100 && player(&g, "b").items.len() >= 2, "each dwarf arrives equipped");
         assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn monsters_in_the_test_room_stand_still_and_never_swing() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        let troll = g.entities.iter().position(|e| e.object_id == "troll").expect("a troll on show");
+        let (tx, ty) = (g.entities[troll].x, g.entities[troll].y);
+        let a = g.living_player("a").unwrap();
+        (g.entities[a].x, g.entities[a].y) = (tx - 1, ty);
+        for _ in 0..5 {
+            g.handle_command(&cmd("wait"), "a");
+        }
+        assert_eq!((g.entities[troll].x, g.entities[troll].y), (tx, ty));
+        assert_eq!(player(&g, "a").current_health, player(&g, "a").max_health, "nothing hit the dwarf");
     }
 
     #[test]
