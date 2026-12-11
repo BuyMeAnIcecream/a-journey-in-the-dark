@@ -12,3 +12,5 @@ That came back the right size but with a dark outline, so in the same chat:
 The size is exactly right now, keep the same grid: 32 by 16 big pixels, each 90 by 90 image pixels, the same poses and the same colours. One change: no outline at all. Remove the dark one-pixel outline around the rat and the troll; the edge of each beast is just its own fur or skin colour against the magenta, with the darker shade (#5A4636 for the rat, #3E3F4C for the troll) used only for shading inside the body, on the side away from the light and underneath. No black or near-black pixels except the troll's mouth.
 
 art/beasts-16-source.png is that answer read at 32 by 16. A few pixels snapped to a near palette colour that wasn't asked for (olive on the rat, navy and violet in the troll) and were set back to the rat's #5A4636 and the troll's #3E3F4C.
+
+The grey troll sank into the dark floor, so after trying five skins side by side in the test room it was recoloured in art/beasts-16-source.png: its skin #6C6E80 to #23857A, its shade #3E3F4C to #17605A, and its moss #17605A to #0E3A3A so the patches still show.
