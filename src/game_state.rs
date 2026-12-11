@@ -1,3 +1,4 @@
+use rand::seq::SliceRandom;
 use std::collections::{HashMap, HashSet};
 
 use crate::dungeon::Dungeon;
@@ -110,6 +111,9 @@ pub struct GameState {
     pub level: u32,
     /// Every depth's config, from the game config. Empty means one depth with default settings.
     pub levels: Vec<LevelConfig>,
+    /// The depth the king's statue stands on this run (one of those with `statue = true`), or
+    /// None if no depth may hold it. See `pick_statue_depth`.
+    pub statue_depth: Option<u32>,
     /// The party won: the boss is dead (or, with no boss, they took the last depth's stairs).
     /// The game waits for someone to play again.
     pub victory: bool,
@@ -151,6 +155,13 @@ pub struct RunStats {
     pub falls: u32,
 }
 
+/// The depth a new run's king's statue stands on: one of the depths that may hold it, at
+/// random, so a run has one and it isn't always in the same place
+fn pick_statue_depth(levels: &[LevelConfig]) -> Option<u32> {
+    let depths: Vec<u32> = levels.iter().filter(|l| l.statue).map(|l| l.level_number).collect();
+    depths.choose(&mut rand::thread_rng()).copied()
+}
+
 /// How a connection got its player.
 #[derive(Debug, PartialEq)]
 pub enum JoinOutcome {
@@ -169,8 +180,9 @@ impl GameState {
     /// A game on depth 1 of `levels` (see `level_config`).
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
+        let statue_depth = pick_statue_depth(&levels);
         let GeneratedMap { dungeon, monsters, consumables, chests, stairs } =
-            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref());
+            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), statue_depth == Some(1));
 
         let mut game = Self {
             dungeon,
@@ -197,6 +209,7 @@ impl GameState {
             monster_steps: Vec::new(),
             level: 1,
             levels,
+            statue_depth,
             victory: false,
             descended_by: None,
             run: RunStats::default(),
@@ -631,6 +644,7 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
+        self.statue_depth = pick_statue_depth(&self.levels);
         self.build_level(fresh);
     }
 
@@ -667,7 +681,8 @@ impl GameState {
 
         let level_config = self.level_config(self.level).cloned();
         let GeneratedMap { dungeon, mut monsters, consumables, chests, stairs } =
-            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref());
+            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
+                self.statue_depth == Some(self.level));
         self.dungeon = dungeon;
         self.map_version += 1;
         self.consumables = consumables;
@@ -964,6 +979,29 @@ mod tests {
     use super::*;
     use crate::message::PlayerCommand;
     use crate::feature::{FeatureKind, OfferItem};
+
+    #[test]
+    fn a_run_has_one_kings_statue_on_one_of_its_depths() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        for _ in 0..10 {
+            let mut game = GameState::new_with_levels(
+                TileRegistry::load_from_config(&config),
+                GameObjectRegistry::load_from_config(&config),
+                config.levels.clone(),
+            );
+            let mut statues = Vec::new();
+            for depth in 1..=config.levels.len() as u32 {
+                if depth > 1 {
+                    game.descend(None);
+                }
+                let squares = game.dungeon.tiles.iter().flatten().filter(|t| t.tile_id == "statue").count();
+                if squares > 0 {
+                    statues.push((depth, squares));
+                }
+            }
+            assert_eq!(statues, vec![(game.statue_depth.unwrap(), 6)], "one statue, three squares by two");
+        }
+    }
 
     fn game() -> GameState {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");

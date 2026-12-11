@@ -12,8 +12,9 @@ use crate::ai::AGGRO_RANGE;
 
 /// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
 const FUNGUS_ID: &str = "fungus";
-/// The monuments that stand in big rooms (`statue_percent`, `pillar_percent`: each pillar is one
-/// of these at random) and what lies in rooms (`puddle_percent`)
+/// The monuments that stand in big rooms (the king's statue on one depth a run, pillars as
+/// much as `pillar_percent`: each pillar is one of these at random) and what lies in rooms
+/// (`puddle_percent`)
 const STATUE_ID: &str = "statue";
 const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
 const PUDDLE_ID: &str = crate::combat::PUDDLE_ID;
@@ -35,11 +36,13 @@ pub struct MapGenerator;
 
 impl MapGenerator {
     /// A new map with its monsters, chests and stairs (or boss) placed. Closed chests are in
-    /// `dungeon.blocked`, so monsters walk around them.
+    /// `dungeon.blocked`, so monsters walk around them. With `statue`, the run's king's statue
+    /// stands in one of its rooms.
     pub fn generate_map(
         tile_registry: &TileRegistry,
         object_registry: &GameObjectRegistry,
         level_config: Option<&LevelConfig>,
+        statue: bool,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
@@ -47,7 +50,8 @@ impl MapGenerator {
         // Monuments first, so puddles keep clear of them and fungus grows at their feet
         if let Some(depth) = level_config {
             let pillars: Vec<&GameObject> = PILLAR_IDS.iter().filter_map(|id| object_registry.get_object(id)).collect();
-            dungeon.raise_monuments(object_registry.get_object(STATUE_ID), &pillars, depth.statue_percent, depth.pillar_percent);
+            let statue = object_registry.get_object(STATUE_ID).filter(|_| statue);
+            dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
             if let Some(puddle) = object_registry.get_object(PUDDLE_ID) {
                 dungeon.pool_puddles(puddle, depth.puddle_percent);
             }

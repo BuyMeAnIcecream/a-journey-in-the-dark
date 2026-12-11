@@ -38,14 +38,15 @@ pub struct LevelConfig {
     /// `fungus` object). None if left out.
     #[serde(default)]
     pub fungus_percent: u32,
-    /// Chance in percent that a big room gets four pillars (the `pillar` object), set in from
-    /// its corners. None if left out.
+    /// Chance in percent that a big room gets a pair of pillars (each a `pillar` or a
+    /// `pillar_broken`) either side of its middle. None if left out.
     #[serde(default)]
     pub pillar_percent: u32,
-    /// Chance in percent that a big room has a statue (the `statue` object) in its middle
-    /// instead. None if left out.
+    /// Whether this depth may hold the king's statue (the `statue` object). A run has one: it
+    /// stands in a room of one of these depths, picked at random when the run starts. False if
+    /// left out.
     #[serde(default)]
-    pub statue_percent: u32,
+    pub statue: bool,
     /// Chance in percent that a room has a puddle (the `puddle` object) of one to three squares,
     /// away from its walls. None if left out.
     #[serde(default)]

@@ -18,6 +18,12 @@ impl Room {
     }
 }
 
+/// The top left square of a statue in the middle of `room`
+fn statue_spot(statue: &GameObject, room: &Room) -> (usize, usize) {
+    let ((cx, cy), (w, d)) = (room.center(), footprint(statue));
+    (cx.saturating_sub(w / 2), cy.saturating_sub(d / 2))
+}
+
 /// The squares a monument stands on: (across, rows)
 fn footprint(monument: &GameObject) -> (usize, usize) {
     (monument.width.unwrap_or(1) as usize, monument.depth.unwrap_or(1) as usize)
@@ -238,20 +244,25 @@ impl Dungeon {
         }
     }
 
-    /// Raises a monument in some rooms: `statue` in the middle of `statue_percent` of them, or a
-    /// pair of pillars (each one of `pillars` at random, whole or broken) either side of the
-    /// middle of `pillar_percent` of the others. A monument is solid over its `width` by `depth`
-    /// squares, so you fight around it, and has floor all round it: it never touches a wall, a
-    /// doorway or another monument, so every floor square stays reachable. A room without the
-    /// space gets none, so only big rooms have them.
-    pub fn raise_monuments(&mut self, statue: Option<&GameObject>, pillars: &[&GameObject], statue_percent: u32, pillar_percent: u32) {
+    /// Raises monuments: `statue`, if given, in the middle of one room with the space for it,
+    /// and a pair of pillars (each one of `pillars` at random, whole or broken) either side of
+    /// the middle of `pillar_percent` of the other rooms. A monument is solid over its `width` by
+    /// `depth` squares, so you fight around it, and has floor all round it: it never touches a
+    /// wall, a doorway or another monument, so every floor square stays reachable. A room
+    /// without the space gets none, so only big rooms have them.
+    pub fn raise_monuments(&mut self, statue: Option<&GameObject>, pillars: &[&GameObject], pillar_percent: u32) {
         let mut rng = rand::thread_rng();
-        for room in self.rooms.clone() {
+        let mut rooms = self.rooms.clone();
+        rooms.shuffle(&mut rng);
+        let statue_room = statue.and_then(|statue| {
+            rooms.iter().position(|room| {
+                let (x, y) = statue_spot(statue, room);
+                self.raise(statue, x, y)
+            })
+        });
+        for (i, room) in rooms.into_iter().enumerate() {
             let (cx, cy) = room.center();
-            if let Some(statue) = statue.filter(|_| rng.gen_ratio(statue_percent.min(100), 100)) {
-                let (w, d) = footprint(statue);
-                self.raise(statue, cx.saturating_sub(w / 2), cy.saturating_sub(d / 2));
-            } else if !pillars.is_empty() && rng.gen_ratio(pillar_percent.min(100), 100) {
+            if Some(i) != statue_room && !pillars.is_empty() && rng.gen_ratio(pillar_percent.min(100), 100) {
                 // Each pillar's near edge two squares from the middle: three squares of floor
                 // run between the pair, a way through the hall
                 for left in [true, false] {
@@ -266,8 +277,9 @@ impl Dungeon {
         }
     }
 
-    /// Stands `monument` with its top left on (x, y) if it and every square round it are floor
-    fn raise(&mut self, monument: &GameObject, x: usize, y: usize) {
+    /// Stands `monument` with its top left on (x, y) if it and every square round it are floor.
+    /// Whether it stood.
+    fn raise(&mut self, monument: &GameObject, x: usize, y: usize) -> bool {
         let (w, d) = footprint(monument);
         let floor = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable);
         let clear = x > 0 && y > 0 && (y - 1..=y + d).all(|ny| (x - 1..=x + w).all(|nx| floor(nx, ny)));
@@ -276,6 +288,7 @@ impl Dungeon {
                 row[x..x + w].fill(Tile::from(monument));
             }
         }
+        clear
     }
 
     /// A puddle of one to three squares of `puddle` in `percent` of the rooms, on floor with no
@@ -556,7 +569,7 @@ mod tests {
     #[test]
     fn a_statue_stands_in_the_middle_of_a_big_room_with_floor_all_round() {
         let mut d = big_room(9, 9);
-        d.raise_monuments(Some(&monument("statue", 3, 2)), &[], 100, 0);
+        d.raise_monuments(Some(&monument("statue", 3, 2)), &[], 0);
         assert_eq!(solid_squares(&d, "statue"), vec![(5, 5), (6, 5), (7, 5), (5, 6), (6, 6), (7, 6)]);
         assert_eq!(reachable(&d, (2, 2)), 81 - 6);
     }
@@ -565,7 +578,7 @@ mod tests {
     fn a_wide_room_gets_a_pair_of_pillars_either_side_of_its_middle() {
         let mut d = big_room(13, 9);
         let (whole, broken) = (monument("pillar", 3, 1), monument("pillar_broken", 3, 1));
-        d.raise_monuments(None, &[&whole, &broken], 0, 100);
+        d.raise_monuments(None, &[&whole, &broken], 100);
         let mut pillars = [solid_squares(&d, "pillar"), solid_squares(&d, "pillar_broken")].concat();
         pillars.sort();
         assert_eq!(pillars, vec![(4, 6), (5, 6), (6, 6), (10, 6), (11, 6), (12, 6)]);
@@ -575,9 +588,9 @@ mod tests {
     #[test]
     fn a_room_without_the_space_for_a_monument_gets_none() {
         let mut d = big_room(9, 9);
-        d.raise_monuments(None, &[&monument("pillar", 3, 1)], 0, 100);
+        d.raise_monuments(None, &[&monument("pillar", 3, 1)], 100);
         let mut small = big_room(4, 6);
-        small.raise_monuments(Some(&monument("statue", 3, 2)), &[], 100, 0);
+        small.raise_monuments(Some(&monument("statue", 3, 2)), &[], 0);
         assert!(solid_squares(&d, "pillar").is_empty(), "a pair of pillars needs a wider room");
         assert!(solid_squares(&small, "statue").is_empty(), "a statue needs floor all round it");
     }
@@ -596,9 +609,9 @@ mod tests {
         }
         let floor = d.tiles.iter().flatten().filter(|t| t.walkable).count();
         let (statue, pillar) = (monument("statue", 3, 2), monument("pillar", 3, 1));
-        for (statues, pillars) in [(100, 0), (0, 100)] {
+        for (statue, pillars) in [(Some(&statue), 0), (None, 100)] {
             let mut d = d.clone();
-            d.raise_monuments(Some(&statue), &[&pillar], statues, pillars);
+            d.raise_monuments(statue, &[&pillar], pillars);
             let solid = [solid_squares(&d, "statue"), solid_squares(&d, "pillar")].concat();
             assert!(!solid.is_empty());
             for &(x, y) in &solid {

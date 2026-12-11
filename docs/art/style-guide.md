@@ -153,7 +153,7 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   sees the same room and it doesn't jump as the view moves. Which squares hold fungus,
   puddles and monuments is the server's call, because some of them change the rules.
 - **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
-  of a king three squares wide and five tall, pillars three wide and four tall, some snapped
+  of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over
   the squares behind, over whoever stands there; while something stands behind it, it turns
   see-through, so it never hides an orc, a chest or the stairs. Its teal (the `glow_colors`)
