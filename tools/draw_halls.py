@@ -23,6 +23,7 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
               from the lip.
 
     (0..2,5)  glow on a wall's face, laid over it: crystals, climbing fungus, a lit vein
+    (3,5)     stairs down, cut into the floor, on nothing
     (0..7,6)  a puddle, on nothing: still water lying in a dip of the floor, a piece for each
     (0..7,7)  way a square can join its neighbours. The piece's number (row 6 then row 7) adds 1
               if the square above is puddle too, 2 right, 4 below, 8 left; game.js picks it.
@@ -305,11 +306,35 @@ def puddle(sides):
 
 
 
+def stairs():
+    """Stairs down, cut into the floor: a dark opening, the walls of the stairwell in shadow down
+    its sides, and steps falling away from you, each lower one darker, into the black. The
+    nearest step's edge catches the light, so the way down is the brightest edge in the room.
+    On nothing: the floor shows round it."""
+    well = Square()
+    well.stamp([
+        "hddddddddddddh",
+        "hkkkkkkkkkkkkh",
+        "hkkkkkkkkkkkkh",
+        "hd1111111111dh",
+        "hdddddddddddd h".replace(" ", ""),
+        "hd2222222222dh",
+        "hd1111111111dh",
+        "hd3333333333dh",
+        "hd2222222222dh",
+        "hd4444444444dh",
+        "hd3333333333dh",
+        "h555555555555h",
+        "h444444444444h",
+    ], 1, 2)
+    return well
+
+
 def main():
     cracked, worn, mossy = floors()
     write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)],
                         mossy,
-                        [wall_glow(look) for look in range(3)],
+                        [wall_glow(look) for look in range(3)] + [stairs()],
                         [puddle(sides) for sides in range(8)], [puddle(sides) for sides in range(8, 16)]])
 
 

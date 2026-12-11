@@ -524,10 +524,10 @@ id = "stairs"
 name = "Stairs Down"
 object_type = "goal"
 walkable = true
-sprite_sheet = "dungeon.png"
+sprite_sheet = "halls.png"
 [[game_objects.sprites]]
-x = 9
-y = 0
+x = 3
+y = 5
 
 
 [[game_objects]]
@@ -572,9 +572,9 @@ name = "Vending machine"
 object_type = "shop"
 walkable = false
 monster = false
-sprite_sheet = "shop.png"
+sprite_sheet = "features.png"
 [[game_objects.sprites]]
-x = 0
+x = 3
 y = 0
 
 
@@ -623,7 +623,7 @@ health = 45
 attack = 9
 defense = 3
 monster = true
-sprite_sheet = "features.png"
+sprite_sheet = "objects.png"
 healing_power = 0
 attack_spread_percent = 20
 crit_chance_percent = 10
@@ -635,7 +635,7 @@ xp = 4
 potion_drop_percent = 0
 item_drop_percent = 50
 [[game_objects.sprites]]
-x = 3
+x = 6
 y = 0
 
 

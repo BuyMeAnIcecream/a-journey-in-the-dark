@@ -30,8 +30,8 @@ crooked edge or a lumpy clump of moss feels found rather than made, which suits 
 - **Light does most of the work.** Where light falls and where it doesn't says more than any
   sprite detail, so a simple sprite in good light beats a detailed one.
 - **When a tool adds definition, take it away.** Image models (Gemini, PixelLab) push toward
-  shading and detail. Ask for silhouettes and flat colour, then simplify what comes back. The
-  one thing we keep is the dark outline around a character (see "Characters").
+  shading and detail. Ask for silhouettes and flat colour, then simplify what comes back,
+  and take off the dark outline they put around everything (see "Characters").
 
 Hyper Light Drifter and Risk of Rain both work this way: very few pixels, and you still get the
 idea at once.
@@ -197,13 +197,12 @@ Characters are small and very simple: a silhouette and one signature color, almo
 You recognise a character by shape and color, not detail. Three-quarter view, facing left;
 the game mirrors a sprite to face right.
 
-- **Characters have a dark outline; the world doesn't.** Dwarves, orcs and beasts are edged
-  in a one-pixel dark line, mostly black steel (`#1E1D25`) and steel (`#3E3F4C`). It can break
-  where a bright part (a cloak, a beard, a blade) sits on the edge, so that part catches the
-  light. It keeps a character readable on the lit floor among the glowing fungus, where colour
-  alone sank in. The orcs came out of Gemini with it, we kept them, and the dwarves were
-  redrawn to match. Floors, walls, growth, decor and items have no outline: they're shaped
-  by colour and value, and an outline would cut them out of the room.
+- **No outlines, characters included.** Nothing gets a dark line around it: not a floor,
+  a chest or a statue, and not a dwarf, an orc or a beast either. A figure's edge is its own
+  colour against the room, and its darker shade goes inside the body, underneath and on the
+  side away from the light. That keeps everything in one world instead of cut out and laid
+  on top. The giant rat and the troll were drawn this way; the dwarves and orcs still carry
+  some dark edge pixels from earlier art and lose them when they are next redrawn.
 
 - **Dwarves:** short and wide, 14 art pixels tall in their 16-pixel tile, so they look small
   in the halls. A steel helmet, a big white beard, dark steel armour, a one-sided axe held out
@@ -236,8 +235,8 @@ the game mirrors a sprite to face right.
 - **Sizes, in art pixels:** a dwarf 14 tall, an orc squire 11 or 12, an orc warrior 14 to 16
   (a warchief can overflow his tile), an item icon within 12×12 so it has a margin, big decor
   2 to 4 tiles (32 to 64 art pixels).
-- **Outlines on characters only.** A one-pixel dark outline around dwarves, orcs and beasts;
-  everything else is separated by color and value.
+- **No outlines.** Not on anything, characters included; shapes are separated by color
+  and value.
 - **Flat areas, few shades.** Each material has a base color, one shadow, and a highlight
   only where light hits.
 - **No dithering or noise.** Texture comes from shapes (blocks, cracks, clumps of moss,
@@ -306,8 +305,8 @@ Only our own art goes in as a reference.
 
 ## Things Gemini gets wrong
 
-- It adds a dark outline to everything. Characters keep it; for tiles, decor and items say
-  "no outline" again in the request.
+- It adds a dark outline to everything, and keeps it when asked once. Say "no outline" in
+  every request, characters included, and ask again in the same chat when one comes back.
 - It drifts off the grid: pixels of mixed sizes, or soft edges. Ask for "every art pixel the
   same size, aligned to one grid".
 - It draws its own pixel size. Asked for "32x32 cells" it drew 40 or 48 pixel cells; saying
@@ -328,7 +327,7 @@ Only our own art goes in as a reference.
 Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the vast, dark, ruined halls of a lost dwarf kingdom, overgrown by glowing fungus and now held by an industrial orc army. Lonely and grand. Not cute, not gory. Follow it exactly.
 
 - True low-resolution pixel art at 16 art pixels per tile: a character or item fits a 16 by 16 cell, nothing finer. Suggest shapes with very few pixels; no fine detail, no faces, no texture. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
-- Outlines on characters only: a dwarf, orc or beast has a one-pixel dark outline in black steel (#1E1D25). Floors, walls, plants, decor and items have no outline; their shapes are separated by color and value only.
+- No outline on anything, characters included: no dark line around a dwarf, an orc, a beast, a floor, a wall, a plant, decor or an item. Shapes are separated by color and value only; a figure's darker shade goes inside its body, underneath and away from the light.
 - Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
 - Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
 - Two hues carry the world: warm sandstone and cold teal glow, on deep navy stone floors. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.

@@ -1,0 +1,12 @@
+Gemini app (work account), the "Orc Sprite Sheet" chat, with art/props-16-reference.png attached (our new dwarves, orcs, wall faces, floor and fungus, enlarged 8x, and the palette strip under them).
+
+Next, the things a player finds in these halls, in exactly the style of the attached picture (our new dwarves, orcs, floor, fungus and walls, enlarged; the palette is the strip under them): the same size of art pixel, the same few big flat shapes, only the palette's colours. A dwarf is 14 art pixels tall there.
+
+One row of 7 tiles, each exactly 16 by 16 art pixels, so the whole picture is 112 by 16 big pixels, every art pixel drawn as the same large square block, on flat magenta (#FF00FF). Each thing sits on the bottom of its tile, centred, seen from the front at a slight top-down angle like the walls. These are things a player can use: a clean silhouette, the strongest contrast in the room, bright gold (#E8C547) and bone (#F2EEE2) accents, nothing growing over them, and no outline. No text, no shadow, no ground. In order:
+1. a healing potion: a small round glass bottle with a cork, bright red inside (#E5483A, shade #8E2A2E) with one bone-white glint, about 7 wide and 9 tall.
+2. one gold coin, about 5 across.
+3. a small stack of three gold coins.
+4. a heap of gold coins, about 12 wide and 7 tall.
+5. a dwarven chest, closed: dark wood bound with heavy steel bands and a gold lock, about 13 wide and 11 tall, a sturdy square box with straight edges, not a rounded pirate chest.
+6. the same chest open, its lid thrown back, dark and empty inside.
+7. a mimic: the same chest, alive, facing left, its lid gaping like a jaw full of bone-white teeth, a long red tongue lolling out. It must be plainly the same chest as 5, so the joke works.
