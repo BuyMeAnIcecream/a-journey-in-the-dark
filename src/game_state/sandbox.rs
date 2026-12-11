@@ -38,7 +38,7 @@ const CONSUMABLE_ROW: usize = 11;
 /// Items take two rows if they need them
 const ITEM_ROW: usize = 14;
 const MONUMENT_ROW: usize = 19;
-/// Walkable decor (fungus, puddles) lies in patches along the bottom wall, right of the monuments
+/// Walkable decor (the fungus and its sprigs) lies in patches along the bottom wall, right of the monuments
 const DECOR_ROW: usize = 24;
 const DECOR_FIRST_X: usize = 22;
 const STAIRS: (usize, usize) = (35, 21);
@@ -57,7 +57,7 @@ impl GameState {
     }
 
     /// The hall, then everything on show in rows down it: the features and chests, the
-    /// monsters, the potions and gold, the items, and the monuments with fungus and puddles
+    /// monsters, the potions and gold, the items, and the monuments with fungus
     /// by the bottom wall. `objects` is the config's list, which gives the order.
     fn build_sandbox_room(&mut self, objects: &[GameObject]) {
         self.dungeon = self.empty_hall();

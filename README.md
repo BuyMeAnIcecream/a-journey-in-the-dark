@@ -45,7 +45,7 @@ cargo run -- 3001
 
 A player who disconnects keeps their character for two minutes. Set `REJOIN_GRACE_SECS` to change that.
 
-To try the room features by hand, or to see a sprite in the game, set `SANDBOX=1`. Every new game then starts in one hall that shows everything in `game_config.toml`: a vending machine, a gambling machine, two shrines and an anvil, a chest, a mimic and an open chest, then every monster, every potion and item lying on the floor, gold as a coin, a small stack and a big stack, every monument, and patches of each floor decor (fungus, puddles) along the bottom wall. The monsters stand still to be looked at; they never move or swing. Each dwarf arrives with 500 gold and three items, and the stairs lead to the real depth 2. A monster, item or decor object added to the config shows up in the hall on its own, so it's the place to check new art under the game's lighting.
+To try the room features by hand, or to see a sprite in the game, set `SANDBOX=1`. Every new game then starts in one hall that shows everything in `game_config.toml`: a vending machine, a gambling machine, two shrines and an anvil, a chest, a mimic and an open chest, then every monster, every potion and item lying on the floor, gold as a coin, a small stack and a big stack, every monument, and patches of each floor decor (fungus, sprigs) along the bottom wall. The monsters stand still to be looked at; they never move or swing. Each dwarf arrives with 500 gold and three items, and the stairs lead to the real depth 2. A monster, item or decor object added to the config shows up in the hall on its own, so it's the place to check new art under the game's lighting.
 
 ```bash
 SANDBOX=1 cargo run -- 3001
