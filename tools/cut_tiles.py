@@ -8,10 +8,8 @@ laid over it (the color in the middle of each grid square), which makes every ti
 its cell exactly: a wall meets the next wall and floors meet without a seam. Then every
 pixel is snapped to the game's palette (art/palette.txt), and the floors are lifted one
 step (see LIFT). The output is one row of SIZE x SIZE cells, in the input's order.
-tools/draw_walls.py then draws the wall pieces over the first cell and into a second row.
 
     python3 tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png
-    python3 tools/draw_walls.py
 """
 import argparse
 

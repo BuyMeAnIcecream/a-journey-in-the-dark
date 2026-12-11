@@ -33,16 +33,14 @@ let myPlayerId = null;  // Store this client's own player ID
 let lastOwnPosition = null;  // Where our character last stood alive (the camera stays there after we fall)
 let lastViewport = null;  // The squares the last frame showed, and where: see viewAround()
 
-// Colors that tell you apart from your teammates, in the glow, the player list and the
-// level card (level_flow.js uses playerColor)
+// Colors that tell you apart from your teammates, in the player list and the level card
+// (level_flow.js uses playerColor)
 const MY_COLOR = '#00ff00';
 const TEAMMATE_COLOR = '#3d9bff';
 const MONSTER_COLOR = '#ff0000';
 
-// A soft glow in those colors around each character, instead of a box. Players glow
-// brighter (two passes) than monsters so the dwarves stand out most.
+// How far a glow spreads around a sprite's shape (loot, fire, a burning or chilled monster)
 const GLOW_BLUR = 8;
-const MONSTER_GLOW = 'rgba(255, 40, 40, 0.75)';
 // Loot glows warm gold (a colour no character uses), and an opened chest is dimmed so
 // it reads as emptied and doesn't compete with the potion sitting on it.
 const ITEM_GLOW = 'rgba(255, 215, 130, 0.9)';
@@ -85,7 +83,9 @@ function startAnimationLoop() {
     requestAnimationFrame(step);
 }
 
-// A burning monster glows like its flames, a chilled one like ice (docs/design/items.md)
+// A burning monster glows like its flames, a chilled one like ice (docs/design/items.md).
+// Otherwise characters have no glow: their own light (a dwarf's torch, an orc's red-hot
+// armour) makes them stand out.
 const BURNING_GLOW = 'rgba(255, 140, 40, 0.95)';
 const CHILLED_GLOW = 'rgba(140, 210, 255, 0.95)';
 const BLEED_COLOR = '#c8102e';
@@ -93,8 +93,7 @@ const BLEED_COLOR = '#c8102e';
 function glowFor(entity) {
     if (entity.burning) return { color: BURNING_GLOW, passes: 2 };
     if (entity.chilled) return { color: CHILLED_GLOW, passes: 2 };
-    if (entity.controller === 'Player') return { color: playerColor(entity.id), passes: 2 };
-    return { color: MONSTER_GLOW, passes: 1 };
+    return { color: 'transparent', passes: 1 };
 }
 
 // Which frame of an animated object (a burning tile, flames) to show now. `seed` staggers
@@ -113,6 +112,12 @@ let gameConfig = null;  // Game config for sprite lookups
 let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
 let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
 let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
+// How far outside the view to look for squares that give light (fungus), so their light
+// doesn't pop in at the edge
+const LIGHT_REACH_SQUARES = 3;
+let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
+let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
+let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -156,6 +161,15 @@ async function loadGameConfig() {
             for (const obj of gameConfig.game_objects) {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
+                if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
+                if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
+                if (obj.light_color) {
+                    objectLights.set(obj.id, {
+                        color: hexToRgb(obj.light_color),
+                        radius: obj.light_radius ?? 2,
+                        intensity: obj.light_intensity ?? 1,
+                    });
+                }
                 if (obj.object_type === 'item' && obj.item) {
                     itemInfo.set(obj.id, {
                         name: obj.name,
@@ -343,14 +357,9 @@ function render() {
     const camera = cameraSquare();
     lastViewport = viewAround(camera || { x: 0, y: 0 });
 
-    // The lighting canvas stays at game pixels: a smooth gradient, no text. Sizing it also
-    // clears it.
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    lightingCanvas.width = VIEW_PX;
-    lightingCanvas.height = VIEW_PX;
-    if (webglLighting) webglLighting.resize();
-
     drawTiles(ctx);
+    drawDecor(ctx);
+    drawWallShadows(ctx);
     // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
     // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
     if (gameState.stairs_position) {
@@ -361,14 +370,12 @@ function render() {
     drawFires(ctx);
     drawFeatures(ctx);
     drawItems(ctx);
+    window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
     drawCharacters(ctx);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
 
-    if (webglLighting && camera) {
-        const v = lastViewport;
-        webglLighting.render(camera.x, camera.y, v.minX, v.minY, v.offsetX, v.offsetY, TILE_SIZE);
-    }
+    drawLighting();
     updateControlsHint();
     drawUi();
 }
@@ -406,22 +413,40 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A wall's face casts a shadow on the floor at its foot
+// A square of decor (fungus) shows the floor under it; drawDecor() lays the fungus over it,
+// off the grid
 function drawFloor(ctx, tile, x, y) {
-    drawSprite(ctx, getTileSpriteInfo(tile), x, y);
-    if (isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
+    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id)) drawSprite(ctx, flagstone(x, y), x, y);
+    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+}
+
+// A wall's face casts a shadow on the floor at its foot, over the fungus growing there too
+function drawWallShadows(ctx) {
+    const v = lastViewport;
+    for (let y = v.minY; y <= v.maxY; y++) {
+        for (let x = v.minX; x <= v.maxX; x++) {
+            const tile = tileAt(x, y);
+            if (tile && tile.walkable && isRock(x, y - 1) && spriteSource(getTileSpriteInfo(tile))) {
+                drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
+            }
+        }
+    }
 }
 
 // We look at the map from above and a little from the south. A wall with a room south of it
-// shows its front face; any other wall beside a room shows its top, with a lit rim on each
-// side that faces the room. Solid rock away from the rooms stays black, so the rooms stand out.
+// shows its front face; any other wall beside a room shows its top. Solid rock away from the
+// rooms stays black, so the rooms stand out.
 function drawWall(ctx, tile, x, y) {
-    if (!isRock(x, y + 1)) {
-        drawSprite(ctx, wallLook('wall_face', x, y), x, y);
-        return;
-    }
-    if (!besideRoom(x, y)) return;
-    drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook('wall_face', x, y), x, y);
+    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    else return;
+    drawWallRims(ctx, x, y);
+}
+
+// A lit rim runs along every side of a wall that meets the floor. A face gets one too: a wall
+// one square thick, or the steps of a diagonal wall, would otherwise float as loose bricks
+// with no edge where the floor meets them.
+function drawWallRims(ctx, x, y) {
     if (!isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_rim_north'), x, y);
     if (!isRock(x - 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_west'), x, y);
     if (!isRock(x + 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_east'), x, y);
@@ -436,12 +461,37 @@ function besideRoom(x, y) {
     return false;
 }
 
+// The floor is big flagstones, two squares by two, laid staggered like bricks: every other row
+// of stones is shifted by a square, so joints fall every two squares and never line up with
+// the grid. The floor object's sprites come four to a stone (top left, top right, bottom left,
+// bottom right); each stone picks its look from where it lies.
+const FLAGSTONE_ID = 'floor_stone';
+function flagstone(x, y) {
+    const row = Math.floor(y / 2);
+    const across = x + (row & 1);
+    const col = Math.floor(across / 2);
+    const looks = Math.max(1, Math.floor((spriteFrames.get(FLAGSTONE_ID) || 0) / 4));
+    const spot = Math.imul(col, 73856093) ^ Math.imul(row, 19349663);
+    const look = (spot >>> 0) % looks;
+    return getVariantSpriteInfo(FLAGSTONE_ID, look * 4 + (y & 1) * 2 + (across & 1));
+}
+
 // A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
 // wall keeps its look as the view moves
 function wallLook(objectId, x, y) {
     const looks = spriteFrames.get(objectId) || 1;
     const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
+}
+
+// Fungus and the sprigs around it, shifted off the grid so they spill across the squares' edges
+// (decor.js lays them out). Under the walls' shadows and everything else on the floor.
+function drawDecor(ctx) {
+    window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, TILE_SIZE, tileAt, isRock,
+        tile => decorIds.has(tile.tile_id), id => sporeColors.get(id));
+    for (const d of window.Decor.all()) {
+        drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
+    }
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -488,14 +538,17 @@ function drawItems(ctx) {
 
 // Every living player and monster, on top of everything on the floor. Each stands on its
 // feet, so a hit can tip it like a figurine.
+// A monster still playing its steps is drawn where its steps have got to, not where the server
+// says it ended up (MonsterSteps), and its light goes with it
+function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
+    return step ? { x: step.x, y: step.y } : { x: entity.x, y: entity.y };
+}
+
 function drawCharacters(ctx) {
     const v = lastViewport;
     for (const entity of gameState.entities) {
-        // A monster still playing its steps is drawn where its steps have got to, not where
-        // the server says it ended up (MonsterSteps)
         const step = window.MonsterSteps.pose(entity.id);
-        const ex = step ? step.x : entity.x;
-        const ey = step ? step.y : entity.y;
+        const { x: ex, y: ey } = characterSquare(entity, step);
         // Mid-hop it may be partly in view
         if (ex <= v.minX - 1 || ex >= v.maxX + 1 || ey <= v.minY - 1 || ey >= v.maxY + 1) continue;
 
@@ -563,6 +616,39 @@ function drawStatuses(ctx, entity, x, y) {
         }
         ctx.globalAlpha = 1;
     }
+}
+
+// The light over everything drawn so far: the base light from game_config.toml's [lighting],
+// and the light of every living character, fire and clump of glowing fungus that carries one
+// (`light_color`), whose light reaches into the view. Fungus gives its light where decor.js put
+// it, off the grid, and is the first left out when there are too many lights.
+function drawLighting() {
+    if (!webglLighting) return;
+    const lights = [];
+    const add = (objectId, x, y, decor = false) => {
+        const light = objectLights.get(objectId);
+        if (!light) return;
+        const at = toScreen(x + 0.5, y + 0.5);
+        const radius = light.radius * TILE_SIZE;
+        if (at.x < -radius || at.y < -radius || at.x > VIEW_PX + radius || at.y > VIEW_PX + radius) return;
+        lights.push({ x: at.x, y: at.y, radius, intensity: light.intensity, color: light.color, decor });
+    };
+    for (const entity of gameState.entities) {
+        if (entity.current_health === 0) continue;
+        const { x, y } = characterSquare(entity);
+        add(entity.object_id, x, y);
+        if (entity.burning) add('burning', x, y);
+    }
+    for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
+    for (const d of window.Decor.all()) add(d.objectId, d.x, d.y, true);
+    const lighting = gameConfig && gameConfig.lighting;
+    webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8,
+        lighting ? lighting.edge_dark : 0, lights);
+}
+
+// '#RRGGBB' as [r, g, b], each from 0 to 1
+function hexToRgb(hex) {
+    return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 }
 
 // The UI canvas, above the lighting so the dark never hides it: a feature's menu, then damage
@@ -1365,12 +1451,15 @@ function init() {
     render();
     updateControlsHint();
     
-    // Initialize WebGL lighting overlay (on separate canvas)
-    const lightingCanvas = document.getElementById('lightingOverlay');
-    lightingCanvas.width = VIEW_PX;
-    lightingCanvas.height = VIEW_PX;
+    // The light: two WebGL canvases at game pixels over the view, one dimming it and one lifting
+    // it (webgl_lighting.js). No text goes on them.
+    const lightCanvases = ['lightingOverlay', 'lightLift'].map(id => document.getElementById(id));
+    for (const canvas of lightCanvases) {
+        canvas.width = VIEW_PX;
+        canvas.height = VIEW_PX;
+    }
     try {
-        webglLighting = new WebGLLighting(lightingCanvas);
+        webglLighting = new WebGLLighting(...lightCanvases);
     } catch (error) {
         console.warn('[Client] WebGL lighting not available:', error);
     }

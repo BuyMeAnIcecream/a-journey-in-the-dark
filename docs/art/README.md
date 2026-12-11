@@ -9,7 +9,8 @@ its prompt block goes in front of every request.
 1. Write what you want: the things to draw, numbered, and how to lay them out.
 2. Generate it in the Gemini app in Chrome, with the style block in front.
 3. Check it at full size.
-4. Cut it into 32×32 sprites with our tools.
+4. Cut it into sprites with our tools. The art is drawn at 16 art pixels per tile (see the
+   [style guide](style-guide.md)), and each art pixel becomes 2×2 game pixels in the 32×32 cells.
 5. Point `game_config.toml` at the new sheet and look at it in the game.
 6. Commit the source image, its prompt and the cut sheet.
 
@@ -95,11 +96,10 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Characters or objects in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
 | Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
-| Wall pieces (not generated) | `tools/draw_walls.py` | wall tops, faces, rims and the face's shadow, drawn into `dungeon.png` after `cut_tiles.py` |
+| Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus and wall pieces into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
 
-The exact command for every sheet we have is in the README's Sprites table. `cut_tiles.py` also lifts the floors one
-palette step, so the shadow at the foot of a wall shows on them. Walls are drawn by a script
-rather than generated because their pieces have to meet exactly: a face's top lines up with
+The exact command for every sheet we have is in the README's Sprites table. The floors and
+walls are drawn by a script rather than generated because their pieces have to meet exactly: a face's top lines up with
 the tops beside it, and every face look shares the same joints so neighbours join.
 
 All three snap every pixel to `art/palette.txt`, and the first two read the art pixels back
@@ -111,10 +111,12 @@ rows and columns most like their neighbours, never blended. `--same-scale` shrin
 figure by the same share, so sizes stay relative (a squire next to a warrior); `--fit
 INDEX:WxH` sizes one figure by hand (the potion). `--cells N` cuts the picture into N equal columns, for
 figures that touch with no empty column between them (the rat's tail under the troll's club). `cut_items.py` keeps one game pixel per
-art pixel; for art drawn at half the game's size, `--scale 2` doubles it, reading each
-quarter on its own so half-size detail stays crisp. `cut_items.py` finds the block size by
-itself and prints it: if it says something odd (it said 12.61 for the flames' 12), pass
-`--block`.
+art pixel; for art drawn at half the game's size, which is all new art, `--scale 2` doubles it, reading each
+quarter on its own so half-size detail stays crisp. `cut_sprites.py --scale 2` does the same
+for a lineup: it fits each figure into 16 art pixels and draws each as a 2×2 block.
+`cut_items.py` finds the block size by itself and prints it: if it says something odd (it said
+12.61 for the flames' 12), pass `--block`. `cut_tiles.py` has no `--scale` yet; it needs one
+before a 16-pixel tile sheet goes through it.
 
 Then look at the result at 4× next to the existing sheets, on the dungeon floor (a quick
 mock room of `dungeon.png` tiles shows sizes and contrast best). Never put 32rogues art in
@@ -126,8 +128,9 @@ these previews.
   (`!/assets/<name>.png`): other images in `assets/` are left over from the 32rogues pack,
   which can't be committed. Don't reuse its file names (`tiles.png`, `monsters.png`,
   `items.png`, `animated-tiles.png`).
-- Add the sheet to `SHEETS` in `tools/style_reference.py` and rebuild the reference, so
-  the next request sees it.
+- Once a sheet in the new look is one we're happy with, add it to `SHEETS` in
+  `tools/style_reference.py` (the golden set) and rebuild the reference, so the next request
+  sees it. Until the first one, the reference holds only the palette.
 - Point the objects in `game_config.toml` at it: `sprite_sheet = "<name>.png"`, with `x`
   the cell number and `y = 0`.
 - The client loads any sheet the config names. Check it in the game (`cargo run`, then

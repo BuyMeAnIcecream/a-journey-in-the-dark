@@ -1,0 +1,43 @@
+Gemini app, with art/orcs-16-reference.png attached (the new dwarves, wall, floor and fungus, and the palette strip).
+Gemini's picture is art/orcs-16-source.png (its blocks read back one colour each); cut it with:
+    python3 tools/cut_sprites.py art/orcs-16-source.png assets/orcs.png --grid 96x16 --same-scale --scale 2
+If Gemini drew it on a different grid, count its blocks and give that grid instead.
+
+Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the vast, dark, ruined halls of a lost dwarf kingdom, overgrown by glowing fungus and now held by an industrial orc army. Lonely and grand. Not cute, not gory. Follow it exactly.
+
+- True low-resolution pixel art at 16 art pixels per tile: a character or item fits a 16 by 16 cell, nothing finer. Suggest shapes with very few pixels; no fine detail, no faces, no texture. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
+- No outline. Never a dark line around a shape; shapes are separated by color and value only.
+- Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
+- Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
+- Two hues carry the world: warm sandstone and cold teal glow, on deep navy stone floors. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
+- Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
+- Characters are small and very simple: a silhouette and one signature color, no eyes, mouth or facial detail. Three-quarter view facing left.
+- A dwarf is about 12 to 14 pixels tall in its 16-pixel cell, short and wide: a rounded mass of beard, a hood or helmet, a weapon, and a cloak or hood in its signature color.
+- An orc is about 14 to 16 pixels tall, broad and hunched, angular: heavy riveted plate of blackened steel, big shoulder plates, a visored helmet, vents and pipes glowing red-hot, red eyes, a heavy machine-made blade, cleaver or hammer. Not medieval: no fur, no horns, no wooden shields, no rags. No guns.
+- Things a player can use (chests, items, gold, potions, shrines): one tile, a clean silhouette, bright accent colors and the strongest contrast; nothing growing over them. Decor never uses the accent colors.
+- No gore: no corpses, no blood sprays. No sci-fi: no screens, no glitch effects, no scanlines.
+- Floor and wall tiles: seen from above at a three-quarter angle, filled edge to edge, joining their neighbours without a seam. Floors are dark blue flagstones that run across tile edges.
+- Animation frames: the same thing at the same size, on the same bottom line in every frame, changing a little between frames.
+- Background: flat pure magenta (#FF00FF). No shadows under things, no ground, no text, no labels, no borders, no frames.
+- Several things in one image: each in its own equal grid cell, centered, with wide even magenta gaps, in the exact order listed.
+
+Now the orcs the dwarves fight, in exactly the style of the attached picture: the same size of pixel, the same few big flat shapes, the same palette. The dwarves there are 13 pixels tall in a 16-pixel tile; the orcs stand next to them.
+
+Orcs are invaders with forges and machines. Each orc is a strong silhouette first: hunched forward, a big head pushed out in front of huge shoulders, long arms hanging low, short bent legs. Green orc skin (#6E7A3A, shade #454A24) shows on the arms and the jutting jaw, with two small bone tusks; everything else is plate of blackened steel (#1E1D25, #3E3F4C, lit edges #6C6E80). Their eyes and a vent or two are glowing red-hot (#FF4A1C, #9E1E10), the only bright pixels on them. No outline, no faces beyond the red eyes and tusks.
+
+One row of 6 tiles, each exactly 16 by 16 art pixels, so the whole picture is 96 by 16 big pixels on flat magenta (#FF00FF), with every art pixel drawn as the same large square block. Each orc, weapon included, fits inside its own tile and stands on its bottom edge, facing left with the weapon out on that side. In order:
+1. an orc warrior, 15 pixels tall, a heavy steel cleaver, a visored helmet, big shoulder plates.
+2. an orc warrior, the same size, a hammer with a steel head, a different helmet from the first.
+3. an orc squire, small and hunched, 11 pixels tall, mostly bare green skin with one scrap of plate on a shoulder, a short blade.
+4. an orc squire, the same size, a steel cap and a length of pipe.
+5. an orc squire, the same size, a chain wrapped round one fist.
+6. the orc warchief, broad and filling the whole tile, fully plated, a glowing red furnace grate in his chest, a huge two-handed blade.
+
+Then, in the same chat, to keep the first and last and redraw the rest:
+
+The first orc (the warrior with the cleaver) and the last (the warchief) are just right: keep those two exactly as they are, pixel for pixel. Redraw the four in between, in the same picture, the same 96 by 16 grid and the same style:
+2. an orc warrior as big and as armoured as the first, but clearly a different orc: a flat-topped helmet, a heavy steel hammer held up high.
+3. a squire, 11 pixels tall: bare green skin, one steel shoulder plate, a short steel blade held out in front.
+4. a squire, the same size: a round steel cap, a long length of pipe held over his shoulder.
+5. a squire, the same size: a steel chain swinging from one fist, the loop of it clearly visible.
+The three squires must each have a different pose, so you can tell them apart by their silhouette alone. Give every orc thicker legs, two or three pixels wide. Blades and weapon heads are steel (#6C6E80, #3E3F4C), never bone white.

@@ -2314,6 +2314,21 @@ mod tests {
     }
 
     #[test]
+    fn dwarves_orcs_and_fire_carry_light_the_client_can_read() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        assert_eq!(config.lighting, crate::config::Lighting::default(), "the code's defaults are the config's");
+        let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+        assert!(is_colour(&config.lighting.base_light));
+        for id in ["player", "orc", "week_ork", "orc_warchief", "fire_tile", "burning"] {
+            let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
+            let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));
+            assert!(is_colour(colour), "{}'s light {} should be #RRGGBB", id, colour);
+        }
+        let rat = config.game_objects.iter().find(|o| o.id == "giant_rat").unwrap();
+        assert!(rat.light_color.is_none(), "beasts carry no light");
+    }
+
+    #[test]
     fn a_kill_gives_its_xp_to_every_living_dwarf_but_not_the_fallen() {
         let mut g = game();
         g.add_player("a".into());

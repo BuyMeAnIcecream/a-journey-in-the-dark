@@ -22,7 +22,8 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Mimics.** About one chest in five is a mimic (`mimic_percent`). Try to open it and it becomes a monster that fights you; killing it drops an item half the time (`item_drop_percent` on the `mimic` object).
 - **Data-driven content.** Tiles, monsters, items and levels live in `game_config.toml`, so new content needs no code changes. Each level has a name for the card shown between levels, and a level can name a `boss` to stand where its stairs would be.
 - **Editor tool.** A Python GUI for editing game objects and laying out levels, with a visual sprite picker.
-- **Lighting.** A WebGL layer adds a pulsing light around the player.
+- **Lighting.** The halls are dark navy; the light comes from what's in them. Glowing fungus, the orcs' red-hot armour, fires and each dwarf's small lamp pool their own coloured light, falling off in visible steps, one art pixel at a time, and lifting what it falls on above how it's drawn. The base light under it all is `[lighting]` in `game_config.toml`: `base_light` is a colour, how much of each of red, green and blue is left where no light falls (`#FFFFFF` would darken nothing), `light_steps` how many steps the light falls off in, and `edge_dark` how much darker the edges of the view are than its middle (0 to 1). A character, effect or decor gives light with `light_color`, `light_radius` (in squares) and `light_intensity` (1.0 is full).
+- **Glowing fungus.** Rooms grow clusters of teal fungus along their walls, each clump giving light. Smaller sprigs (`fungus_sprig`) grow on the room floor touching it, on `scatter_percent` of those squares. Both are floor, walked over like any other, and never grow in a doorway or a corridor. The server picks the squares; the client draws each clump and sprig off the grid, spilling into the next square but never onto a wall, and lets spores (`spore_color`) drift up out of the fungus. Where each sits comes from its square's position, so every player sees the same room. Each depth sets how much with `fungus_percent`, the chance a room's floor square beside a wall grows it (none if left out). The look it serves is in [docs/art/style-guide.md](docs/art/style-guide.md).
 
 ## Running it
 
@@ -58,25 +59,26 @@ Games live in the server's memory, so it runs as one instance, and every deploy 
 
 ### Sprites
 
-The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with.
+The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the sheets below are still in the old look and get redrawn in it, depth by depth.
 
 All of the game's art is its own. Each sheet in `assets/` is cut from a generated source image in `art/`, which sits next to the prompt that made it:
 
 | Sheet | What's on it | Source | Cut with |
 |---|---|---|---|
-| `dwarves.png` | the four player dwarves; each player in a game gets a different one | `art/dwarves-source.jpeg` | `tools/cut_sprites.py art/dwarves-source.jpeg assets/dwarves.png --grid 160x40` |
-| `orcs.png` | two orc warriors, three squires, the warchief | `art/orcs-source.jpeg` | `tools/cut_sprites.py art/orcs-source.jpeg assets/orcs.png --grid 288x48 --same-scale` |
+| `dwarves.png` | the four player dwarves, one figure in an orange, crimson, azure or violet cloak; each player in a game gets a different one | `art/dwarves-16-source.png`, made in Gemini from `art/dwarves-16-source.prompt.txt` in the orcs' chat, so they match the orcs; all four are the same figure with the cloak recoloured | `tools/cut_sprites.py art/dwarves-16-source.png assets/dwarves.png --grid 64x16 --same-scale --scale 2` |
+| `orcs.png` | two orc warriors (a cleaver, a hammer), three squires (a blade, a pipe, a chain), the warchief; in the new look, 16 art pixels a square | `art/orcs-16-source.png`, made in Gemini from `art/orcs-16-source.prompt.txt` with `art/orcs-16-reference.png` attached | `tools/cut_sprites.py art/orcs-16-source.png assets/orcs.png --grid 96x16 --same-scale --scale 2` |
 | `beasts.png` | the giant rat and the troll | `art/beasts-source.jpeg` | `tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2` |
-| `dungeon.png` | eight floors and the stairs; the wall pieces: three wall tops, four front faces, three lit rims and the shadow under a face | floors and stairs: `art/tiles-source.jpeg`; wall pieces: drawn pixel by pixel in palette colors | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png`, then `python3 tools/draw_walls.py` |
+| `halls.png` | the floor, three big flagstones two squares by two, each cut into its four squares (the game lays them staggered like bricks so the floor doesn't show the grid); four clumps of glowing fungus and three sprigs, on nothing so the game can lay them over the floor; the wall pieces: three wall tops, four sandstone front faces, three lit rims and the shadow under a face. The art in the new look, 16 art pixels a square | drawn pixel by pixel in the new palette | `python3 tools/draw_halls.py` |
+| `dungeon.png` | the stairs; the old floors and wall pieces on it are no longer used | `art/tiles-source.jpeg` | `tools/cut_tiles.py art/tiles-source.jpeg assets/dungeon.png` |
 | `objects.png` | the potion, gold (one coin, a stack, a heap), the chest shut and open | `art/objects-source.jpeg` | `tools/cut_sprites.py art/objects-source.jpeg assets/objects.png --grid 288x48 --same-scale --fit 0:13x20` |
 | `flames.png` | a fire on the floor and flames on someone burning, six frames each | `art/flames-source.jpeg` | `tools/cut_items.py art/flames-source.jpeg assets/flames.png --count 12 --columns 6 --bottom --block 12` |
 | `item_icons.png` | one icon per item, in the order of `game_config.toml` | `art/items-source.jpeg` | `tools/cut_items.py art/items-source.jpeg assets/item_icons.png` |
 | `shop.png` | the vending machine | drawn pixel by pixel in palette colors | `python3 tools/draw_shop.py` |
 | `features.png` | the gambling machine, the shrine, the anvil and the mimic | `art/features-source.jpeg` | `tools/cut_sprites.py art/features-source.jpeg assets/features.png --grid 128x32 --same-scale` |
 
-Every tool snaps the pixels to the game's 32-color palette in `art/palette.txt`, so all the sheets share the same colors. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, and `--cells N` cuts figures that touch into N equal columns.
+Every tool snaps the pixels to the game's palette in `art/palette.txt` (the 34 colours of the new look, the same ones `tools/pixel_art.py` draws with), so all the sheets share the same colors. Re-cutting a source made before the new look gives different colors from its sheet in `assets/`; `tools/draw_shop.py` and the stairs' lift in `tools/cut_tiles.py` still use the old colors and go when their sheets are redrawn. `--grid` tells `cut_sprites.py` the art's own pixel grid, so it keeps each pixel as drawn; a figure too big for its 32×32 cell loses the lines most like their neighbours until it fits. `--same-scale` shrinks every figure on the sheet by the same amount, so a squire stays smaller than a warrior, `--fit INDEX:WxH` sets one figure's size by hand, `--cells N` cuts figures that touch into N equal columns, and `--scale 2` cuts art in the new look: each figure fits into 16 art pixels, each drawn as a 2×2 block. Squeezing bigger art down that far turns it to mush, so art for the new look has to be generated at 16 pixels a tile to begin with (`art/orcs-16-source.prompt.txt` is the prompt for the orcs).
 
-The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The floors are cut one palette step lighter than drawn, so the shadow shows on them.
+The map is seen from above and a little from the south. The server only says which squares are wall; the client picks each wall's piece from its neighbours. A wall with a room south of it shows its front face (`wall_face` in `game_config.toml`, one of four looks chosen by where it stands), any other wall next to a room shows its top (the `wall_dirt_top` tile, three looks) with a lit rim on each side that faces the room (`wall_rim_north`, `wall_rim_west`, `wall_rim_east`), and the floor at the foot of a face gets its shadow (`wall_shadow`). Solid rock away from every room is left black. The shadow is see-through, so it darkens whichever floor it falls on.
 
 The sheets made before this art came from the [32rogues](https://sethbb.itch.io/32rogues) pack, whose license doesn't allow redistribution or use with generative AI. Nothing in the game uses it any more; never send it to an image model.
 
@@ -130,14 +132,16 @@ client/
 ├── monster_steps.js   plays each monster action as its own hop
 ├── level_flow.js      the stairs prompt, the card between levels, the boss's health bar, the victory screen
 ├── sleep_marks.js     the "z" over a monster asleep in an alcove
+├── decor.js           fungus off the grid, the sprigs around it and its drifting spores
 ├── sound.js           sound effects (M mutes)
-└── webgl_lighting.js  lighting overlay
+└── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
 ├── game_object_editor.py
 ├── cut_sprites.py     cuts a generated character lineup into a sprite sheet
 ├── cut_items.py       cuts the generated item icon sheet into the items' sprite sheet
 ├── cut_tiles.py       cuts the generated map tiles into dungeon.png
-├── draw_walls.py      draws the wall pieces into dungeon.png
+├── draw_halls.py      draws the floor, the glowing fungus and the walls into halls.png
+├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 ├── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 └── draw_shop.py       draws the vending machine sprite
 art/                   source images for the game's own sprites

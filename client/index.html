@@ -118,7 +118,7 @@
             position: relative;
         }
         
-        #lightingOverlay {
+        #lightingOverlay, #lightLift {
             position: absolute;
             top: 2px;
             left: 2px;
@@ -126,6 +126,17 @@
             height: 320px;
             pointer-events: none;
             z-index: 10;
+            image-rendering: pixelated;
+        }
+
+        /* The light up to full, multiplied over the view: it can only darken */
+        #lightingOverlay {
+            mix-blend-mode: multiply;
+        }
+
+        /* The light beyond full, colour-dodged over that: it lifts what it falls on */
+        #lightLift {
+            mix-blend-mode: color-dodge;
         }
         
         /* The shop menu: above the lighting, under the death screen */
@@ -829,6 +840,7 @@
         <div style="position: relative;">
             <canvas id="gameContainer"></canvas>
             <canvas id="lightingOverlay"></canvas>
+            <canvas id="lightLift"></canvas>
             <canvas id="uiOverlay"></canvas>
             <div id="deathScreen">
                 <div class="title">YOU DIED</div>
@@ -864,6 +876,7 @@
     <script src="/client/feature_menu.js"></script>
     <script src="/client/level_flow.js"></script>
     <script src="/client/sleep_marks.js"></script>
+    <script src="/client/decor.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>

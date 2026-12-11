@@ -34,6 +34,10 @@ pub struct LevelConfig {
     /// anything else to pick up, like a potion
     #[serde(default)]
     pub alcove_contents: Vec<String>,
+    /// Chance in percent that a room's floor square beside a wall grows glowing fungus (the
+    /// `fungus` object). None if left out.
+    #[serde(default)]
+    pub fungus_percent: u32,
 }
 
 fn default_extra_corridors() -> u32 {
@@ -61,6 +65,30 @@ pub struct GameConfig {
     pub party: PartyScaling,
     #[serde(default)]
     pub room_features: RoomFeatures,
+    #[serde(default)]
+    pub lighting: Lighting,
+}
+
+/// The light everywhere, before any torch or fire. The dungeon is dim, not black: the base light
+/// shows the whole room and the coloured lights pool on top of it (docs/art/style-guide.md).
+/// Lights themselves are on the objects that carry them (`light_color` and friends).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Lighting {
+    /// The base light as a colour, #RRGGBB: how much red, green and blue is left of what's drawn.
+    /// Darker is a darker dungeon; bluer is a colder one.
+    pub base_light: String,
+    /// Light falls off in this many visible steps, like pixel art, rather than smoothly
+    pub light_steps: u32,
+    /// How much darker the edges of the view are than its middle, from 0 (not at all) to 1
+    /// (black), so the eye goes to the middle of the room
+    pub edge_dark: f32,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self { base_light: "#3C4A78".to_string(), light_steps: 16, edge_dark: 0.4 }
+    }
 }
 
 /// What stands in the rooms besides chests, and the numbers each feature uses.
