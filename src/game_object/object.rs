@@ -66,6 +66,15 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub light_intensity: Option<f32>,  // How strong its light is at the centre, 1.0 is full (1.0 when missing)
+    /// For decor scattered around glowing fungus (the `fungus_sprig`): the chance in percent that
+    /// a room floor square touching fungus grows one. None when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scatter_percent: Option<u32>,
+    /// For decor: the colour of the spores that drift up out of it, as #RRGGBB. None when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spore_color: Option<String>,
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

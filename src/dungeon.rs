@@ -228,6 +228,42 @@ impl Dungeon {
         }
     }
 
+    /// Scatters `decor` (the fungus sprigs) on room floor touching what `grown_id` (the fungus)
+    /// grew on, even only at a corner: each such square gets it with a chance of `percent`. Like
+    /// the fungus, it never grows in a doorway or a corridor, and it is floor all the same.
+    pub fn scatter_around(&mut self, grown_id: &str, decor: &crate::game_object::GameObject, percent: u32) {
+        let mut rng = rand::thread_rng();
+        let touches = |x: usize, y: usize| (y.saturating_sub(1)..=y + 1)
+            .any(|ny| (x.saturating_sub(1)..=x + 1).any(|nx| {
+                self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.tile_id == grown_id)
+            }));
+        let spots: Vec<(usize, usize)> = self.rooms.iter()
+            .flat_map(|r| (r.y..r.y + r.height).flat_map(move |y| (r.x..r.x + r.width).map(move |x| (r, x, y))))
+            .filter(|&(r, x, y)| {
+                let tile = &self.tiles[y][x];
+                tile.walkable && tile.tile_id != grown_id && !self.in_doorway(r, x, y) && touches(x, y)
+            })
+            .map(|(_, x, y)| (x, y))
+            .collect();
+        for (x, y) in spots {
+            if rng.gen_ratio(percent.min(100), 100) {
+                self.tiles[y][x] = Tile::from(decor);
+            }
+        }
+    }
+
+    /// Whether (x, y), a square of `room`, opens onto floor outside the room: where a corridor
+    /// leaves it
+    fn in_doorway(&self, room: &Room, x: usize, y: usize) -> bool {
+        let inside = |x: usize, y: usize| (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y);
+        let open = |x: Option<usize>, y: Option<usize>| match (x, y) {
+            (Some(x), Some(y)) if x < self.width && y < self.height => !inside(x, y) && self.tiles[y][x].walkable,
+            _ => false,
+        };
+        open(x.checked_sub(1), Some(y)) || open(Some(x + 1), Some(y))
+            || open(Some(x), y.checked_sub(1)) || open(Some(x), Some(y + 1))
+    }
+
     /// Whether a wall (or the map's edge) is right above, below or beside (x, y)
     fn beside_wall(&self, x: usize, y: usize) -> bool {
         let solid = |x: Option<usize>, y: Option<usize>| match (x, y) {
@@ -436,6 +472,24 @@ mod tests {
             }
         }
         assert!((10..15).all(|x| !grown(x, 7)), "the corridor stays bare");
+    }
+
+    #[test]
+    fn sprigs_grow_on_room_floor_touching_fungus_but_not_in_its_doorway_or_the_corridor() {
+        let mut d = one_room();
+        d.grow_along_walls(&fungus(), 100);
+        let sprig = crate::game_object::GameObject { id: "fungus_sprig".into(), object_type: "decor".into(), walkable: true, ..Default::default() };
+        d.scatter_around("fungus", &sprig, 100);
+        let sprouted = |x: usize, y: usize| d.tiles[y][x].tile_id == "fungus_sprig";
+        for y in 5..10 {
+            for x in 5..10 {
+                // The ring inside the fungus touches it; the middle square doesn't
+                let ring = (6..=8).contains(&x) && (6..=8).contains(&y) && (x, y) != (7, 7);
+                assert_eq!(sprouted(x, y), ring, "({}, {})", x, y);
+            }
+        }
+        assert!(!sprouted(9, 7), "the doorway touches fungus but stays clear");
+        assert!((10..15).all(|x| !sprouted(x, 7)), "the corridor stays bare");
     }
 
     #[test]
