@@ -115,8 +115,13 @@ let itemInfo = new Map();  // item object_id -> { name, description, brokenDescr
 // How far outside the view to look for squares that give light (fungus), so their light
 // doesn't pop in at the edge
 const LIGHT_REACH_SQUARES = 3;
-// How solid a monument is drawn while something stands behind it
-const MONUMENT_SEE_THROUGH = 0.45;
+// A monument is see-through only in a round window around whatever stands behind it: how
+// solid it stays in the middle of the window, and the window's radius in art pixels (a square
+// is 16), the last few of which fade back to solid stone
+const MONUMENT_SEE_THROUGH = 0;
+const MONUMENT_WINDOW_RADIUS = 13;
+const MONUMENT_WINDOW_FADE = 4;
+let monumentCanvas = null;  // a monument with a window is drawn here first, then the window cut out
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 // Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
@@ -515,14 +520,23 @@ function drawDecor(ctx) {
 }
 
 // Monuments, over the characters: a statue rises over the squares behind it, nearer to us than
-// whoever stands there. Where it would hide someone or something, it's see-through, so a
-// monument never hides an orc, a chest or the stairs.
+// whoever stands there. Around anyone or anything it would hide, a window opens in the stone,
+// so a monument never hides an orc, a chest or the stairs, and the rest of it stays solid.
 function drawMonuments(ctx) {
     for (const d of window.Decor.all()) {
         if (d.kind !== 'monument') continue;
-        const { x, y } = monumentTop(d);
-        drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), x, y,
-            { size: [d.width, d.height], alpha: monumentAlpha(d) });
+        const top = monumentTop(d);
+        const picture = [getVariantSpriteInfo(d.objectId, d.variant), top.x, top.y, { size: [d.width, d.height] }];
+        const behind = thingsBehind(d, top);
+        if (behind.length === 0) {
+            drawSprite(ctx, ...picture);
+            continue;
+        }
+        monumentCanvas = monumentCanvas || document.createElement('canvas');
+        const stone = sharpContext(monumentCanvas);
+        drawSprite(stone, ...picture);
+        cutWindows(stone, top, behind);
+        ctx.drawImage(monumentCanvas, 0, 0, VIEW_PX, VIEW_PX);
     }
 }
 
@@ -532,19 +546,44 @@ function monumentTop(d) {
     return { x: d.x, y: d.y + d.depth - d.height };
 }
 
-// How solid a monument is drawn: see-through while anything stands on a square its picture
-// rises over
-function monumentAlpha(d) {
-    const top = monumentTop(d);
-    const behind = (x, y) => x >= d.x && x < d.x + d.width && y >= top.y && y < d.y;
-    return thingSquares().some(t => behind(t.x, t.y)) ? MONUMENT_SEE_THROUGH : 1;
+// What stands on the squares a monument's picture rises over, mid-step included
+function thingsBehind(d, top) {
+    return thingSquares().filter(t => t.x > d.x - 1 && t.x < d.x + d.width && t.y > top.y - 1 && t.y < d.y);
+}
+
+// Cut a round window, on the art's own pixel grid, around each thing in `behind`. Where two
+// windows meet the stone is cut once, as much as the nearer one cuts it.
+function cutWindows(stone, top, behind) {
+    const origin = toScreen(top.x, top.y);
+    const cut = new Map();  // art pixel "i,j" from the picture's corner -> how much of the stone goes
+    const r = MONUMENT_WINDOW_RADIUS;
+    for (const t of behind) {
+        const ci = Math.round(((t.x - top.x) * TILE_SIZE + TILE_SIZE / 2) / BLOCK);
+        const cj = Math.round(((t.y - top.y) * TILE_SIZE + TILE_SIZE / 2) / BLOCK);
+        for (let j = -r; j < r; j++) {
+            for (let i = -r; i < r; i++) {
+                const dist = Math.hypot(i + 0.5, j + 0.5);
+                if (dist > r) continue;
+                const fade = Math.min(1, (r - dist) / MONUMENT_WINDOW_FADE);
+                const amount = (1 - MONUMENT_SEE_THROUGH) * Math.ceil(fade * MONUMENT_WINDOW_FADE) / MONUMENT_WINDOW_FADE;
+                const key = `${ci + i},${cj + j}`;
+                cut.set(key, Math.max(cut.get(key) || 0, amount));
+            }
+        }
+    }
+    stone.globalCompositeOperation = 'destination-out';
+    for (const [key, amount] of cut) {
+        const [i, j] = key.split(',').map(Number);
+        stone.fillStyle = `rgba(0, 0, 0, ${amount})`;
+        stone.fillRect(origin.x + i * BLOCK, origin.y + j * BLOCK, BLOCK, BLOCK);
+    }
 }
 
 // The squares of everything drawn on the floor that a monument mustn't hide: the living,
 // chests, items, features, fires and the stairs
 function thingSquares() {
     const things = [
-        ...gameState.entities.filter(e => e.current_health > 0).map(characterSquare),
+        ...gameState.entities.filter(e => e.current_health > 0).map(e => characterSquare(e)),
         ...gameState.chests, ...gameState.consumables, ...(gameState.features || []), ...(gameState.fires || []),
     ];
     if (gameState.stairs_position) things.push({ x: gameState.stairs_position[0], y: gameState.stairs_position[1] });

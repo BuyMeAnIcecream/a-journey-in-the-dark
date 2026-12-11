@@ -152,8 +152,9 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
 - **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
   of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over
-  the squares behind, over whoever stands there; while something stands behind it, it turns
-  see-through, so it never hides an orc, a chest or the stairs. It lights the floor round its
+  the squares behind, over whoever stands there; around anything behind it a round window opens
+  in the stone, on the art's pixel grid and fading at its rim, so it never hides an orc, a chest
+  or the stairs, and the rest of the monument stays solid. It lights the floor round its
   foot, and that light lifts the fungus on it.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
