@@ -225,17 +225,72 @@ object_type = "decor"
 walkable = true
 sprite_sheet = "halls.png"
 monster = false
+light_color = "#2FC4B2"
+light_radius = 1.2
+light_intensity = 0.3
+[[game_objects.sprites]]
+x = 0
+y = 6
+
+[[game_objects.sprites]]
+x = 1
+y = 6
+
+[[game_objects.sprites]]
+x = 2
+y = 6
+
+[[game_objects.sprites]]
+x = 3
+y = 6
+
 [[game_objects.sprites]]
 x = 4
-y = 4
+y = 6
 
 [[game_objects.sprites]]
 x = 5
-y = 4
+y = 6
 
 [[game_objects.sprites]]
 x = 6
-y = 4
+y = 6
+
+[[game_objects.sprites]]
+x = 7
+y = 6
+
+[[game_objects.sprites]]
+x = 0
+y = 7
+
+[[game_objects.sprites]]
+x = 1
+y = 7
+
+[[game_objects.sprites]]
+x = 2
+y = 7
+
+[[game_objects.sprites]]
+x = 3
+y = 7
+
+[[game_objects.sprites]]
+x = 4
+y = 7
+
+[[game_objects.sprites]]
+x = 5
+y = 7
+
+[[game_objects.sprites]]
+x = 6
+y = 7
+
+[[game_objects.sprites]]
+x = 7
+y = 7
 
 
 [[game_objects]]

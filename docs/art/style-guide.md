@@ -133,7 +133,7 @@ each dwarf's lamp (amber,
 reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Specks that are only light, like the
 spores drifting up from fungus, are drawn above the darkness (on the `uiOverlay` canvas), so
-nothing dims them. So are a monument's glowing pixels: any pixel in one of `[lighting]`'s
+nothing dims them. So are a monument's glowing pixels and the glints on a puddle: any pixel in one of `[lighting]`'s
 `glow_colors` is drawn again above the dark.
 
 ## Scale and the grid
@@ -145,13 +145,16 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   mossy) from its position. The joints run on a bigger grid than the squares', so the squares
   don't show. Every stone still joins every other without a seam.
 - **Decor off the grid.** A clump of fungus slides up to a few art pixels off its square and
-  spills into the next; smaller sprigs scatter on the floor around it; a puddle sits a little
-  off its square; a wall's glow slides a little along its face. Every shift is a whole number of
+  spills into the next; smaller sprigs scatter on the floor around it; a wall's glow slides a little along its face. Every shift is a whole number of
   art pixels, so the art stays on its own grid, and nothing slides onto a wall's top.
 - **The same room for everyone.** Where decor sits, which stone goes where and which walls
   glow all come from the square's position, never from chance in the client, so every player
   sees the same room and it doesn't jump as the view moves. Which squares hold fungus,
   puddles and monuments is the server's call, because some of them change the rules.
+- **Water lies in the floor.** A puddle is see-through dark teal over the stone, with a line
+  of shadow under its far bank and a lit lip above it, the opposite of how a thing lying on
+  the floor is lit. It catches the room's light in a glint or two. Its squares stay on the
+  grid and join into one pool, each square drawn with the piece that meets its neighbours.
 - **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
   of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over

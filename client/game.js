@@ -516,32 +516,43 @@ function monumentTop(d) {
 function monumentAlpha(d) {
     const top = monumentTop(d);
     const behind = (x, y) => x >= d.x && x < d.x + d.width && y >= top.y && y < d.y;
+    return thingSquares().some(t => behind(t.x, t.y)) ? MONUMENT_SEE_THROUGH : 1;
+}
+
+// The squares of everything drawn on the floor that decor mustn't cover: the living, chests,
+// items, features, fires and the stairs
+function thingSquares() {
     const things = [
         ...gameState.entities.filter(e => e.current_health > 0).map(characterSquare),
         ...gameState.chests, ...gameState.consumables, ...(gameState.features || []), ...(gameState.fires || []),
     ];
     if (gameState.stairs_position) things.push({ x: gameState.stairs_position[0], y: gameState.stairs_position[1] });
-    return things.some(t => behind(t.x, t.y)) ? MONUMENT_SEE_THROUGH : 1;
+    return things;
 }
 
-// A monument's glowing pixels (the colours in [lighting] glow_colors) alone, on the UI canvas
-// above the dark, so its fungus and crystals glow rather than dim
-function drawMonumentGlow(uiCtx) {
+// The glowing pixels (the colours in [lighting] glow_colors) of monuments and puddles alone,
+// on the UI canvas above the dark, so a monument's fungus and the light caught on a puddle
+// glow rather than dim. Not on a puddle square someone stands in: it would shine through them.
+function drawDecorGlow(uiCtx) {
+    const things = thingSquares();
     for (const d of window.Decor.all()) {
-        if (d.kind !== 'monument') continue;
-        const glow = glowPicture(d.objectId, d.variant, d.width, d.height);
+        const monument = d.kind === 'monument';
+        if (!monument && d.kind !== 'flat') continue;
+        if (!monument && things.some(t => t.x === d.x && t.y === d.y)) continue;
+        const [width, height] = monument ? [d.width, d.height] : [1, 1];
+        const glow = glowPicture(d.objectId, d.variant, width, height);
         if (!glow) continue;
-        const top = monumentTop(d);
+        const top = monument ? monumentTop(d) : d;
         const at = toScreen(top.x, top.y);
         uiCtx.save();
-        uiCtx.globalAlpha = monumentAlpha(d);
-        uiCtx.drawImage(glow, at.x, at.y, d.width * TILE_SIZE, d.height * TILE_SIZE);
+        uiCtx.globalAlpha = monument ? monumentAlpha(d) : 1;
+        uiCtx.drawImage(glow, at.x, at.y, width * TILE_SIZE, height * TILE_SIZE);
         uiCtx.restore();
     }
 }
 
-// A canvas of a monument's picture with only its glowing pixels kept, made once its sheet has
-// loaded
+// A canvas of a picture `width` by `height` squares with only its glowing pixels kept, made
+// once its sheet has loaded
 function glowPicture(objectId, variant, width, height) {
     const key = `${objectId}#${variant || 0}`;
     if (glowPictures.has(key)) return glowPictures.get(key);
@@ -731,7 +742,7 @@ function hexToRgb(hex) {
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
     window.Decor.draw(uiCtx, toScreen, performance.now());
-    drawMonumentGlow(uiCtx);
+    drawDecorGlow(uiCtx);
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
         const info = getSpriteInfo(objectId);
         return {

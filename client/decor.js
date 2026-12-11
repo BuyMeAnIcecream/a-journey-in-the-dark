@@ -1,5 +1,5 @@
 // Decor that ignores the grid: a clump of glowing fungus spills off its square, sprigs grow on
-// the floor around it and spores drift up out of it; puddles sit a little off their squares;
+// the floor around it and spores drift up out of it; a puddle's squares join into one pool;
 // some wall faces glow with crystals or climbing fungus. Monuments (a statue, pillars) are laid
 // out here too, one picture over all their squares. The server says which squares hold fungus,
 // puddles and monuments; everything here
@@ -12,10 +12,8 @@
     const WALL_GLOW_ID = 'wall_glow';
     const SPRIG_CHANCE = 45;     // in percent, for each floor square touching fungus
     const WALL_GLOW_CHANCE = 18; // in percent, for each wall face
-    // How far things may slide off their square, in art pixels, across and up or down. A puddle
-    // only a little: its square is the one that puts out fire.
+    // How far things may slide off their square, in art pixels, across and up or down
     const FUNGUS_SHIFT = { across: 5, down: 4 };
-    const PUDDLE_SHIFT = { across: 2, down: 1 };
     const WALL_GLOW_SHIFT = 3;
     // Spores: how many rise from each clump, how high they get (game pixels), and how long one
     // rise takes
@@ -78,10 +76,12 @@
                         const d = { dx: shift(x, y, 12, WALL_GLOW_SHIFT), dy: 0 };
                         placed.push(at(WALL_GLOW_ID, spot(x, y, 13) % Math.max(1, frames(WALL_GLOW_ID)), x, y, d, 'glow'));
                     }
+                } else if (tile.tile_id === FUNGUS_ID) {
+                    placed.push(at(tile.tile_id, tile.variant, x, y, offset(x, y, 1, FUNGUS_SHIFT, isWall), 'clump'));
                 } else if (isDecor(tile)) {
-                    const fungus = tile.tile_id === FUNGUS_ID;
-                    const d = offset(x, y, 1, fungus ? FUNGUS_SHIFT : PUDDLE_SHIFT, isWall);
-                    placed.push(at(tile.tile_id, tile.variant, x, y, d, fungus ? 'clump' : 'flat'));
+                    // On the grid, so a puddle's squares meet: each one's look is the piece that
+                    // joins it to whichever neighbours are puddle too
+                    placed.push(at(tile.tile_id, joins(tile.tile_id, x, y, tileAt), x, y, { dx: 0, dy: 0 }, 'flat'));
                 } else if (besideFungus(x, y, tileAt) && spot(x, y, 7) % 100 < SPRIG_CHANCE) {
                     const d = offset(x, y, 3, FUNGUS_SHIFT, isWall);
                     placed.push(at(SPRIG_ID, spot(x, y, 9) % Math.max(1, frames(SPRIG_ID)), x, y, d, 'sprig'));
@@ -90,6 +90,13 @@
         }
         // Puddles lie under everything else, so fungus at a puddle's edge grows over it
         placed.sort((a, b) => (a.kind === 'flat' ? 0 : 1) - (b.kind === 'flat' ? 0 : 1));
+    }
+
+    // Which neighbours of (x, y) hold `id` too, as the number of the piece that joins them:
+    // 1 above, 2 right, 4 below, 8 left, added up (the order of the pieces in halls.png)
+    function joins(id, x, y, tileAt) {
+        const same = (nx, ny) => { const t = tileAt(nx, ny); return t && t.tile_id === id; };
+        return (same(x, y - 1) ? 1 : 0) + (same(x + 1, y) ? 2 : 0) + (same(x, y + 1) ? 4 : 0) + (same(x - 1, y) ? 8 : 0);
     }
 
     // Whether (x, y) is the top left square of the monument on it: monuments never touch, so

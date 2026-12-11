@@ -51,6 +51,8 @@ CLEAR = '.'
 SHADES = {
     ':': ('#07090F', 150),  # deep shade
     ';': ('#07090F', 80),   # light shade
+    '~': ('#0E3A3A', 150),  # still water: the floor shows through, dark teal
+    '=': ('#2FC4B2', 70),   # teal sheen on water, lit like the floor
 }
 
 
