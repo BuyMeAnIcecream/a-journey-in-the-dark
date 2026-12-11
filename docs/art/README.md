@@ -76,7 +76,8 @@ python3 tools/gen_art.py art/potions-source.png prompt.txt --aspect 2:1
 
 Before cutting, look for:
 
-- **an outline** around anything (the rule it breaks most)
+- **an outline** around anything, characters included: a dark ring round the outside, lit
+  side too (dark shading inside the shape is fine; the rule it breaks most)
 - **pixels off the grid:** blocks of mixed sizes, soft or blended edges
 - **the right count and order:** compare it with the numbered list
 - **small symbols:** the ace of spades first came back with a club on it
@@ -96,7 +97,8 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Characters or objects in one row | `tools/cut_sprites.py src out --grid COLSxROWS` | one row of 32×32 cells, feet on the bottom edge |
 | Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
-| Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus and wall pieces into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
+| Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus, walls and wall glow into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
+| Art Gemini drew at its true size (one image pixel per art pixel) | `tools/scale_art.py src out` | the picture snapped to the palette and doubled, magenta see-through (the monuments) |
 
 The exact command for every sheet we have is in the README's Sprites table. The floors and
 walls are drawn by a script rather than generated because their pieces have to meet exactly: a face's top lines up with
@@ -130,7 +132,7 @@ these previews.
   `items.png`, `animated-tiles.png`).
 - Once a sheet in the new look is one we're happy with, add it to `SHEETS` in
   `tools/style_reference.py` (the golden set) and rebuild the reference, so the next request
-  sees it. Until the first one, the reference holds only the palette.
+  sees it. The dwarves and orcs are in it.
 - Point the objects in `game_config.toml` at it: `sprite_sheet = "<name>.png"`, with `x`
   the cell number and `y = 0`.
 - The client loads any sheet the config names. Check it in the game (`cargo run`, then

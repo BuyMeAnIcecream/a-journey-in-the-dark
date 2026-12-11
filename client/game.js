@@ -115,9 +115,15 @@ let itemInfo = new Map();  // item object_id -> { name, description, brokenDescr
 // How far outside the view to look for squares that give light (fungus), so their light
 // doesn't pop in at the edge
 const LIGHT_REACH_SQUARES = 3;
+// How solid a monument is drawn while something stands behind it
+const MONUMENT_SEE_THROUGH = 0.45;
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
+// Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
+// wall; drawn as one picture by drawMonuments()
+const monuments = new Map();
 let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
+let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
 let webglLighting = null;  // WebGL lighting overlay
 
 // Load a sprite sheet
@@ -162,7 +168,9 @@ async function loadGameConfig() {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
                 if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
+                if (obj.height) monuments.set(obj.id, { width: obj.width || 1, depth: obj.depth || 1, height: obj.height });
                 if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
+                if (obj.scatter_percent) scatterPercents.set(obj.id, obj.scatter_percent);
                 if (obj.light_color) {
                     objectLights.set(obj.id, {
                         color: hexToRgb(obj.light_color),
@@ -322,8 +330,9 @@ function spriteSource(info) {
 
 // Draw a sprite on map square (x, y). If its sheet hasn't loaded, fill the square with
 // `fallback` instead (or draw nothing without one). `brightness` dims it; `glow` puts a soft
-// halo of that colour around its shape, stronger with more `passes`.
-function drawSprite(ctx, info, x, y, { fallback = null, brightness = 1, glow = null, passes = 1 } = {}) {
+// halo of that colour around its shape, stronger with more `passes`. `size` is how many squares
+// across and down the picture is (a monument's), `alpha` how solid it is.
+function drawSprite(ctx, info, x, y, { fallback = null, brightness = 1, glow = null, passes = 1, size = [1, 1], alpha = 1 } = {}) {
     const at = toScreen(x, y);
     const src = spriteSource(info);
     if (!src) {
@@ -334,14 +343,15 @@ function drawSprite(ctx, info, x, y, { fallback = null, brightness = 1, glow = n
         return;
     }
     ctx.save();
+    ctx.globalAlpha = alpha;
     if (brightness !== 1) ctx.filter = `brightness(${brightness})`;
     if (glow) {
         ctx.shadowColor = glow;
         ctx.shadowBlur = GLOW_BLUR * screenScale();
     }
     for (let pass = 0; pass < passes; pass++) {
-        ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-            at.x, at.y, TILE_SIZE, TILE_SIZE);
+        ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE * size[0], SPRITE_SHEET_TILE_SIZE * size[1],
+            at.x, at.y, TILE_SIZE * size[0], TILE_SIZE * size[1]);
     }
     ctx.restore();
 }
@@ -372,6 +382,7 @@ function render() {
     drawItems(ctx);
     window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
     drawCharacters(ctx);
+    drawMonuments(ctx);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
 
@@ -388,7 +399,7 @@ function drawTiles(ctx) {
             const tile = tileAt(x, y);
             if (!tile) continue;
             if (!spriteSource(getTileSpriteInfo(tile))) drawPlainTile(ctx, tile, x, y);
-            else if (tile.walkable) drawFloor(ctx, tile, x, y);
+            else if (tile.walkable || monuments.has(tile.tile_id)) drawFloor(ctx, tile, x, y);
             else drawWall(ctx, tile, x, y);
         }
     }
@@ -398,10 +409,11 @@ function tileAt(x, y) {
     return gameState.map[y] && gameState.map[y][x];
 }
 
-// Off the map counts as rock too
+// Wall, for drawing: off the map counts too. A monument is solid but stands on the floor, so it
+// isn't.
 function isRock(x, y) {
     const tile = tileAt(x, y);
-    return !tile || !tile.walkable;
+    return !tile || (!tile.walkable && !monuments.has(tile.tile_id));
 }
 
 function drawPlainTile(ctx, tile, x, y) {
@@ -413,11 +425,13 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A square of decor (fungus) shows the floor under it; drawDecor() lays the fungus over it,
-// off the grid
+// A square of decor (fungus, a monument) shows the floor under it; the decor is laid over it
 function drawFloor(ctx, tile, x, y) {
-    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id)) drawSprite(ctx, flagstone(x, y), x, y);
-    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id) || monuments.has(tile.tile_id)) {
+        drawSprite(ctx, flagstone(x, y), x, y);
+    } else {
+        drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    }
 }
 
 // A wall's face casts a shadow on the floor at its foot, over the fungus growing there too
@@ -484,14 +498,57 @@ function wallLook(objectId, x, y) {
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
 }
 
-// Fungus and the sprigs around it, shifted off the grid so they spill across the squares' edges
-// (decor.js lays them out). Under the walls' shadows and everything else on the floor.
+// Fungus and the sprigs around it, and glow on the walls, shifted off the grid so they
+// spill across the squares' edges (decor.js lays them out, and the monuments too). Under the
+// walls' shadows and everything else on the floor.
 function drawDecor(ctx) {
     window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, TILE_SIZE, tileAt, isRock,
-        tile => decorIds.has(tile.tile_id), id => sporeColors.get(id));
+        tile => decorIds.has(tile.tile_id), id => ({
+            frames: spriteFrames.get(id) || 0,
+            scatterPercent: scatterPercents.get(id) || 0,
+            sporeColor: sporeColors.get(id),
+            shape: monuments.get(id),
+        }));
     for (const d of window.Decor.all()) {
-        drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
+        if (d.kind !== 'monument') drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
     }
+}
+
+// Monuments, over the characters: a statue rises over the squares behind it, nearer to us than
+// whoever stands there. Where it would hide someone or something, it's see-through, so a
+// monument never hides an orc, a chest or the stairs.
+function drawMonuments(ctx) {
+    for (const d of window.Decor.all()) {
+        if (d.kind !== 'monument') continue;
+        const { x, y } = monumentTop(d);
+        drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), x, y,
+            { size: [d.width, d.height], alpha: monumentAlpha(d) });
+    }
+}
+
+// The square at the top left of a monument's picture: its picture stands on its footprint's
+// bottom row and rises from there
+function monumentTop(d) {
+    return { x: d.x, y: d.y + d.depth - d.height };
+}
+
+// How solid a monument is drawn: see-through while anything stands on a square its picture
+// rises over
+function monumentAlpha(d) {
+    const top = monumentTop(d);
+    const behind = (x, y) => x >= d.x && x < d.x + d.width && y >= top.y && y < d.y;
+    return thingSquares().some(t => behind(t.x, t.y)) ? MONUMENT_SEE_THROUGH : 1;
+}
+
+// The squares of everything drawn on the floor that a monument mustn't hide: the living,
+// chests, items, features, fires and the stairs
+function thingSquares() {
+    const things = [
+        ...gameState.entities.filter(e => e.current_health > 0).map(characterSquare),
+        ...gameState.chests, ...gameState.consumables, ...(gameState.features || []), ...(gameState.fires || []),
+    ];
+    if (gameState.stairs_position) things.push({ x: gameState.stairs_position[0], y: gameState.stairs_position[1] });
+    return things;
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -619,9 +676,10 @@ function drawStatuses(ctx, entity, x, y) {
 }
 
 // The light over everything drawn so far: the base light from game_config.toml's [lighting],
-// and the light of every living character, fire and clump of glowing fungus that carries one
-// (`light_color`), whose light reaches into the view. Fungus gives its light where decor.js put
-// it, off the grid, and is the first left out when there are too many lights.
+// and the light of every living character, fire and piece of decor that carries one
+// (`light_color`: fungus, glowing walls, monuments), whose light reaches into the view.
+// Decor gives its light where decor.js put it, off the grid, and is the first left out when
+// there are too many lights.
 function drawLighting() {
     if (!webglLighting) return;
     const lights = [];
@@ -640,7 +698,11 @@ function drawLighting() {
         if (entity.burning) add('burning', x, y);
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
-    for (const d of window.Decor.all()) add(d.objectId, d.x, d.y, true);
+    for (const d of window.Decor.all()) {
+        // A monument's light rises from the fungus round its foot, in the middle of its front
+        if (d.kind === 'monument') add(d.objectId, d.x + (d.width - 1) / 2, d.y + d.depth - 1, true);
+        else add(d.objectId, d.x, d.y, true);
+    }
     const lighting = gameConfig && gameConfig.lighting;
     webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8,
         lighting ? lighting.edge_dark : 0, lights);

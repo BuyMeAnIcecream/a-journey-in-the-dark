@@ -1,12 +1,18 @@
 // Decor that ignores the grid: clumps of glowing fungus and the sprigs around them spill off
-// their squares, and spores drift up out of the fungus. The server says which squares grow
-// what; everything here is looks only. Where each sits comes from its square's position, so
-// every player sees the same room and it stays put as the view moves.
+// their squares, spores drift up out of the fungus, and some wall faces glow with crystals or
+// climbing fungus. Monuments (a statue, pillars) are laid out here too, one picture over all
+// their squares. The server says which squares hold fungus, sprigs and monuments; everything
+// here is looks only. Walls glow only above fungus. Where each sits and which walls glow come
+// from the square's position, so every player sees the same room and it stays put as the view
+// moves.
 (function () {
     const ART_PX = BLOCK;        // one art pixel in game pixels (webgl_lighting.js): every shift lands on the art's grid
-    // How far growth may slide off its square, in art pixels, across and up or down
+    const WALL_GLOW_ID = 'wall_glow';
+    // How far growth may slide off its square, in art pixels, across and up or down, and how
+    // far a wall's glow slides along its face
     const SHIFT_ACROSS = 5;
     const SHIFT_DOWN = 4;
+    const WALL_GLOW_SHIFT = 3;
     // Spores: how many rise from each clump, how high they get (game pixels), and how long one
     // rise takes
     const SPORES_PER_CLUMP = 2;
@@ -27,45 +33,88 @@
         return ((spot(x, y, salt) % (2 * reach + 1)) - reach) * ART_PX;
     }
 
-    // How far the growth on (x, y) slides, in game pixels. It stays off every wall around it:
-    // beside, above, below, or only at a corner (a doorway's), so fungus never lies on a wall's
-    // top or climbs its face.
-    function offset(x, y, isRock) {
+    // How far the growth on (x, y) slides, in game pixels. It stays off every solid square
+    // around it (a wall, a monument): beside, above, below, or only at a corner (a doorway's),
+    // so fungus never lies on a wall's top, climbs its face or hides under a pillar.
+    function offset(x, y, tileAt) {
+        const solid = (x, y) => { const tile = tileAt(x, y); return !tile || !tile.walkable; };
         let dx = shift(x, y, 1, SHIFT_ACROSS);
         let dy = shift(x, y, 2, SHIFT_DOWN);
-        if (isRock(x - 1, y)) dx = Math.max(dx, 0);
-        if (isRock(x + 1, y)) dx = Math.min(dx, 0);
-        if (isRock(x, y - 1)) dy = Math.max(dy, 0);
-        if (isRock(x, y + 1)) dy = Math.min(dy, 0);
-        if (dx !== 0 && dy !== 0 && isRock(x + Math.sign(dx), y + Math.sign(dy))) dy = 0;
+        if (solid(x - 1, y)) dx = Math.max(dx, 0);
+        if (solid(x + 1, y)) dx = Math.min(dx, 0);
+        if (solid(x, y - 1)) dy = Math.max(dy, 0);
+        if (solid(x, y + 1)) dy = Math.min(dy, 0);
+        if (dx !== 0 && dy !== 0 && solid(x + Math.sign(dx), y + Math.sign(dy))) dy = 0;
         return { dx, dy };
     }
 
     // Lay out the decor around the view. `view` is the squares in view (minX..maxY), `reach` how
-    // many squares further to look (their light reaches in), `square` a square's size in game
-    // pixels, `isDecor(tile)` whether a square grows decor, and `sporeColor(id)` the colour of
-    // the spores an object lets out (`spore_color` in game_config.toml), or nothing.
-    function update(view, reach, square, tileAt, isRock, isDecor, sporeColor) {
+    // many squares further to look (their light reaches in; at least a monument's height less
+    // its depth, so a monument whose picture rises into the view is found), `square` a square's
+    // size in game pixels, `isWall(x, y)` whether a square is wall, `isDecor(tile)` whether a
+    // floor square grows decor (fungus, sprigs), and `object(id)` what an object needs here:
+    // { frames, scatterPercent, sporeColor, shape } (`shape` a monument's { width, depth,
+    // height }; `scatterPercent` for the wall glow, the share of wall faces with fungus at
+    // their foot that glow).
+    function update(view, reach, square, tileAt, isWall, isDecor, object) {
         placed = [];
+        const glow = object(WALL_GLOW_ID);
         for (let y = view.minY - reach; y <= view.maxY + reach; y++) {
             for (let x = view.minX - reach; x <= view.maxX + reach; x++) {
                 const tile = tileAt(x, y);
-                if (!tile || !tile.walkable || !isDecor(tile)) continue;
-                const { dx, dy } = offset(x, y, isRock);
-                placed.push({
-                    objectId: tile.tile_id,
-                    variant: tile.variant,
-                    x: x + dx / square,
-                    y: y + dy / square,
-                    spores: sporeColor(tile.tile_id),
-                    seed: spot(x, y, 20),
-                });
+                if (!tile) continue;
+                const shape = object(tile.tile_id).shape;
+                if (shape) {
+                    if (cornerOf(tile.tile_id, x, y, tileAt)) {
+                        placed.push({ objectId: tile.tile_id, variant: tile.variant, x, y, kind: 'monument', ...shape });
+                    }
+                } else if (isWall(x, y)) {
+                    if (!isWall(x, y + 1) && fungusBelow(x, y, tileAt, isDecor) && spot(x, y, 11) % 100 < glow.scatterPercent) {
+                        placed.push({
+                            objectId: WALL_GLOW_ID,
+                            variant: spot(x, y, 13) % Math.max(1, glow.frames),
+                            x: x + shift(x, y, 12, WALL_GLOW_SHIFT) / square,
+                            y,
+                            kind: 'glow',
+                        });
+                    }
+                } else if (tile.walkable && isDecor(tile)) {
+                    const { dx, dy } = offset(x, y, tileAt);
+                    placed.push({
+                        objectId: tile.tile_id,
+                        variant: tile.variant,
+                        x: x + dx / square,
+                        y: y + dy / square,
+                        kind: 'growth',
+                        spores: object(tile.tile_id).sporeColor,
+                        seed: spot(x, y, 20),
+                    });
+                }
             }
         }
     }
 
-    // The decor laid out by update(): { objectId, variant, x, y, spores, seed } with x and y in
-    // squares, off the grid. game.js draws it on the floor and gives each its light.
+    // Whether fungus grows on the floor at the foot of the wall on (x, y), right below it or
+    // beside that: a wall glows only where the fungus has climbed it
+    function fungusBelow(x, y, tileAt, isDecor) {
+        for (let dx = -1; dx <= 1; dx++) {
+            const tile = tileAt(x + dx, y + 1);
+            if (tile && tile.walkable && isDecor(tile)) return true;
+        }
+        return false;
+    }
+
+    // Whether (x, y) is the top left square of the monument on it: monuments never touch, so
+    // that's the one with none of it to the left or above
+    function cornerOf(id, x, y, tileAt) {
+        const left = tileAt(x - 1, y), above = tileAt(x, y - 1);
+        return (!left || left.tile_id !== id) && (!above || above.tile_id !== id);
+    }
+
+    // The decor laid out by update(): { objectId, variant, x, y, kind } with x and y in squares,
+    // off the grid. `kind` is 'growth' (fungus or a sprig, with `spores` its spore colour if
+    // any), 'glow' (on a wall's face) or 'monument' (x and y its top left square, with its
+    // width, depth and height in squares). game.js draws them and gives each its light.
     function all() {
         return placed;
     }
