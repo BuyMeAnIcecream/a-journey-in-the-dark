@@ -201,8 +201,8 @@ the game mirrors a sprite to face right.
   a chest or a statue, and not a dwarf, an orc or a beast either. A figure's edge is its own
   colour against the room, and its darker shade goes inside the body, underneath and on the
   side away from the light. That keeps everything in one world instead of cut out and laid
-  on top. Armour is steel (`#6C6E80`) shaded with `#3E3F4C`, so it reads lighter than the
-  floor; black steel (`#1E1D25`) is kept for small deep gaps, never the edge.
+  on top. The giant rat and the troll were drawn this way; the dwarves and orcs still carry
+  some dark edge pixels from earlier art and lose them when they are next redrawn.
 
 - **Dwarves:** short and wide, 14 art pixels tall in their 16-pixel tile, so they look small
   in the halls. A steel helmet, a big white beard, dark steel armour, a one-sided axe held out
