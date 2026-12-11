@@ -29,7 +29,7 @@ class WebGLLighting {
 
     // Draw the light. `base` is the base light as [r, g, b] from 0 to 1, `edgeDark` how much
     // darker the view's edges are (0 to 1); each light is { x, y, radius, intensity,
-    // color: [r, g, b] }, in game pixels on the view.
+    // color: [r, g, b], decor }, in game pixels on the view.
     render(base, steps, edgeDark, lights) {
         if (this.layers.length === 0) return;
         const shown = this.nearest(lights, this.layers[0].canvas.height);
@@ -37,10 +37,11 @@ class WebGLLighting {
     }
 
     // The lights that reach furthest into the view, so any left out are at its edges and the same
-    // ones stay in as the view moves
+    // ones stay in as the view moves. Characters and fires come before decor (fungus), so an orc
+    // coming at you never loses its glow to a sprig.
     nearest(lights, size) {
         const reach = l => Math.hypot(l.x - size / 2, l.y - size / 2) - l.radius;
-        return lights.slice().sort((a, b) => reach(a) - reach(b)).slice(0, MAX_LIGHTS);
+        return lights.slice().sort((a, b) => (a.decor - b.decor) || (reach(a) - reach(b))).slice(0, MAX_LIGHTS);
     }
 }
 

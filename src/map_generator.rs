@@ -16,6 +16,8 @@ const FUNGUS_ID: &str = "fungus";
 /// much as `pillar_percent`, each one of these at random
 const STATUE_ID: &str = "statue";
 const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
+/// The smaller growth scattered around the fungus, as much as its own `scatter_percent`
+const SPRIG_ID: &str = "fungus_sprig";
 
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
@@ -53,6 +55,9 @@ impl MapGenerator {
         }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);
+            if let Some(sprig) = object_registry.get_object(SPRIG_ID) {
+                dungeon.scatter_around(FUNGUS_ID, sprig, sprig.scatter_percent.unwrap_or(0));
+            }
         }
         let start = dungeon.start();
         let mut rng = rand::thread_rng();

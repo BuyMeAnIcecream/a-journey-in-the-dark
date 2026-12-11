@@ -66,6 +66,16 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub light_intensity: Option<f32>,  // How strong its light is at the centre, 1.0 is full (1.0 when missing)
+    /// For scattered decor, the chance in percent that a square it can grow on gets one: for the
+    /// `fungus_sprig`, a room floor square touching fungus (the server places them); for the
+    /// `wall_glow`, a wall's face (the client picks them). None when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scatter_percent: Option<u32>,
+    /// For decor: the colour of the spores that drift up out of it, as #RRGGBB. None when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spore_color: Option<String>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,  // Squares across a monument (a statue, a pillar) stands, and its picture is (1 when missing)
