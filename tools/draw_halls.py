@@ -24,9 +24,6 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
 
     (0..2,5)  glow on a wall's face, laid over it: crystals, climbing fungus, a lit vein
     (3,5)     stairs down, cut into the floor, on nothing
-    (0..7,6)  a puddle, on nothing: still water lying in a dip of the floor, a piece for each
-    (0..7,7)  way a square can join its neighbours. The piece's number (row 6 then row 7) adds 1
-              if the square above is puddle too, 2 right, 4 below, 8 left; game.js picks it.
 
 The map is seen from above and a little from the south; game.js picks each wall square's piece
 from its neighbours. The colours are the new palette's, in tools/pixel_art.py. Run from anywhere:
@@ -242,70 +239,6 @@ def wall_glow(look):
     return glow
 
 
-# A puddle square's sides: the bit is set where the next square that way is puddle too
-UP, RIGHT, DOWN, LEFT = 1, 2, 4, 8
-# How far a puddle's north and south edges wobble in or out along their length. Still at the
-# ends, so the edges of two puddle squares side by side meet
-WOBBLE = [0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, -1, -1, 0, 0, 0]
-# The same for its west and east edges, down their length
-SIDE_WOBBLE = [0, 0, 0, 0, 0, -1, -1, 0, 0, 1, 1, 1, 0, 0, 0, 0]
-
-
-def in_puddle(x, y, sides):
-    """Whether art pixel (x, y) is water in a puddle square joined to its neighbours on `sides`.
-    Away from a neighbour the water stops short of the square's edge, with rounded corners;
-    toward one it runs to the edge across the middle of that side, so the squares make one
-    pool."""
-    top = 0 if sides & UP else 3 + WOBBLE[x]
-    bottom = 15 if sides & DOWN else 13 - WOBBLE[(x + 7) % 16]
-    left = 0 if sides & LEFT else 2 + SIDE_WOBBLE[y]
-    right = 15 if sides & RIGHT else 13 - SIDE_WOBBLE[(y + 4) % 16]
-    # Out to a neighbour only across the middle of the side, so a pool has no square corners
-    if (x < 2 and sides & LEFT and not 3 <= y <= 13) or (x > 13 and sides & RIGHT and not 3 <= y <= 13):
-        return False
-    if (y < 3 and sides & UP and not 2 <= x <= 13) or (y > 13 and sides & DOWN and not 2 <= x <= 13):
-        return False
-    if not (left <= x <= right and top <= y <= bottom):
-        return False
-    # Round off a corner where both its sides are open: two pixels off its edge row, one off the next
-    for open_x, cx, open_y, cy in ((not sides & LEFT, left, not sides & UP, top),
-                                   (not sides & RIGHT, right, not sides & UP, top),
-                                   (not sides & LEFT, left, not sides & DOWN, bottom),
-                                   (not sides & RIGHT, right, not sides & DOWN, bottom)):
-        if open_x and open_y and (abs(x - cx), abs(y - cy)) in ((0, 0), (1, 0), (0, 1), (2, 0)):
-            return False
-    return True
-
-
-def puddle(sides):
-    """Still water lying in a dip of the floor, seen from above, as the piece for a puddle
-    square joined to its neighbours on `sides`. The water is see-through, so the floor's joints
-    carry on under it. It reads as sunk into the floor rather than lying on it: a line of shadow
-    under its far (north) bank and a lit lip of floor above that, where a thing on the floor
-    would be lit on top and cast its shadow below. Its near edge catches a teal sheen. On the
-    water, a streak or two of the room's teal light, in glow colours so the dark doesn't dim
-    them: that glint is what says water."""
-    water = Square()
-    inside = lambda x, y: 0 <= x < 16 and 0 <= y < 16 and in_puddle(x, y, sides)
-    for y in range(16):
-        for x in range(16):
-            if inside(x, y):
-                below_bank = not inside(x, y - 1) and y > 0
-                near_edge = not inside(x, y + 1) and y < 15
-                water.put(x, y, ':' if below_bank else '=' if near_edge else '~')
-            elif inside(x, y + 1) and y + 1 < 16:
-                water.put(x, y, 'F')  # the lit lip of the far bank
-    # Reflections, placed by the piece so a pool's squares don't repeat each other
-    streaks = [(4, 6, 4), (8, 9, 3)] if sides % 3 == 0 else [(7, 5, 3), (3, 9, 4)] if sides % 3 == 1 else [(5, 7, 5)]
-    for i, (x, y, w) in enumerate(streaks):
-        if all(inside(x + k, y) and inside(x + k, y - 1) and inside(x + k, y + 1) for k in range(w)):
-            water.line(x, y, w, 1, 'g')
-            if i == 0:
-                water.put(x + w - 1, y, 'G')
-    return water
-
-
-
 def stairs():
     """Stairs down, cut into the floor: a dark opening, the walls of the stairwell in shadow down
     its sides, and steps falling away from you, each lower one darker, into the black. The
@@ -333,9 +266,7 @@ def stairs():
 def main():
     cracked, worn, mossy = floors()
     write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)],
-                        mossy,
-                        [wall_glow(look) for look in range(3)] + [stairs()],
-                        [puddle(sides) for sides in range(8)], [puddle(sides) for sides in range(8, 16)]])
+                        mossy, [wall_glow(look) for look in range(3)] + [stairs()]])
 
 
 if __name__ == '__main__':

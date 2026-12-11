@@ -4,7 +4,7 @@ This is the look of the game. The block under "The prompt block" goes in front o
 request. [README.md](README.md) explains how we make and cut the art.
 
 What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
-(`halls.png`: the floor, walls, glowing fungus, puddles, glowing walls) and the monuments
+(`halls.png`: the floor, walls, glowing fungus, glowing walls) and the monuments
 (`monuments.png`: a colossal statue, a pillar and a snapped pillar),
 under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
 icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
@@ -129,11 +129,10 @@ Each kind of light says who it belongs to:
 
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
 little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
-each dwarf's lamp (amber,
-reaching about three squares) and the orcs (red). A light belongs to its object, with
+each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Specks that are only light, like the
 spores drifting up from fungus, are drawn above the darkness (on the `uiOverlay` canvas), so
-nothing dims them. So are a monument's glowing pixels and the glints on a puddle: any pixel in one of `[lighting]`'s
+nothing dims them. So are a monument's glowing pixels: any pixel in one of `[lighting]`'s
 `glow_colors` is drawn again above the dark.
 
 ## Scale and the grid
@@ -149,12 +148,8 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   art pixels, so the art stays on its own grid, and nothing slides onto a wall's top.
 - **The same room for everyone.** Where decor sits, which stone goes where and which walls
   glow all come from the square's position, never from chance in the client, so every player
-  sees the same room and it doesn't jump as the view moves. Which squares hold fungus,
-  puddles and monuments is the server's call, because some of them change the rules.
-- **Water lies in the floor.** A puddle is see-through dark teal over the stone, with a line
-  of shadow under its far bank and a lit lip above it, the opposite of how a thing lying on
-  the floor is lit. It catches the room's light in a glint or two. Its squares stay on the
-  grid and join into one pool, each square drawn with the piece that meets its neighbours.
+  sees the same room and it doesn't jump as the view moves. Which squares hold fungus
+  and monuments is the server's call, because monuments change the rules.
 - **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
   of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over
@@ -187,9 +182,8 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
   chest, but nothing in the decor is shaped like an item you could pick up.
 - **The mimic is the one deliberate lie.** It looks exactly like a chest, and that's the joke.
 - **Terrain says what it does by what it is.** Some decor changes how a room plays: pillars and
-  statues are solid, so you fight around them, and a puddle puts out a burning monster standing
-  in it. It stays in the room's colours like any decor, and its shape tells you what it does:
-  a pillar is plainly in the way, water is plainly water. It never glints.
+  statues are solid, so you fight around them. It stays in the room's colours like any decor,
+  and its shape tells you what it does: a pillar is plainly in the way. It never glints.
 
 ## Characters
 
@@ -280,7 +274,7 @@ Still to be decided, in its own section. The status panel and menus get their ow
 ## How we get there
 
 1. **Judge it in the game.** Depth 1 is the mock room now: the floor, walls, fungus, the
-   monuments, puddles, the dwarves and orcs, at game size and under the lighting. Judge new art
+   monuments, the dwarves and orcs, at game size and under the lighting. Judge new art
    there, next to what's already in, not on single sprites.
 2. **Characters and monuments from Gemini, the halls by hand.** The orcs and dwarves were drawn
    by Gemini and cut with `tools/cut_sprites.py`; the monuments came back at their true size
