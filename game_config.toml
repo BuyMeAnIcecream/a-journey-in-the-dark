@@ -243,16 +243,34 @@ id = "pillar"
 name = "Pillar"
 object_type = "decor"
 walkable = false
-sprite_sheet = "halls.png"
+sprite_sheet = "monuments.png"
 monster = false
-tall = true
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.7
+width = 3
+depth = 1
+height = 4
 [[game_objects.sprites]]
 x = 3
-y = 5
+y = 1
 
+[[game_objects]]
+id = "pillar_broken"
+name = "Broken pillar"
+object_type = "decor"
+walkable = false
+sprite_sheet = "monuments.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.8
+width = 3
+depth = 1
+height = 3
 [[game_objects.sprites]]
-x = 4
-y = 5
+x = 6
+y = 2
 
 
 [[game_objects]]
@@ -260,19 +278,17 @@ id = "statue"
 name = "Statue of a dwarf king"
 object_type = "decor"
 walkable = false
-sprite_sheet = "halls.png"
+sprite_sheet = "monuments.png"
 monster = false
 light_color = "#2FC4B2"
-light_radius = 1.5
-light_intensity = 0.6
-tall = true
+light_radius = 3.5
+light_intensity = 0.9
+width = 3
+depth = 2
+height = 5
 [[game_objects.sprites]]
-x = 5
-y = 5
-
-[[game_objects.sprites]]
-x = 6
-y = 5
+x = 0
+y = 0
 
 
 [[game_objects]]
@@ -1028,8 +1044,8 @@ heal_percent = 25
 [[levels]]
 level_number = 1
 fungus_percent = 25
-pillar_percent = 50
-statue_percent = 20
+pillar_percent = 70
+statue_percent = 12
 puddle_percent = 45
 name = "The Upper Halls"
 min_rooms = 5
@@ -1046,8 +1062,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 [[levels]]
 level_number = 2
 fungus_percent = 30
-pillar_percent = 55
-statue_percent = 25
+pillar_percent = 75
+statue_percent = 15
 puddle_percent = 50
 name = "The Deep Mines"
 min_rooms = 6
@@ -1064,8 +1080,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 [[levels]]
 level_number = 3
 fungus_percent = 35
-pillar_percent = 60
-statue_percent = 30
+pillar_percent = 80
+statue_percent = 18
 puddle_percent = 40
 name = "The Warchief's Hall"
 min_rooms = 7
@@ -1107,3 +1123,4 @@ shrine_speed = 0.1
 base_light = "#3C4A78"
 light_steps = 16
 edge_dark = 0.4
+glow_colors = ["#2FC4B2", "#6FF2DF", "#D4FFF8"]

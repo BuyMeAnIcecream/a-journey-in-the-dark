@@ -4,7 +4,8 @@ This is the look of the game. The block under "The prompt block" goes in front o
 request. [README.md](README.md) explains how we make and cut the art.
 
 What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
-(`halls.png`: the floor, walls, glowing fungus, puddles, glowing walls, pillars and statues),
+(`halls.png`: the floor, walls, glowing fungus, puddles, glowing walls) and the monuments
+(`monuments.png`: a colossal statue, a pillar and a snapped pillar),
 under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
 icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
 sprites), which didn't work out. They get redrawn in this style next. Don't use them as a
@@ -112,7 +113,7 @@ The light is drawn in two layers (`client/webgl_lighting.js`): one darkens the v
 lifts what a light falls on above how it's drawn, so a lit sprite glows rather than clipping.
 
 Each room needs something glowing in it, or it sinks into the dark: the fungus along its walls,
-glowing crystals on a wall face, a statue's runes. We got here a step at a time: `#34406A`
+glowing crystals on a wall face, the fungus on a monument. We got here a step at a time: `#34406A`
 was too dark (a dwarf nearly vanished between lights). Before taking the base light down
 further, add more glow; darker than the glow can fill, and the room disappears.
 
@@ -127,11 +128,13 @@ Each kind of light says who it belongs to:
   the dark part of the screen, because it is the light.
 
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
-little), glowing wall faces and a statue's runes (teal, small), each dwarf's lamp (amber,
+little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
+each dwarf's lamp (amber,
 reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Specks that are only light, like the
 spores drifting up from fungus, are drawn above the darkness (on the `uiOverlay` canvas), so
-nothing dims them.
+nothing dims them. So are a monument's glowing pixels: any pixel in one of `[lighting]`'s
+`glow_colors` is drawn again above the dark.
 
 ## Scale and the grid
 
@@ -148,14 +151,18 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
 - **The same room for everyone.** Where decor sits, which stone goes where and which walls
   glow all come from the square's position, never from chance in the client, so every player
   sees the same room and it doesn't jump as the view moves. Which squares hold fungus,
-  puddles, pillars and statues is the server's call, because some of them change the rules.
-- **Tall decor.** Pillars and statues are two squares tall: the base stands in its square,
-  and the top is drawn over the square behind it and over whoever stands there.
+  puddles and monuments is the server's call, because some of them change the rules.
+- **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
+  of a king three squares wide and five tall, pillars three wide and four tall, some snapped
+  off over their rubble. A monument stands on a few solid squares and its picture rises over
+  the squares behind, over whoever stands there; while something stands behind it, it turns
+  see-through, so it never hides an orc, a chest or the stairs. Its teal (the `glow_colors`)
+  is drawn above the dark, so the fungus on it glows, and it lights the floor round its foot.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus.
 
-Still to come: decor of 3 or 4 tiles (fungus trees, carved doorways, orc machines), a broken
-pillar with rubble, rune panels, and wall faces broken up with missing blocks and roots, so a
+Still to come: more big pieces (fungus trees, carved doorways, orc machines, a toppled
+statue), rune panels, and wall faces broken up with missing blocks and roots, so a
 wall reads as a ruin rather than a row of the same squares. A room has one or two big pieces,
 not a field of one-tile props.
 
@@ -170,7 +177,7 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
   teal glow, and orc iron and red) and never uses those accents.
 - **Things you can use stand clear.** They fill one tile, sit on the floor with a clean
   silhouette and nothing growing over them. Decor sits against walls, in corners or in a set
-  pattern (four pillars), is overgrown, and is often bigger than a tile.
+  pattern (a pair of pillars), is overgrown, and is often bigger than a tile.
 - **Things you can use catch the light.** A small glint that comes and goes marks them; decor
   never glints.
 - **Decor leads you; it doesn't stand in.** A trail of fungus light can lead to a side room or a
@@ -270,12 +277,15 @@ Still to be decided, in its own section. The status panel and menus get their ow
 
 ## How we get there
 
-1. **Judge it in the game.** Depth 1 is the mock room now: the floor, walls, fungus, pillars,
-   a statue, puddles, the dwarves and orcs, at game size and under the lighting. Judge new art
+1. **Judge it in the game.** Depth 1 is the mock room now: the floor, walls, fungus, the
+   monuments, puddles, the dwarves and orcs, at game size and under the lighting. Judge new art
    there, next to what's already in, not on single sprites.
-2. **Characters from Gemini, the halls by hand.** The orcs and dwarves were drawn by Gemini and
-   cut with `tools/cut_sprites.py`. Floors, walls and decor that must join exactly or sit on
-   the floor art are drawn pixel by pixel in `tools/draw_halls.py`, in the palette's colours.
+2. **Characters and monuments from Gemini, the halls by hand.** The orcs and dwarves were drawn
+   by Gemini and cut with `tools/cut_sprites.py`; the monuments came back at their true size
+   (one image pixel per art pixel) and only needed `tools/scale_art.py`. Floors, walls and
+   small decor that must join exactly or sit on the floor art are drawn pixel by pixel in
+   `tools/draw_halls.py`, in the palette's colours. Big decor is drawn by Gemini: ask for it
+   with our halls art attached, and say how big it is next to a dwarf.
 3. **Keep a golden set.** The dwarves and orcs are in `tools/style_reference.py`'s `SHEETS`, so
    every request attaches them and every new sprite is judged against them. Add a sheet there
    once we're happy with it in the game.

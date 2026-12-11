@@ -67,8 +67,14 @@ pub struct GameObject {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub light_intensity: Option<f32>,  // How strong its light is at the centre, 1.0 is full (1.0 when missing)
     #[serde(default)]
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub tall: bool,  // Decor two squares tall (a pillar, a statue): its top is drawn over the square behind it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,  // Squares across a monument (a statue, a pillar) stands, and its picture is (1 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u32>,  // Rows of floor a monument stands on, all solid (1 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,  // Squares tall a monument's picture is: what's above its depth rises over the squares behind (1 when missing)
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

@@ -1,7 +1,8 @@
 // Decor that ignores the grid: a clump of glowing fungus spills off its square, sprigs grow on
 // the floor around it and spores drift up out of it; puddles sit a little off their squares;
-// some wall faces glow with crystals or climbing fungus; pillars and statues stand two squares
-// tall. The server says which squares hold fungus, puddles, pillars and statues; everything here
+// some wall faces glow with crystals or climbing fungus. Monuments (a statue, pillars) are laid
+// out here too, one picture over all their squares. The server says which squares hold fungus,
+// puddles and monuments; everything here
 // is looks only. Where a thing sits, where sprigs grow and which walls glow come from the
 // square's position, so every player sees the same room and it stays put as the view moves.
 (function () {
@@ -55,19 +56,23 @@
 
     // Lay out the decor around the view. `view` is the squares in view (minX..maxY), `reach` how
     // many squares further to look (their light reaches in), `size` a square's size in game
-    // pixels. `isDecor(tile)` says whether a
-    // floor square holds decor (fungus, a puddle), `isTall(tile)` whether a solid one holds a
-    // pillar or statue, `isWall(x, y)` whether a square is wall, and `frames(id)` how many looks
-    // an object has.
-    function update(view, reach, size, tileAt, isWall, isDecor, isTall, frames) {
+    // pixels. `isDecor(tile)` says whether a floor square holds decor (fungus, a puddle),
+    // `monument(id)` the { width, depth, height } of a monument object (undefined for others),
+    // `isWall(x, y)` whether a square is wall, and `frames(id)` how many looks an object has.
+    // `reach` must be at least a monument's height less its depth, so a monument whose picture
+    // rises into the view is found.
+    function update(view, reach, size, tileAt, isWall, isDecor, monument, frames) {
         placed = [];
         square = size;
         for (let y = view.minY - reach; y <= view.maxY + reach; y++) {
             for (let x = view.minX - reach; x <= view.maxX + reach; x++) {
                 const tile = tileAt(x, y);
                 if (!tile) continue;
-                if (isTall(tile)) {
-                    placed.push(at(tile.tile_id, 0, x, y, { dx: 0, dy: 0 }, 'tall'));
+                const shape = monument(tile.tile_id);
+                if (shape) {
+                    if (cornerOf(tile.tile_id, x, y, tileAt)) {
+                        placed.push({ objectId: tile.tile_id, variant: tile.variant, x, y, kind: 'monument', ...shape });
+                    }
                 } else if (isWall(x, y)) {
                     if (!isWall(x, y + 1) && spot(x, y, 11) % 100 < WALL_GLOW_CHANCE) {
                         const d = { dx: shift(x, y, 12, WALL_GLOW_SHIFT), dy: 0 };
@@ -87,6 +92,13 @@
         placed.sort((a, b) => (a.kind === 'flat' ? 0 : 1) - (b.kind === 'flat' ? 0 : 1));
     }
 
+    // Whether (x, y) is the top left square of the monument on it: monuments never touch, so
+    // that's the one with none of it to the left or above
+    function cornerOf(id, x, y, tileAt) {
+        const left = tileAt(x - 1, y), above = tileAt(x, y - 1);
+        return (!left || left.tile_id !== id) && (!above || above.tile_id !== id);
+    }
+
     function besideFungus(x, y, tileAt) {
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
@@ -99,8 +111,8 @@
 
     // The decor laid out by update(): { objectId, variant, x, y, kind } with x and y in squares,
     // off the grid. `kind` is 'flat' (a puddle), 'clump' (fungus), 'sprig', 'glow' (on a wall's
-    // face) or 'tall' (a pillar or statue: its base here, its top a square above). game.js draws
-    // them and gives each its light.
+    // face) or 'monument' (x and y its top left square, with its width, depth and height in
+    // squares). game.js draws them and gives each its light.
     function all() {
         return placed;
     }

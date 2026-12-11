@@ -157,14 +157,34 @@
       "label": "Light strength (1.0 is full)"
     },
     {
-      "name": "tall",
-      "field_type": "bool",
+      "name": "width",
+      "field_type": "Option<u32>",
       "optional": true,
-      "default": "false",
+      "default": "1",
       "show_for_types": [
         "decor"
       ],
-      "label": "Two squares tall (top drawn over the square behind)"
+      "label": "Squares across (a monument)"
+    },
+    {
+      "name": "depth",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": "1",
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Rows of floor it stands on, solid (a monument)"
+    },
+    {
+      "name": "height",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": "1",
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Squares tall its picture is (a monument)"
     },
     {
       "name": "gold_min",

@@ -2,6 +2,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use crate::tile::Tile;
 use crate::tile_registry::TileRegistry;
+use crate::game_object::GameObject;
 
 #[derive(Clone)]
 pub struct Room {
@@ -15,6 +16,11 @@ impl Room {
     fn center(&self) -> (usize, usize) {
         (self.x + self.width / 2, self.y + self.height / 2)
     }
+}
+
+/// The squares a monument stands on: (across, rows)
+fn footprint(monument: &GameObject) -> (usize, usize) {
+    (monument.width.unwrap_or(1) as usize, monument.depth.unwrap_or(1) as usize)
 }
 
 fn room_holds(room: &Room, x: usize, y: usize) -> bool {
@@ -219,7 +225,7 @@ impl Dungeon {
     /// Grows `decor` (the glowing fungus) on room floor along the walls: each room floor square
     /// with a wall beside it gets it, with a chance of `percent`. It is still floor, walked over
     /// like any other; it only looks different and gives light.
-    pub fn grow_along_walls(&mut self, decor: &crate::game_object::GameObject, percent: u32) {
+    pub fn grow_along_walls(&mut self, decor: &GameObject, percent: u32) {
         let mut rng = rand::thread_rng();
         let spots: Vec<(usize, usize)> = self.rooms.iter()
             .flat_map(|r| (r.y..r.y + r.height).flat_map(move |y| (r.x..r.x + r.width).map(move |x| (x, y))))
@@ -232,62 +238,50 @@ impl Dungeon {
         }
     }
 
-    /// Stands `statue` in the middle of some big rooms (`statue_percent` of them) and four of
-    /// `pillar` set in from the corners of some others (`pillar_percent`). They are solid, so
-    /// rooms have corners to fight around. Each stands with floor all round it, clear of the
-    /// room's (oval) wall where the corridors come in, and the pillars never touch each other,
-    /// so every floor square stays reachable. A room with no room for that gets none.
-    pub fn raise_pillars(&mut self, pillar: Option<&crate::game_object::GameObject>, statue: Option<&crate::game_object::GameObject>, pillar_percent: u32, statue_percent: u32) {
+    /// Raises a monument in some rooms: `statue` in the middle of `statue_percent` of them, or a
+    /// pair of pillars (each one of `pillars` at random, whole or broken) either side of the
+    /// middle of `pillar_percent` of the others. A monument is solid over its `width` by `depth`
+    /// squares, so you fight around it, and has floor all round it: it never touches a wall, a
+    /// doorway or another monument, so every floor square stays reachable. A room without the
+    /// space gets none, so only big rooms have them.
+    pub fn raise_monuments(&mut self, statue: Option<&GameObject>, pillars: &[&GameObject], statue_percent: u32, pillar_percent: u32) {
         let mut rng = rand::thread_rng();
         for room in self.rooms.clone() {
-            let (w, h) = (room.width, room.height);
             let (cx, cy) = room.center();
-            if let Some(statue) = statue.filter(|_| w >= 7 && h >= 7 && rng.gen_ratio(statue_percent.min(100), 100)) {
-                if self.clear_around(cx, cy) {
-                    self.tiles[cy][cx] = Tile::from(statue);
-                }
-            } else if let Some(pillar) = pillar.filter(|_| w >= 6 && h >= 6 && rng.gen_ratio(pillar_percent.min(100), 100)) {
-                let inset = if w >= 8 && h >= 8 { 2 } else { 1 };
-                let corners = [(room.x + inset, room.y + inset), (room.x + w - 1 - inset, room.y + inset),
-                               (room.x + inset, room.y + h - 1 - inset), (room.x + w - 1 - inset, room.y + h - 1 - inset)];
-                let spots: Option<Vec<(usize, usize)>> = corners.iter().map(|&c| self.slide_in(c, (cx, cy))).collect();
-                let apart = |s: &[(usize, usize)]| s.iter().enumerate().all(|(i, a)| s[i + 1..].iter()
-                    .all(|b| a.0.abs_diff(b.0) >= 2 || a.1.abs_diff(b.1) >= 2));
-                if let Some(spots) = spots.filter(|s| apart(s)) {
-                    for (x, y) in spots {
-                        self.tiles[y][x] = Tile::from(pillar);
+            if let Some(statue) = statue.filter(|_| rng.gen_ratio(statue_percent.min(100), 100)) {
+                let (w, d) = footprint(statue);
+                self.raise(statue, cx.saturating_sub(w / 2), cy.saturating_sub(d / 2));
+            } else if !pillars.is_empty() && rng.gen_ratio(pillar_percent.min(100), 100) {
+                // Each pillar's near edge two squares from the middle: three squares of floor
+                // run between the pair, a way through the hall
+                for left in [true, false] {
+                    let pillar = pillars.choose(&mut rng).unwrap();
+                    let (w, d) = footprint(pillar);
+                    let x = if left { (cx + 1).checked_sub(2 + w) } else { Some(cx + 2) };
+                    if let Some(x) = x {
+                        self.raise(pillar, x, cy.saturating_sub(d / 2));
                     }
                 }
             }
         }
     }
 
-    /// The first square from `from` stepping diagonally toward `middle` that has floor all round
-    /// it, or None if it reaches the middle without finding one
-    fn slide_in(&self, from: (usize, usize), middle: (usize, usize)) -> Option<(usize, usize)> {
-        let (mut x, mut y) = from;
-        loop {
-            if self.clear_around(x, y) {
-                return Some((x, y));
+    /// Stands `monument` with its top left on (x, y) if it and every square round it are floor
+    fn raise(&mut self, monument: &GameObject, x: usize, y: usize) {
+        let (w, d) = footprint(monument);
+        let floor = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable);
+        let clear = x > 0 && y > 0 && (y - 1..=y + d).all(|ny| (x - 1..=x + w).all(|nx| floor(nx, ny)));
+        if clear {
+            for row in &mut self.tiles[y..y + d] {
+                row[x..x + w].fill(Tile::from(monument));
             }
-            if (x, y) == middle {
-                return None;
-            }
-            x = if x < middle.0 { x + 1 } else if x > middle.0 { x - 1 } else { x };
-            y = if y < middle.1 { y + 1 } else if y > middle.1 { y - 1 } else { y };
         }
     }
 
-    /// Whether (x, y) and all eight squares round it are floor
-    fn clear_around(&self, x: usize, y: usize) -> bool {
-        (y.saturating_sub(1)..=y + 1).all(|ny| (x.saturating_sub(1)..=x + 1)
-            .all(|nx| x > 0 && y > 0 && self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable)))
-    }
-
     /// A puddle of one to three squares of `puddle` in `percent` of the rooms, on floor with no
-    /// wall (or pillar) beside it, so it lies out in the room. It is floor, walked over like any
+    /// wall (or monument) beside it, so it lies out in the room. It is floor, walked over like any
     /// other.
-    pub fn pool_puddles(&mut self, puddle: &crate::game_object::GameObject, percent: u32) {
+    pub fn pool_puddles(&mut self, puddle: &GameObject, percent: u32) {
         let mut rng = rand::thread_rng();
         for room in self.rooms.clone() {
             if !rng.gen_ratio(percent.min(100), 100) {
@@ -533,8 +527,8 @@ mod tests {
         Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default() }
     }
 
-    fn object(id: &str, walkable: bool) -> crate::game_object::GameObject {
-        crate::game_object::GameObject { id: id.into(), object_type: "decor".into(), walkable, ..Default::default() }
+    fn object(id: &str, walkable: bool) -> GameObject {
+        GameObject { id: id.into(), object_type: "decor".into(), walkable, ..Default::default() }
     }
 
     /// How many floor squares can be reached from (x, y)
@@ -555,51 +549,64 @@ mod tests {
         (0..d.height).flat_map(|y| (0..d.width).map(move |x| (x, y))).filter(|&(x, y)| d.tiles[y][x].tile_id == id).collect()
     }
 
-    #[test]
-    fn a_big_room_gets_four_pillars_set_in_from_its_corners_and_every_square_stays_reachable() {
-        let mut d = big_room(8, 8);
-        d.raise_pillars(Some(&object("pillar", false)), None, 100, 0);
-        assert_eq!(solid_squares(&d, "pillar"), vec![(4, 4), (7, 4), (4, 7), (7, 7)]);
-        assert_eq!(reachable(&d, (2, 2)), 64 - 4);
+    fn monument(id: &str, width: u32, depth: u32) -> GameObject {
+        GameObject { width: Some(width), depth: Some(depth), ..object(id, false) }
     }
 
     #[test]
-    fn a_statue_stands_in_the_middle_of_a_big_room_instead_of_pillars() {
-        let mut d = big_room(7, 7);
-        d.raise_pillars(Some(&object("pillar", false)), Some(&object("statue", false)), 100, 100);
-        assert_eq!(solid_squares(&d, "statue"), vec![(5, 5)]);
-        assert!(solid_squares(&d, "pillar").is_empty());
-        assert_eq!(reachable(&d, (2, 2)), 49 - 1);
+    fn a_statue_stands_in_the_middle_of_a_big_room_with_floor_all_round() {
+        let mut d = big_room(9, 9);
+        d.raise_monuments(Some(&monument("statue", 3, 2)), &[], 100, 0);
+        assert_eq!(solid_squares(&d, "statue"), vec![(5, 5), (6, 5), (7, 5), (5, 6), (6, 6), (7, 6)]);
+        assert_eq!(reachable(&d, (2, 2)), 81 - 6);
     }
 
     #[test]
-    fn in_an_oval_room_pillars_move_in_off_the_curved_wall() {
-        // A 7 by 7 room carved round, the way rooms are: the pillars' first spots touch rock
-        let mut d = big_room(7, 7);
-        for y in 0..7 {
-            for x in 0..7 {
-                let (dx, dy) = ((x as f32 + 0.5 - 3.5) / 3.5, (y as f32 + 0.5 - 3.5) / 3.5);
+    fn a_wide_room_gets_a_pair_of_pillars_either_side_of_its_middle() {
+        let mut d = big_room(13, 9);
+        let (whole, broken) = (monument("pillar", 3, 1), monument("pillar_broken", 3, 1));
+        d.raise_monuments(None, &[&whole, &broken], 0, 100);
+        let mut pillars = [solid_squares(&d, "pillar"), solid_squares(&d, "pillar_broken")].concat();
+        pillars.sort();
+        assert_eq!(pillars, vec![(4, 6), (5, 6), (6, 6), (10, 6), (11, 6), (12, 6)]);
+        assert_eq!(reachable(&d, (2, 2)), 117 - 6, "three squares of floor run between them");
+    }
+
+    #[test]
+    fn a_room_without_the_space_for_a_monument_gets_none() {
+        let mut d = big_room(9, 9);
+        d.raise_monuments(None, &[&monument("pillar", 3, 1)], 0, 100);
+        let mut small = big_room(4, 6);
+        small.raise_monuments(Some(&monument("statue", 3, 2)), &[], 100, 0);
+        assert!(solid_squares(&d, "pillar").is_empty(), "a pair of pillars needs a wider room");
+        assert!(solid_squares(&small, "statue").is_empty(), "a statue needs floor all round it");
+    }
+
+    #[test]
+    fn in_an_oval_room_monuments_keep_clear_of_the_curved_wall() {
+        // A 13 by 11 room carved round, the way rooms are
+        let mut d = big_room(13, 11);
+        for y in 0..11 {
+            for x in 0..13 {
+                let (dx, dy) = ((x as f32 + 0.5 - 6.5) / 6.5, (y as f32 + 0.5 - 5.5) / 5.5);
                 if dx * dx + dy * dy > 1.0 {
                     d.tiles[y + 2][x + 2] = Tile::new(false, 0, 0);
                 }
             }
         }
         let floor = d.tiles.iter().flatten().filter(|t| t.walkable).count();
-        d.raise_pillars(Some(&object("pillar", false)), None, 100, 0);
-        let pillars = solid_squares(&d, "pillar");
-        assert_eq!(pillars, vec![(4, 4), (6, 4), (4, 6), (6, 6)]);
-        for &(x, y) in &pillars {
-            let rock = |nx: usize, ny: usize| !d.tiles[ny][nx].walkable && d.tiles[ny][nx].tile_id != "pillar";
-            assert!(!(x - 1..=x + 1).any(|nx| (y - 1..=y + 1).any(|ny| rock(nx, ny))), "({}, {}) touches the wall", x, y);
+        let (statue, pillar) = (monument("statue", 3, 2), monument("pillar", 3, 1));
+        for (statues, pillars) in [(100, 0), (0, 100)] {
+            let mut d = d.clone();
+            d.raise_monuments(Some(&statue), &[&pillar], statues, pillars);
+            let solid = [solid_squares(&d, "statue"), solid_squares(&d, "pillar")].concat();
+            assert!(!solid.is_empty());
+            for &(x, y) in &solid {
+                let rock = |nx: usize, ny: usize| !d.tiles[ny][nx].walkable && !solid.contains(&(nx, ny));
+                assert!(!(x - 1..=x + 1).any(|nx| (y - 1..=y + 1).any(|ny| rock(nx, ny))), "({}, {}) touches the wall", x, y);
+            }
+            assert_eq!(reachable(&d, (8, 4)), floor - solid.len(), "nothing is cut off");
         }
-        assert_eq!(reachable(&d, (5, 5)), floor - 4, "nothing is cut off");
-    }
-
-    #[test]
-    fn a_small_room_stays_open() {
-        let mut d = big_room(5, 5);
-        d.raise_pillars(Some(&object("pillar", false)), Some(&object("statue", false)), 100, 100);
-        assert!(d.tiles.iter().flatten().all(|t| t.tile_id != "pillar" && t.tile_id != "statue"));
     }
 
     #[test]

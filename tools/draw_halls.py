@@ -22,10 +22,8 @@ each shown as a 2x2 block, flat colours, no outline, and very few pixels.
               lip, then big sandstone blocks. Two plain, one cracked, one with moss hanging
               from the lip.
 
-    (4..6,4)  a puddle, three looks, on nothing: dark teal water catching the fungus light
+    (4..6,4)  a puddle, three looks, on nothing: still water lying in a dip of the floor
     (0..2,5)  glow on a wall's face, laid over it: crystals, climbing fungus, a lit vein
-    (3,5)     a pillar's base and (4,5) its top, drawn over the square behind it
-    (5,5)     a statue of a dwarf king on a plinth with glowing runes, and (6,5) its top
 
 The map is seen from above and a little from the south; game.js picks each wall square's piece
 from its neighbours. The colours are the new palette's, in tools/pixel_art.py. Run from anywhere:
@@ -242,140 +240,59 @@ def wall_glow(look):
 
 
 def puddle(look):
-    """Still water seen from above, filling most of its square so a puddle over several squares
-    runs together: dark teal, the fungus light caught in ripples, a glint, and the near edge in
-    shadow"""
+    """Still water lying in a dip of the floor, seen from above. It is see-through: a dark tint
+    over the stone, so the floor's joints and cracks carry on under it, darker under the far bank
+    where the floor's lip overhangs it. On top, the room's teal light caught in a few flat
+    streaks and a glint. No rim and no shadow below, which would lift it off the floor like a rug.
+    It fills most of its square, so a puddle over several squares runs together."""
     shapes = [
-        ["...hhhhhhhhhh...",
-         ".hhMMMMMMMMMMhh.",
-         "hMMMMmmmMMMMMMMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMMMMMMMGMMMh",
-         "hMMmmmmMMMMMMMMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMMMMMMmmmMMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMMMMMMMMMMMh",
-         ".hddMMMMMMMMddh.",
-         "..hhddddddddhh..",
-         "....hhhhhhhh...."],
-        ["......hhhhhh....",
-         "...hhhMMMMMMhh..",
-         ".hhMMMMMMmmMMMh.",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMGMMMMMMMMMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMmmmMMMMMMMMMh",
-         "hMMMMMMMMMMMmmMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMMMMMMMMMMh.",
-         ".hdddMMMMMMddh..",
-         "..hhhdddddhhh...",
-         ".....hhhhh......"],
-        ["..hhhhhhh.......",
-         ".hMMMMMMMhhh....",
-         "hMMMmmMMMMMMhh..",
-         "hMMMMMMMMMMMMMh.",
-         "hMMMMMMMMGMMMMMh",
-         "hMMMMMMMMMMMMMMh",
-         "hMMMMMMMmmmmMMMh",
-         "hMMMMMMMMMMMMMMh",
-         ".hMMMMMMMMMMMMMh",
-         ".hddMMMMMMMMMMh.",
-         "..hhddddMMMMddh.",
-         "....hhhhddddhh..",
-         "........hhhh...."],
+        ["....::::::::....",
+         "..::;;;;;;;;::..",
+         ".:;;;;;;;;;;;;:.",
+         ":;;;nnnn;;;;;;;:",
+         ";;;;;;;;;;;;G;;;",
+         ";;;;;;;;;;;;;;;;",
+         ";;;;;;;;;mmmmm;;",
+         ";;;;;;;;;;;;;;;;",
+         ";mmm;;;;;;;;;;;.",
+         ".;;;;;;;;;;;;;;.",
+         "..;;;;;;;;;;;...",
+         "....;;;;;;......"],
+        ["......::::::....",
+         "...:::;;;;;;::..",
+         "..:;;;;;;;;;;;;:",
+         ".:;;;;;;;nnnn;;;",
+         ":;;G;;;;;;;;;;;;",
+         ";;;;;;;;;;;;;;;;",
+         ";;;;mmmmm;;;;;;;",
+         ";;;;;;;;;;;;;;;;",
+         ".;;;;;;;;;;mmm;;",
+         ".;;;;;;;;;;;;;;.",
+         "...;;;;;;;;;;...",
+         ".....;;;;;;....."],
+        ["..:::::::.......",
+         ".:;;;;;;;::::...",
+         ":;;;;;;;;;;;;::.",
+         ";;;;nnn;;;;;;;;.",
+         ";;;;;;;;;;;G;;;.",
+         ";;;;;;;;;;;;;;;.",
+         ";;;;;;;mmmmm;;;.",
+         ";;;;;;;;;;;;;;;.",
+         ".;;;;;;;;;;;;;;.",
+         "..;;;;;mmm;;;;;.",
+         "....;;;;;;;;;...",
+         "......;;;;;....."],
     ]
     water = Square()
     water.stamp(shapes[look], 0, 2)
     return water
 
 
-def tall(rows):
-    """Something two squares tall from a picture 16 wide and 32 high: its base square, then
-    the square above it, which the game draws over the floor behind"""
-    top, base = Square(), Square()
-    top.stamp(rows[:ART], 0, 0)
-    base.stamp(rows[ART:], 0, 0)
-    return [base, top]
-
-
-PILLAR = [
-    "................",
-    "................",
-    "................",
-    "...dddddddddd...",
-    "...4444444444...",
-    "...3333333333...",
-    "....11111111....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....2333321....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233M32.....",
-    ".....23MM32.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....2333321....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    ".....233332.....",
-    "....11111111....",
-    "...3333333333...",
-    "...4444444444...",
-    "...2222222222...",
-    "...1111111111...",
-    "................",
-    "................",
-]
-
-STATUE = [
-    "................",
-    "................",
-    ".....4.4.4......",
-    ".....44444......",
-    "....3444443.....",
-    "....3d222d3.....",
-    "....3555553.....",
-    "...355555553....",
-    "...355555553....",
-    "..23355555332...",
-    "..2333555333244.",
-    "..23333533332.4.",
-    "...233333332..4.",
-    "...23311133...4.",
-    "...233333332..4.",
-    "...233333332....",
-    "...23333332.....",
-    "...2333.3332....",
-    "...233...332....",
-    "...111...111....",
-    "..dddddddddddd..",
-    "..444444444444..",
-    "..333333333333..",
-    "..33gG33Gg3333..",
-    "..333333333333..",
-    "..33333gG33333..",
-    "..222222222222..",
-    "..111111111111..",
-    "................",
-    "................",
-    "................",
-    "................",
-]
-
-
 def main():
     cracked, worn, mossy = floors()
     write_sheet(SHEET, [cracked + worn, fungus() + sprigs(), walls(), [wall_face(look) for look in range(4)],
                         mossy + [puddle(look) for look in range(3)],
-                        [wall_glow(look) for look in range(3)] + tall(PILLAR) + tall(STATUE)])
+                        [wall_glow(look) for look in range(3)]])
 
 
 if __name__ == '__main__':

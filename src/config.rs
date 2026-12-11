@@ -95,11 +95,19 @@ pub struct Lighting {
     /// How much darker the edges of the view are than its middle, from 0 (not at all) to 1
     /// (black), so the eye goes to the middle of the room
     pub edge_dark: f32,
+    /// Colours (#RRGGBB) that are light themselves: where a monument is drawn in one, the dark
+    /// doesn't dim it, so its fungus and crystals glow
+    pub glow_colors: Vec<String>,
 }
 
 impl Default for Lighting {
     fn default() -> Self {
-        Self { base_light: "#3C4A78".to_string(), light_steps: 16, edge_dark: 0.4 }
+        Self {
+            base_light: "#3C4A78".to_string(),
+            light_steps: 16,
+            edge_dark: 0.4,
+            glow_colors: ["#2FC4B2", "#6FF2DF", "#D4FFF8"].map(String::from).to_vec(),
+        }
     }
 }
 
