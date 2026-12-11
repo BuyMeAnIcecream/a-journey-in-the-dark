@@ -40,7 +40,7 @@ each art pixel as a 2x2 block:
 Figures that touch, with no empty column between them, are cut into equal columns with
 --cells N instead:
 
-    python3 tools/cut_sprites.py art/beasts-source.jpeg assets/beasts.png --grid 64x36 --same-scale --cells 2
+    python3 tools/cut_sprites.py art/beasts-16-source.png assets/beasts.png --grid 32x16 --scale 2 --cells 2
 """
 import argparse
 

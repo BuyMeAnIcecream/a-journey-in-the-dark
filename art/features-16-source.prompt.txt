@@ -1,0 +1,13 @@
+Gemini app (work account), the "Orc Sprite Sheet" chat, right after the props (art/props-16-source.prompt.txt), with no new attachment.
+
+Good. Now four machines and altars that stand in the rooms, in the same style, pixel size and palette as the things you just drew and the attached picture. One row of 4 tiles, each exactly 16 by 16 art pixels, so the whole picture is 64 by 16 big pixels, every art pixel drawn as the same large square block, on flat magenta (#FF00FF). Each one fills most of its tile, about 14 pixels tall, and stands on its bottom edge, seen from the front at a slight top-down angle like the walls. A player uses these, so they stand out: a clean silhouette, gold (#E8C547) and bone (#F2EEE2) accents, nothing growing over them, no outline. No text, no shadow, no ground. In order:
+1. a dwarven gambling machine: a squat cabinet of dark steel and brass, a window with three reels (a gold coin, a red gem, a skull), a lever with a red knob on its right side.
+2. a small blood altar of pale sandstone (#CFB48A, shade #A8876A) with a stone bowl on top holding a small pale flame, a dark red stain (#8E2A2E) running down its front.
+3. a blacksmith's anvil of pale steel on a short squat stone block, an orange-hot bar (#D2642A, #FFB54A) lying on top.
+4. a dwarven vending machine: a tall narrow cabinet of brass and dark steel, a glass front with three shelves of tiny red potions behind it, a coin slot and a small hatch at the bottom.
+
+Gemini drew that at 32 art pixels per tile (128 by 32), so in the same chat:
+
+These four designs are right, but you drew them at 32 art pixels per tile (the picture is 128 by 32 big pixels), twice as fine as everything else. Redraw the same four, the same designs and colours, at exactly 16 by 16 art pixels per tile, so the whole picture is 64 by 16 big pixels, each big pixel as large as in the props picture before (a potion there is about 9 big pixels tall). Keep only what reads at that size: the three reels as three small coloured squares, the flame as two or three pixels, the potions in the vending machine as a few single red pixels. Same order, same magenta background, no outline.
+
+The redraw came back on a 128 by 32 grid with nearly every pixel doubled. art/features-16-source.png is it read back at 64 by 16, each 2 by 2 pair merged to its commonest colour, which keeps the shapes as drawn.
