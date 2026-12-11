@@ -157,6 +157,26 @@
       "label": "Light strength (1.0 is full)"
     },
     {
+      "name": "scatter_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Scattered around fungus, % of squares"
+    },
+    {
+      "name": "spore_color",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Spore colour (#RRGGBB)"
+    },
+    {
       "name": "gold_min",
       "field_type": "Option<u32>",
       "optional": true,

@@ -139,6 +139,22 @@ impl GameObjectSchema {
                 label: Some("Light strength (1.0 is full)".to_string()),
             },
             FieldSchema {
+                name: "scatter_percent".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Scattered around fungus, % of squares".to_string()),
+            },
+            FieldSchema {
+                name: "spore_color".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Spore colour (#RRGGBB)".to_string()),
+            },
+            FieldSchema {
                 name: "gold_min".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
