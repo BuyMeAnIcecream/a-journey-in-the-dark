@@ -76,7 +76,8 @@ python3 tools/gen_art.py art/potions-source.png prompt.txt --aspect 2:1
 
 Before cutting, look for:
 
-- **an outline** around anything but a character (the rule it breaks most)
+- **an outline** around anything, characters included: a dark ring round the outside, lit
+  side too (dark shading inside the shape is fine; the rule it breaks most)
 - **pixels off the grid:** blocks of mixed sizes, soft or blended edges
 - **the right count and order:** compare it with the numbered list
 - **small symbols:** the ace of spades first came back with a club on it
