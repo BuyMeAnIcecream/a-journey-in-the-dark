@@ -122,7 +122,6 @@ let decorIds = new Set();  // objects that only dress the floor (fungus), drawn 
 // Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
 // wall; drawn as one picture by drawMonuments()
 const monuments = new Map();
-let glowPictures = new Map();  // monument id -> its glowing pixels alone, see glowPicture()
 let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
 let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
 let webglLighting = null;  // WebGL lighting overlay
@@ -552,47 +551,6 @@ function thingSquares() {
     return things;
 }
 
-// A monument's glowing pixels (the colours in [lighting] glow_colors) alone, on the UI canvas
-// above the dark, so its fungus glows rather than dims
-function drawMonumentGlow(uiCtx) {
-    for (const d of window.Decor.all()) {
-        if (d.kind !== 'monument') continue;
-        const glow = glowPicture(d.objectId, d.variant, d.width, d.height);
-        if (!glow) continue;
-        const top = monumentTop(d);
-        const at = toScreen(top.x, top.y);
-        uiCtx.save();
-        uiCtx.globalAlpha = monumentAlpha(d);
-        uiCtx.drawImage(glow, at.x, at.y, d.width * TILE_SIZE, d.height * TILE_SIZE);
-        uiCtx.restore();
-    }
-}
-
-// A canvas of a picture `width` by `height` squares with only its glowing pixels kept, made
-// once its sheet has loaded
-function glowPicture(objectId, variant, width, height) {
-    const key = `${objectId}#${variant || 0}`;
-    if (glowPictures.has(key)) return glowPictures.get(key);
-    const src = spriteSource(getVariantSpriteInfo(objectId, variant));
-    if (!src) return null;
-    const w = width * SPRITE_SHEET_TILE_SIZE, h = height * SPRITE_SHEET_TILE_SIZE;
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(src.sheet, src.sx, src.sy, w, h, 0, 0, w, h);
-    const pixels = ctx.getImageData(0, 0, w, h);
-    const glows = new Set(((gameConfig.lighting && gameConfig.lighting.glow_colors) || []).map(c => c.toLowerCase()));
-    const hex = v => v.toString(16).padStart(2, '0');
-    for (let i = 0; i < pixels.data.length; i += 4) {
-        const color = `#${hex(pixels.data[i])}${hex(pixels.data[i + 1])}${hex(pixels.data[i + 2])}`;
-        if (!glows.has(color)) pixels.data[i + 3] = 0;
-    }
-    ctx.putImageData(pixels, 0, 0);
-    glowPictures.set(key, canvas);
-    return canvas;
-}
-
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
 function drawChests(ctx) {
     for (const chest of gameState.chests) {
@@ -759,7 +717,6 @@ function hexToRgb(hex) {
 // numbers and gold pickups
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
-    drawMonumentGlow(uiCtx);
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
         const info = getSpriteInfo(objectId);
         return {
