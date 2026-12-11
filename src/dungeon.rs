@@ -29,10 +29,6 @@ fn footprint(monument: &GameObject) -> (usize, usize) {
     (monument.width.unwrap_or(1) as usize, monument.depth.unwrap_or(1) as usize)
 }
 
-fn room_holds(room: &Room, x: usize, y: usize) -> bool {
-    (room.x..room.x + room.width).contains(&x) && (room.y..room.y + room.height).contains(&y)
-}
-
 /// How a depth's rooms are joined (`extra_corridors` and `wide_corridor_percent` in a level
 /// of game_config.toml).
 #[derive(Clone, Copy, Debug)]
@@ -289,34 +285,6 @@ impl Dungeon {
             }
         }
         clear
-    }
-
-    /// A puddle of one to three squares of `puddle` in `percent` of the rooms, on floor with no
-    /// wall (or monument) beside it, so it lies out in the room. It is floor, walked over like any
-    /// other.
-    pub fn pool_puddles(&mut self, puddle: &GameObject, percent: u32) {
-        let mut rng = rand::thread_rng();
-        for room in self.rooms.clone() {
-            if !rng.gen_ratio(percent.min(100), 100) {
-                continue;
-            }
-            let open = |d: &Self, (x, y): (usize, usize)| room_holds(&room, x, y) && d.tiles[y][x].walkable
-                && d.tiles[y][x].tile_id != puddle.id && !d.beside_wall(x, y);
-            let spots: Vec<(usize, usize)> = (room.y..room.y + room.height)
-                .flat_map(|y| (room.x..room.x + room.width).map(move |x| (x, y)))
-                .filter(|&p| open(self, p))
-                .collect();
-            let Some(&(mut x, mut y)) = spots.choose(&mut rng) else { continue };
-            for _ in 0..rng.gen_range(1..=3) {
-                self.tiles[y][x] = Tile::from(puddle);
-                let next: Vec<(usize, usize)> = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-                    .into_iter().filter(|&p| open(self, p)).collect();
-                match next.choose(&mut rng) {
-                    Some(&p) => (x, y) = p,
-                    None => break,
-                }
-            }
-        }
     }
 
     /// Whether a wall (or the map's edge) is right above, below or beside (x, y)
@@ -619,20 +587,6 @@ mod tests {
                 assert!(!(x - 1..=x + 1).any(|nx| (y - 1..=y + 1).any(|ny| rock(nx, ny))), "({}, {}) touches the wall", x, y);
             }
             assert_eq!(reachable(&d, (8, 4)), floor - solid.len(), "nothing is cut off");
-        }
-    }
-
-    #[test]
-    fn a_puddle_is_one_to_three_squares_out_in_the_room_and_is_walked_over() {
-        for _ in 0..20 {
-            let mut d = big_room(9, 9);
-            d.pool_puddles(&object("puddle", true), 100);
-            let wet = solid_squares(&d, "puddle");
-            assert!((1..=3).contains(&wet.len()), "{:?}", wet);
-            for &(x, y) in &wet {
-                assert!(!d.beside_wall(x, y), "({}, {}) is beside a wall", x, y);
-                assert!(d.is_walkable(x, y));
-            }
         }
     }
 

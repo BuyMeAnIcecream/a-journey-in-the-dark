@@ -1,9 +1,8 @@
 // Decor that ignores the grid: a clump of glowing fungus spills off its square, sprigs grow on
-// the floor around it and spores drift up out of it; a puddle's squares join into one pool;
-// some wall faces glow with crystals or climbing fungus. Monuments (a statue, pillars) are laid
-// out here too, one picture over all their squares. The server says which squares hold fungus,
-// puddles and monuments; everything here
-// is looks only. Where a thing sits, where sprigs grow and which walls glow come from the
+// the floor around it and spores drift up out of it; some wall faces glow with crystals or
+// climbing fungus. Monuments (a statue, pillars) are laid out here too, one picture over all
+// their squares. The server says which squares hold fungus and monuments; everything here is
+// looks only. Where a thing sits, where sprigs grow and which walls glow come from the
 // square's position, so every player sees the same room and it stays put as the view moves.
 (function () {
     const ART_PX = 2;            // one art pixel in game pixels: every shift lands on the art's grid
@@ -54,7 +53,7 @@
 
     // Lay out the decor around the view. `view` is the squares in view (minX..maxY), `reach` how
     // many squares further to look (their light reaches in), `size` a square's size in game
-    // pixels. `isDecor(tile)` says whether a floor square holds decor (fungus, a puddle),
+    // pixels. `isDecor(tile)` says whether a floor square holds decor (fungus),
     // `monument(id)` the { width, depth, height } of a monument object (undefined for others),
     // `isWall(x, y)` whether a square is wall, and `frames(id)` how many looks an object has.
     // `reach` must be at least a monument's height less its depth, so a monument whose picture
@@ -76,27 +75,14 @@
                         const d = { dx: shift(x, y, 12, WALL_GLOW_SHIFT), dy: 0 };
                         placed.push(at(WALL_GLOW_ID, spot(x, y, 13) % Math.max(1, frames(WALL_GLOW_ID)), x, y, d, 'glow'));
                     }
-                } else if (tile.tile_id === FUNGUS_ID) {
-                    placed.push(at(tile.tile_id, tile.variant, x, y, offset(x, y, 1, FUNGUS_SHIFT, isWall), 'clump'));
                 } else if (isDecor(tile)) {
-                    // On the grid, so a puddle's squares meet: each one's look is the piece that
-                    // joins it to whichever neighbours are puddle too
-                    placed.push(at(tile.tile_id, joins(tile.tile_id, x, y, tileAt), x, y, { dx: 0, dy: 0 }, 'flat'));
+                    placed.push(at(tile.tile_id, tile.variant, x, y, offset(x, y, 1, FUNGUS_SHIFT, isWall), 'clump'));
                 } else if (besideFungus(x, y, tileAt) && spot(x, y, 7) % 100 < SPRIG_CHANCE) {
                     const d = offset(x, y, 3, FUNGUS_SHIFT, isWall);
                     placed.push(at(SPRIG_ID, spot(x, y, 9) % Math.max(1, frames(SPRIG_ID)), x, y, d, 'sprig'));
                 }
             }
         }
-        // Puddles lie under everything else, so fungus at a puddle's edge grows over it
-        placed.sort((a, b) => (a.kind === 'flat' ? 0 : 1) - (b.kind === 'flat' ? 0 : 1));
-    }
-
-    // Which neighbours of (x, y) hold `id` too, as the number of the piece that joins them:
-    // 1 above, 2 right, 4 below, 8 left, added up (the order of the pieces in halls.png)
-    function joins(id, x, y, tileAt) {
-        const same = (nx, ny) => { const t = tileAt(nx, ny); return t && t.tile_id === id; };
-        return (same(x, y - 1) ? 1 : 0) + (same(x + 1, y) ? 2 : 0) + (same(x, y + 1) ? 4 : 0) + (same(x - 1, y) ? 8 : 0);
     }
 
     // Whether (x, y) is the top left square of the monument on it: monuments never touch, so
@@ -117,7 +103,7 @@
     }
 
     // The decor laid out by update(): { objectId, variant, x, y, kind } with x and y in squares,
-    // off the grid. `kind` is 'flat' (a puddle), 'clump' (fungus), 'sprig', 'glow' (on a wall's
+    // off the grid. `kind` is 'clump' (fungus), 'sprig', 'glow' (on a wall's
     // face) or 'monument' (x and y its top left square, with its width, depth and height in
     // squares). game.js draws them and gives each its light.
     function all() {

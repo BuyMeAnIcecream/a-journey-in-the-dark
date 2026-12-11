@@ -499,19 +499,12 @@ pub fn stepped_onto(f: &mut Fight, i: usize) {
     }
 }
 
-/// The map object that puts out a burning monster standing in it
-pub const PUDDLE_ID: &str = "puddle";
-
-/// The end of a round, after the monsters: monsters standing in fire catch it, those standing
-/// in a puddle stop burning, burning tiles burn down, and chills wear off a round.
+/// The end of a round, after the monsters: monsters standing in fire catch it, burning tiles
+/// burn down, and chills wear off a round.
 pub fn end_round(f: &mut Fight) {
     for i in 0..f.entities.len() {
         if f.entities[i].is_alive() {
             stepped_onto(f, i);
-        }
-        let (x, y) = (f.entities[i].x, f.entities[i].y);
-        if f.dungeon.tiles.get(y).and_then(|row| row.get(x)).is_some_and(|t| t.tile_id == PUDDLE_ID) {
-            f.entities[i].statuses.burn = None;
         }
     }
     f.fires.iter_mut().for_each(|fire| fire.rounds = fire.rounds.saturating_sub(1));
@@ -942,18 +935,6 @@ mod tests {
         assert_eq!(w.fires.len(), 1);
         w.fight(end_round);
         assert!(w.fires.is_empty());
-    }
-
-    #[test]
-    fn a_burning_monster_standing_in_a_puddle_at_the_end_of_a_round_stops_burning() {
-        let mut w = World::new(vec![], vec![orc("o", 3, 3, 100), orc("p", 5, 5, 100)]);
-        w.dungeon.tiles[3][3].tile_id = PUDDLE_ID.into();
-        for i in 0..2 {
-            w.fight(|f| ignite(f, i, 3, 3, None));
-        }
-        w.fight(end_round);
-        assert!(w.get("o").statuses.burn.is_none(), "the one in the puddle is put out");
-        assert!(w.get("p").statuses.burn.is_some(), "the one on dry stone keeps burning");
     }
 
     #[test]
