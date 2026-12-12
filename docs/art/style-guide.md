@@ -6,7 +6,7 @@ request. [README.md](README.md) explains how we make and cut the art.
 What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
 (`halls.png`: the floor, walls, glowing fungus, glowing walls), the monuments
 (`monuments.png`: a colossal statue, a pillar and a snapped pillar) and the alien plants
-(`flora.png`: tree ferns, dragon's-blood trees, lantern pitchers, sundews, fiddleheads),
+(`flora.png`: tree ferns, dragon's-blood trees, giant lantern trees and fiddleheads, lantern pitchers, sundews, fiddleheads),
 under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
 icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
 sprites), which didn't work out. They get redrawn in this style next. Don't use them as a
@@ -169,11 +169,13 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   bioluminescent, pushing up through the flagstones. Soft growth against hard stone, like the
   fungus, but upright. Trees keep a dark trunk (stem blue, or the violet shadows) under a
   glowing crown, a square wide and two or three tall, and stand solid like a small monument;
-  their light sits in the crown. Bushes glow nearly all over, a square or less, on nothing so
+  their light sits in the crown. A few giants, two squares wide and four tall, are landmarks:
+  the lantern tree's glow hangs in strands with gaps between them, so the floor shows
+  through, and the giant fiddleheads' glow is in their coils. Bushes glow nearly all over, a square or less, on nothing so
   they slide off the grid like the fungus, and are walked through. They grow thickest along a
   room's edges and round its monuments and thin out in the open, so a hall's middle stays
   clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
-  the dragon's-blood trees, pitchers and sundews pink, each giving light in its own colour.
+  the dragon's-blood and lantern trees, pitchers and sundews pink, each giving light in its own colour.
   Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where

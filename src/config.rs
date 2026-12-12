@@ -47,6 +47,11 @@ pub struct LevelConfig {
     /// all round. None if left out.
     #[serde(default)]
     pub tree_percent: u32,
+    /// Chance in percent that a room grows one giant glowing tree (a `lantern_tree` or
+    /// `giant_fiddleheads`), two squares across and four tall, solid like a monument. None if
+    /// left out.
+    #[serde(default)]
+    pub giant_percent: u32,
     /// Chance in percent that a bare room floor square grows a glowing bush (a
     /// `lantern_pitcher`, a `sundew` or a `fiddlehead`), all of it near the walls, half in the
     /// open. Bushes are walked through. None if left out.

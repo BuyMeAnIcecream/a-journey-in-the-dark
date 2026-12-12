@@ -321,6 +321,52 @@ y = 1
 
 
 [[game_objects]]
+id = "lantern_tree"
+name = "Giant lantern tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#C23A9E"
+light_radius = 3.5
+light_intensity = 1.0
+light_rise = 1.6
+width = 2
+depth = 1
+height = 4
+[[game_objects.sprites]]
+x = 6
+y = 0
+
+[[game_objects.sprites]]
+x = 8
+y = 0
+
+
+[[game_objects]]
+id = "giant_fiddleheads"
+name = "Giant fiddleheads"
+object_type = "decor"
+walkable = false
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 3.5
+light_intensity = 1.0
+light_rise = 1.8
+width = 2
+depth = 1
+height = 4
+[[game_objects.sprites]]
+x = 10
+y = 0
+
+[[game_objects.sprites]]
+x = 12
+y = 0
+
+
+[[game_objects]]
 id = "lantern_pitcher"
 name = "Lantern pitcher"
 object_type = "decor"
@@ -1131,6 +1177,7 @@ heal_percent = 25
 [[levels]]
 level_number = 1
 tree_percent = 12
+giant_percent = 25
 bush_percent = 20
 fungus_percent = 25
 pillar_percent = 70
@@ -1150,6 +1197,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 [[levels]]
 level_number = 2
 tree_percent = 14
+giant_percent = 30
 bush_percent = 24
 fungus_percent = 30
 pillar_percent = 75
@@ -1169,6 +1217,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 [[levels]]
 level_number = 3
 tree_percent = 16
+giant_percent = 35
 bush_percent = 28
 fungus_percent = 35
 pillar_percent = 80

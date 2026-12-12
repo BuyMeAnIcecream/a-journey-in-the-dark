@@ -302,6 +302,26 @@ impl Dungeon {
         }
     }
 
+    /// Grows a giant tree (one of `giants` at random) in a room with a chance of `percent` each,
+    /// one at most, so a depth has a few for landmarks. It stands like a monument with floor all
+    /// round, near the room's edge if there is space, so it never walls anything off.
+    pub fn plant_giants(&mut self, giants: &[&GameObject], percent: u32) {
+        let mut rng = rand::thread_rng();
+        for room in self.rooms.clone() {
+            let Some(giant) = giants.choose(&mut rng) else { return };
+            if !rng.gen_ratio(percent.min(100), 100) {
+                continue;
+            }
+            let mut spots: Vec<(usize, usize)> = (room.y..room.y + room.height)
+                .flat_map(|y| (room.x..room.x + room.width).map(move |x| (x, y)))
+                .collect();
+            spots.shuffle(&mut rng);
+            // Spots by the walls first: a giant in the middle of a hall is in everyone's way
+            spots.sort_by_key(|&(x, y)| self.growth_chance(x, y, 100) < 100);
+            spots.into_iter().find(|&(x, y)| self.raise(giant, x, y));
+        }
+    }
+
     /// Plants `trees` (each one of them at random) on room floor: each square gets one with a
     /// chance of `percent`, half that away from the walls (see `growth_chance`), so a room's edges
     /// and the stone round its monuments grow thickest. A tree stands like a monument on a square
@@ -727,6 +747,22 @@ mod tests {
             }
             assert_eq!(reachable(&d, (14, 7)), floor - trees.len(), "from the corridor's end, every floor square but the trees'");
         }
+    }
+
+    #[test]
+    fn a_room_grows_one_giant_tree_at_most_and_it_walls_nothing_off() {
+        let giant = monument("lantern_tree", 2, 1);
+        for _ in 0..50 {
+            let mut d = big_room(8, 8);
+            let floor = d.tiles.iter().flatten().filter(|t| t.walkable).count();
+            d.plant_giants(&[&giant], 100);
+            let squares = solid_squares(&d, "lantern_tree");
+            assert_eq!(squares.len(), 2, "one giant, two squares across");
+            assert_eq!(reachable(&d, (2, 2)), floor - 2, "every other floor square can be walked to");
+        }
+        let mut d = big_room(8, 8);
+        d.plant_giants(&[&giant], 0);
+        assert!(solid_squares(&d, "lantern_tree").is_empty(), "no chance, no giant");
     }
 
     #[test]

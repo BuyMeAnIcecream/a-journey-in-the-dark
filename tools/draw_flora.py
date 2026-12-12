@@ -12,6 +12,10 @@ very few pixels, 16 art pixels a square, each shown as a 2x2 block.
     (0..1,3)     lantern pitchers: glowing jugs hanging off curling tendrils
     (2..3,3)     sundews: a tuft of short tentacles, each tipped with a drop of light
     (4..5,3)     fiddleheads: young shoots, each coiled like a spring of light
+    (6,0) (8,0)  giant lantern trees, two squares across and four tall: dark boughs arching out
+                 like an umbrella's ribs, curtains of glowing strands hanging off them
+    (10,0) (12,0) giant fiddleheads, two across and four tall: three towering stalks, each
+                 tipped with a coil of light
 
 A tree's picture stands on the bottom square of its column and rises over the squares behind,
 like the monuments. A bush is on nothing: the game draws the floor, then the bush shifted off
@@ -19,10 +23,11 @@ the grid, like the fungus.
 
 Every colour is a palette key (tools/pixel_art.py). The glow is drawn in the teal ramp's keys;
 PINK swaps them for the pink ramp, so a plant changes glow with one argument. The ferns and
-fiddleheads glow teal, the dragon's-blood trees, pitchers and sundews pink, so a room glows in
+fiddleheads glow teal, the dragon's-blood and lantern trees, pitchers and sundews pink, so a room glows in
 both (each plant's `light_color` in game_config.toml matches). Run from anywhere:
     python3 tools/draw_flora.py
 """
+import math
 from pathlib import Path
 
 from pixel_art import ART, Square, write_sheet
@@ -176,6 +181,72 @@ def tree_fern(look, ramp=TEAL):
     return p.recolour(ramp)
 
 
+def lantern_tree(look, ramp=PINK):
+    """A giant: dark boughs arch out from a swaying trunk like an umbrella's ribs, and from them
+    hang curtains of glowing strands, each ending in a bead of light"""
+    p = Picture(2, 4)
+    ground_shadow(p, 62, 6, 26)
+    sway = (1.5, -1.5)[look]
+    top = 16
+    for y in range(22, 62):
+        t = (61 - y) / 39
+        x = round(16 + sway * math.sin(t * math.pi * 1.5)) - 2
+        p.stamp(["Bhhd"], x, y)
+        top = x + 2 if y == 22 else top
+    for dx, dy in ((-9, 1), (-5, 0), (6, 0), (10, 1)):
+        p.run(16, 58, 16 + dx, 61 + dy, 'B' if dx < 0 else 'd')
+    ribs = [((7, 4), (0, 17)), ((25, 4), (31, 17)), ((11, 9), (6, 13)), ((21, 9), (26, 13)),
+            ((14, 6), (9, 9)), ((18, 6), (23, 9))]
+    hang = {}
+    for bend, end in ribs:
+        p.curve((top, 23), (bend[0], bend[1] + 1), (end[0], end[1] + 1), 'h')
+        line = p.curve((top, 22), bend, end, 'n')
+        # Strands hang from every other column, each from the lowest rib above it
+        for x, y in line[len(line) // 5:]:
+            if x % 2 == look % 2 and y > hang.get(x, -1):
+                hang[x] = y
+    lengths = [14, 22, 9, 30, 12, 26, 18, 33, 10, 24, 16, 28, 11, 20]
+    for i, (x, y) in enumerate(sorted(hang.items())):
+        n = lengths[(i * 5 + look * 3) % len(lengths)]
+        for k in range(1, n):
+            p.put(x, y + k, 'n' if k < 3 else 'g')
+        p.put(x, y + n, 'G')
+        if i % 2 == 0:
+            p.put(x, y + n + 1, 'c')
+    return p.recolour(ramp)
+
+
+def giant_fiddleheads(look, ramp=TEAL):
+    """A giant: three fiddleheads taller than a dwarf could ever climb, each stalk tipped with a
+    coil of light still waiting to unroll"""
+    p = Picture(2, 4)
+    ground_shadow(p, 62, 4, 28)
+    # (x, top of the stalk, coil radius, which way it curls)
+    stalks = [
+        [(8, 28, 7, -1), (20, 10, 9, 1), (27, 42, 5, 1)],
+        [(5, 44, 5, -1), (13, 12, 9, -1), (24, 26, 7, 1)],
+    ][look]
+    for x, top, r, turn in stalks:
+        stalk = [(x + round(1.5 * math.sin((61 - y) / 9)), y) for y in range(top + r, 62)]
+        for sx, sy in stalk:
+            p.stamp(["mnM"], sx - 1, sy)
+            # Pairs of young leaflets up the stalk, glowing
+            if (sy + x) % 7 == 0:
+                p.dots([(sx - 2, sy - 1), (sx - 3, sy - 2), (sx + 2, sy - 1), (sx + 3, sy - 2)], 'g')
+        # The coil: a thick spiral, brightening towards its heart
+        hx, hy = stalk[0]
+        cx, cy = hx - turn * r, hy - r // 2
+        steps = 200
+        for i in range(steps):
+            a = i / steps * 2.2 * math.pi
+            rr = r * (1 - 0.6 * i / steps)
+            for off, key in ((0.0, 'm'), (-1.0, 'g'), (-1.6, 'G' if i > steps / 2 else 'g')):
+                q = max(rr + off, 0.5)
+                p.put(round(cx + turn * q * math.cos(a)), round(cy - q * math.sin(a)), key)
+        p.put(cx, cy, 'c')
+    return p.recolour(ramp)
+
+
 def pitchers(look, ramp=TEAL):
     """Glowing jugs hanging off curling tendrils, a tuft of leaves at their root"""
     p = Picture(1, 1)
@@ -236,13 +307,17 @@ def main():
     # Two glows in one forest: the ferns and fiddleheads teal like the fungus, the rest pink
     trees = [tree_fern(0), tree_fern(1), dragon_tree(0, PINK), dragon_tree(1, PINK)]
     bushes = [pitchers(0, PINK), pitchers(1, PINK), sundew(0, PINK), sundew(1, PINK), fiddleheads(0), fiddleheads(1)]
-    grid = [[Square() for _ in range(6)] for _ in range(4)]
+    giants = [lantern_tree(0), lantern_tree(1), giant_fiddleheads(0), giant_fiddleheads(1)]
+    grid = [[Square() for _ in range(14)] for _ in range(4)]
     for col, tree in enumerate(trees):
         squares = tree.squares()
         for row, square in enumerate(squares, start=3 - len(squares)):
             grid[row][col] = square[0]
     for col, bush in enumerate(bushes):
         grid[3][col] = bush.squares()[0][0]
+    for i, giant in enumerate(giants):
+        for row, squares in enumerate(giant.squares()):
+            grid[row][6 + 2 * i:8 + 2 * i] = squares
     write_sheet(SHEET, grid)
 
 

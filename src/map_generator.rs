@@ -18,8 +18,10 @@ const STATUE_ID: &str = "statue";
 const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
 /// The smaller growth scattered around the fungus, as much as its own `scatter_percent`
 const SPRIG_ID: &str = "fungus_sprig";
-/// The glowing plants pushing up through the floor: solid trees as much as each depth's
-/// `tree_percent`, walk-through bushes as much as its `bush_percent`, each one of these at random
+/// The glowing plants pushing up through the floor: a giant tree in a room as often as each
+/// depth's `giant_percent`, solid trees as much as its `tree_percent`, walk-through bushes as
+/// much as its `bush_percent`, each one of these at random
+const GIANT_IDS: [&str; 2] = ["lantern_tree", "giant_fiddleheads"];
 const TREE_IDS: [&str; 2] = ["tree_fern", "dragon_tree"];
 const BUSH_IDS: [&str; 3] = ["lantern_pitcher", "sundew", "fiddlehead"];
 
@@ -57,8 +59,10 @@ impl MapGenerator {
             let statue = object_registry.get_object(STATUE_ID).filter(|_| statue);
             dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
         }
-        // Then the trees, which keep clear of the monuments, and the fungus and bushes round them
+        // Then the trees, giants first while there is room, which keep clear of the monuments, and
+        // the fungus and bushes round them
         if let Some(depth) = level_config {
+            dungeon.plant_giants(&objects(object_registry, &GIANT_IDS), depth.giant_percent);
             dungeon.plant_trees(&objects(object_registry, &TREE_IDS), depth.tree_percent);
         }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {

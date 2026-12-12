@@ -1023,7 +1023,7 @@ mod tests {
                     game.descend(None);
                 }
                 let tiles = &game.dungeon.tiles;
-                let trees = tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree"].contains(&t.tile_id.as_str())).count();
+                let trees = tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
                 assert!(trees > 0, "depth {depth} grows trees");
                 let mut seen = std::collections::HashSet::from([game.dungeon.start()]);
                 let mut todo = vec![game.dungeon.start()];
