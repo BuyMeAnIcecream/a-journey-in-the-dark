@@ -136,7 +136,7 @@ Each kind of light says who it belongs to:
 
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
 little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot), the
-alien plants (teal; a tree's from its crown),
+alien plants (teal or pink; a tree's from its crown),
 each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Everything else, the spores drifting up
 from fungus and a monument's teal included, is drawn under the light like any sprite: the dark
@@ -172,8 +172,9 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   their light sits in the crown. Bushes glow nearly all over, a square or less, on nothing so
   they slide off the grid like the fungus, and are walked through. They grow thickest along a
   room's edges and round its monuments and thin out in the open, so a hall's middle stays
-  clear. Drawn in the teal glow; the pink glow is for a later, rarer kind, a plain swap of the
-  ramp's keys in `tools/draw_flora.py`.
+  clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
+  the dragon's-blood trees, pitchers and sundews pink, each giving light in its own colour.
+  Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
   fungus grows at their foot.

@@ -18,7 +18,9 @@ like the monuments. A bush is on nothing: the game draws the floor, then the bus
 the grid, like the fungus.
 
 Every colour is a palette key (tools/pixel_art.py). The glow is drawn in the teal ramp's keys;
-PINK swaps them for the pink ramp, so a plant changes glow with one argument. Run from anywhere:
+PINK swaps them for the pink ramp, so a plant changes glow with one argument. The ferns and
+fiddleheads glow teal, the dragon's-blood trees, pitchers and sundews pink, so a room glows in
+both (each plant's `light_color` in game_config.toml matches). Run from anywhere:
     python3 tools/draw_flora.py
 """
 from pathlib import Path
@@ -108,21 +110,21 @@ def dragon_tree(look, ramp=TEAL):
             "....gGGg.gGg....",
             "..ggGcGGgGGGgg..",
             ".gGGgggggggGGgg.",
-            "gGgggnggggnggGgg",
-            "gggnggggnggggngg",
-            "mggggnggggggnggm",
-            ".mmmmmmmmmmmmmm.",
-            "..MMMMMMMMMMMM..",
+            "gGgggGggggGggGgg",
+            "gggGggggGggggGgg",
+            "nggggGggggggGggn",
+            ".nnnnnnnnnnnnnn.",
+            "..hhhhhhhhhhhh..",
         ],
         [
             "......gGGg......",
             "..gggGGcGGGgg...",
             ".gGGggggggGGgg..",
-            "gGgggnggggnggGg.",
-            "ggnggggnggggnggg",
-            "mgggnggggggggggm",
-            ".mmmmmmmmmmmmmm.",
-            "..MMMMMMMMMMMM..",
+            "gGgggGggggGggGg.",
+            "ggGggggGggggGggg",
+            "ngggGggggggggggn",
+            ".nnnnnnnnnnnnnn.",
+            "..hhhhhhhhhhhh..",
         ],
     ]
     p.stamp(crowns[look], 0, 5)
@@ -231,8 +233,9 @@ def fiddleheads(look, ramp=TEAL):
 
 
 def main():
-    trees = [tree_fern(0), tree_fern(1), dragon_tree(0), dragon_tree(1)]
-    bushes = [pitchers(0), pitchers(1), sundew(0), sundew(1), fiddleheads(0), fiddleheads(1)]
+    # Two glows in one forest: the ferns and fiddleheads teal like the fungus, the rest pink
+    trees = [tree_fern(0), tree_fern(1), dragon_tree(0, PINK), dragon_tree(1, PINK)]
+    bushes = [pitchers(0, PINK), pitchers(1, PINK), sundew(0, PINK), sundew(1, PINK), fiddleheads(0), fiddleheads(1)]
     grid = [[Square() for _ in range(6)] for _ in range(4)]
     for col, tree in enumerate(trees):
         squares = tree.squares()
