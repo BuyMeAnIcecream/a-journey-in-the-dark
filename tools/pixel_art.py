@@ -13,11 +13,12 @@ PALETTE = {
     'k': '#1C1433',  # void: the gap under a helmet
     'd': '#2A1F4E',  # deep shadow: chips, holes
     'h': '#382F63',  # shadow: joints and cracks
-    'f': '#3D5A78',  # floor
+    'f': '#36608A',  # floor
     'F': '#4C6D8C',  # floor light
-    '1': '#6E4A5C',  # stone dark: boots, handles
-    '2': '#9A6A78',  # stone
-    '3': '#C4919A',  # stone lit
+    'H': '#5A82A6',  # floor high: lit edges of flagstones
+    '1': '#78445E',  # stone dark: boots, handles
+    '2': '#A6667E',  # stone
+    '3': '#D28E9E',  # stone lit
     '4': '#E6BDB4',  # stone light: dwarf helmets
     '5': '#FBE6DA',  # stone edge
     'M': '#0E3A3A',  # moss dark
@@ -26,6 +27,11 @@ PALETTE = {
     'g': '#2FC4B2',  # glow: fungus caps
     'G': '#6FF2DF',  # glow bright
     'c': '#D4FFF8',  # glow core
+    'u': '#5A1E5C',  # pink dark
+    'p': '#C23A9E',  # pink glow
+    'P': '#FF6FCF',  # pink bright
+    'w': '#FFD6F2',  # pink core
+    'B': '#3348C8',  # stem blue: alien plant stems
     'e': '#7A2E1C',  # ember
     't': '#D2642A',  # torch
     'a': '#FFB54A',  # amber
@@ -35,11 +41,11 @@ PALETTE = {
     'O': '#E8762E',  # orange: a player's cloak
     'C': '#E5483A',  # crimson: a player's cloak
     'A': '#4FA3FF',  # azure: a player's cloak
-    'v': '#9A6BE0',  # violet: a player's cloak
+    'v': '#B57CFF',  # violet: a player's cloak
     'r': '#8E2A2E',  # blood
     'q': '#8FA845',  # orc skin
     'Q': '#5C6E30',  # orc shade
-    's': '#3A2E58',  # plum steel
+    's': '#382F63',  # orc armour: the dungeon's shadow
     'S': '#5E5788',  # steel
     'x': '#9A93C4',  # steel edge
     'i': '#9E1E10',  # hot iron
