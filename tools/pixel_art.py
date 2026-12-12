@@ -10,16 +10,16 @@ ART = 16    # art pixels per square
 SCALE = 2   # game pixels per art pixel
 
 PALETTE = {
-    'k': '#07090F',  # void: the gap under a helmet
-    'd': '#0C1220',  # deep shadow: chips, holes
-    'h': '#132036',  # shadow: joints and cracks
-    'f': '#1B2C46',  # floor
-    'F': '#243A57',  # floor light
-    '1': '#5A4636',  # stone dark: boots, handles
-    '2': '#7E644C',  # stone
-    '3': '#A8876A',  # stone lit
-    '4': '#CFB48A',  # stone light: dwarf helmets
-    '5': '#EEDDB8',  # stone edge
+    'k': '#1C1433',  # void: the gap under a helmet
+    'd': '#2A1F4E',  # deep shadow: chips, holes
+    'h': '#382F63',  # shadow: joints and cracks
+    'f': '#3D5A78',  # floor
+    'F': '#4C6D8C',  # floor light
+    '1': '#6E4A5C',  # stone dark: boots, handles
+    '2': '#9A6A78',  # stone
+    '3': '#C4919A',  # stone lit
+    '4': '#E6BDB4',  # stone light: dwarf helmets
+    '5': '#FBE6DA',  # stone edge
     'M': '#0E3A3A',  # moss dark
     'm': '#17605A',  # moss: fungus stems
     'n': '#23857A',  # moss light
@@ -37,11 +37,11 @@ PALETTE = {
     'A': '#4FA3FF',  # azure: a player's cloak
     'v': '#9A6BE0',  # violet: a player's cloak
     'r': '#8E2A2E',  # blood
-    'q': '#6E7A3A',  # orc skin
-    'Q': '#454A24',  # orc shade
-    's': '#1E1D25',  # black steel
-    'S': '#3E3F4C',  # steel
-    'x': '#6C6E80',  # steel edge
+    'q': '#8FA845',  # orc skin
+    'Q': '#5C6E30',  # orc shade
+    's': '#3A2E58',  # plum steel
+    'S': '#5E5788',  # steel
+    'x': '#9A93C4',  # steel edge
     'i': '#9E1E10',  # hot iron
     'R': '#FF4A1C',  # red-hot
 }
@@ -49,8 +49,8 @@ CLEAR = '.'
 
 # See-through shade, laid over whatever is under it: the shadow at the foot of a wall
 SHADES = {
-    ':': ('#07090F', 150),  # deep shade
-    ';': ('#07090F', 80),   # light shade
+    ':': ('#1C1433', 150),  # deep shade
+    ';': ('#1C1433', 80),   # light shade
 }
 
 
