@@ -275,6 +275,110 @@ y = 0
 
 
 [[game_objects]]
+id = "tree_fern"
+name = "Glowing tree fern"
+object_type = "decor"
+walkable = false
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.8
+light_rise = 1.4
+width = 1
+depth = 1
+height = 3
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+
+[[game_objects]]
+id = "dragon_tree"
+name = "Glowing dragon's-blood tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 2.5
+light_intensity = 0.9
+light_rise = 0.9
+width = 1
+depth = 1
+height = 2
+[[game_objects.sprites]]
+x = 2
+y = 1
+
+[[game_objects.sprites]]
+x = 3
+y = 1
+
+
+[[game_objects]]
+id = "lantern_pitcher"
+name = "Lantern pitcher"
+object_type = "decor"
+walkable = true
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 1.5
+light_intensity = 0.6
+spore_color = "#6FF2DF"
+[[game_objects.sprites]]
+x = 0
+y = 3
+
+[[game_objects.sprites]]
+x = 1
+y = 3
+
+
+[[game_objects]]
+id = "sundew"
+name = "Glowing sundew"
+object_type = "decor"
+walkable = true
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 1.2
+light_intensity = 0.5
+[[game_objects.sprites]]
+x = 2
+y = 3
+
+[[game_objects.sprites]]
+x = 3
+y = 3
+
+
+[[game_objects]]
+id = "fiddlehead"
+name = "Glowing fiddleheads"
+object_type = "decor"
+walkable = true
+sprite_sheet = "flora.png"
+monster = false
+light_color = "#2FC4B2"
+light_radius = 1.2
+light_intensity = 0.5
+[[game_objects.sprites]]
+x = 4
+y = 3
+
+[[game_objects.sprites]]
+x = 5
+y = 3
+
+
+[[game_objects]]
 id = "player"
 name = "Player Character"
 object_type = "character"
@@ -1026,6 +1130,8 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
+tree_percent = 12
+bush_percent = 20
 fungus_percent = 25
 pillar_percent = 70
 statue = true
@@ -1043,6 +1149,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
 level_number = 2
+tree_percent = 14
+bush_percent = 24
 fungus_percent = 30
 pillar_percent = 75
 statue = true
@@ -1060,6 +1168,8 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
+tree_percent = 16
+bush_percent = 28
 fungus_percent = 35
 pillar_percent = 80
 statue = true

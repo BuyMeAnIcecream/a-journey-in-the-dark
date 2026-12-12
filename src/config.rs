@@ -42,6 +42,16 @@ pub struct LevelConfig {
     /// `pillar_broken`) either side of its middle. None if left out.
     #[serde(default)]
     pub pillar_percent: u32,
+    /// Chance in percent that a room's floor square grows a glowing tree (a `tree_fern` or a
+    /// `dragon_tree`), all of it near the walls, half in the open. Trees are solid and need floor
+    /// all round. None if left out.
+    #[serde(default)]
+    pub tree_percent: u32,
+    /// Chance in percent that a bare room floor square grows a glowing bush (a
+    /// `lantern_pitcher`, a `sundew` or a `fiddlehead`), all of it near the walls, half in the
+    /// open. Bushes are walked through. None if left out.
+    #[serde(default)]
+    pub bush_percent: u32,
     /// Whether this depth may hold the king's statue (the `statue` object). A run has one: it
     /// stands in a room of one of these depths, picked at random when the run starts. False if
     /// left out.

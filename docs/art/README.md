@@ -98,6 +98,7 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Icons or animation frames in a grid | `tools/cut_items.py src out --count N --columns C` | one row of 32×32 cells, each icon centered (`--bottom`: standing on the edge) |
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
 | Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus, walls and wall glow into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
+| Art in the new look (not generated) | `tools/draw_flora.py` | the glowing trees and bushes into `flora.png`, drawn pixel by pixel from `tools/pixel_art.py`; `PINK` redraws a plant in the pink glow |
 | Art Gemini drew at its true size (one image pixel per art pixel) | `tools/scale_art.py src out` | the picture snapped to the palette and doubled, magenta see-through (the monuments) |
 
 The exact command for every sheet we have is in the README's Sprites table. The floors and
