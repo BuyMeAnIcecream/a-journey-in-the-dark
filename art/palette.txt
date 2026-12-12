@@ -1,19 +1,25 @@
-#07090F void: the darkest shadow, solid rock
-#0C1220 deep shadow
-#132036 shadow: under walls and pillars
-#1B2C46 floor
-#243A57 floor light: the lighter flagstones
-#5A4636 stone dark
-#7E644C stone
-#A8876A stone lit
-#CFB48A stone light
-#EEDDB8 stone edge: lit edges of blocks and pillars
+#1C1433 void: the darkest shadow, solid rock
+#2A1F4E deep shadow
+#382F63 shadow: under walls and pillars, and the orcs' armour
+#36608A floor
+#4C6D8C floor light: the lighter flagstones
+#5A82A6 floor high: the lit top edge of a flagstone, pebbles
+#78445E stone dark
+#A6667E stone
+#D28E9E stone lit
+#E6BDB4 stone light
+#FBE6DA stone edge: lit edges of blocks and pillars
 #0E3A3A moss dark
 #17605A moss
 #23857A moss light
 #2FC4B2 glow: fungus, runes
 #6FF2DF glow bright
 #D4FFF8 glow core
+#5A1E5C pink dark: the second glow, alien plants
+#C23A9E pink glow
+#FF6FCF pink bright
+#FFD6F2 pink core
+#3348C8 stem blue: trunks and stems of alien plants
 #7A2E1C ember
 #D2642A torch
 #FFB54A amber: torchlight, flames
@@ -22,13 +28,12 @@
 #E5483A crimson: a player colour (flat cloth, never glowing)
 #F2EEE2 bone: beards, things you can use
 #E8C547 gold: gold, things you can use
-#9A6BE0 violet: a player colour, things you can use
+#B57CFF violet: a player colour, things you can use
 #4FA3FF azure: a player colour, things you can use
 #8E2A2E blood: small stains only
-#6E7A3A orc skin
-#454A24 orc shade
-#1E1D25 black steel: orc armour
-#3E3F4C steel: orc armour
-#6C6E80 steel edge: lit edges of orc armour
+#8FA845 orc skin
+#5C6E30 orc shade
+#5E5788 steel: orc armour
+#9A93C4 steel edge: lit edges of orc armour, lilac where the light catches
 #9E1E10 hot iron: orc vents, braziers
 #FF4A1C red-hot: orc eyes and vents, only orcs
