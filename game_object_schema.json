@@ -157,6 +157,16 @@
       "label": "Light strength (1.0 is full)"
     },
     {
+      "name": "light_rise",
+      "field_type": "Option<f32>",
+      "optional": true,
+      "default": "0.0",
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Squares above its foot its light sits (a tree's crown)"
+    },
+    {
       "name": "width",
       "field_type": "Option<u32>",
       "optional": true,

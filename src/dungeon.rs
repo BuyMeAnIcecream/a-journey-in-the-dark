@@ -16,6 +16,11 @@ impl Room {
     fn center(&self) -> (usize, usize) {
         (self.x + self.width / 2, self.y + self.height / 2)
     }
+
+    /// Whether (x, y) is inside the room's rectangle
+    pub fn contains(&self, x: usize, y: usize) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
 }
 
 /// The top left square of a statue in the middle of `room`
@@ -295,6 +300,62 @@ impl Dungeon {
                 self.tiles[y][x] = Tile::from(decor);
             }
         }
+    }
+
+    /// Plants `trees` (each one of them at random) on room floor: each square gets one with a
+    /// chance of `percent`, half that away from the walls (see `growth_chance`), so a room's edges
+    /// and the stone round its monuments grow thickest. A tree stands like a monument on a square
+    /// with floor all round it, so it never touches a wall, a doorway, a corridor or another tree,
+    /// and every floor square, the stairs' included, stays reachable.
+    pub fn plant_trees(&mut self, trees: &[&GameObject], percent: u32) {
+        let mut rng = rand::thread_rng();
+        let mut spots = self.room_squares();
+        spots.shuffle(&mut rng);
+        for (x, y) in spots {
+            if let Some(tree) = trees.choose(&mut rng) {
+                if rng.gen_ratio(self.growth_chance(x, y, percent), 100) {
+                    self.raise(tree, x, y);
+                }
+            }
+        }
+    }
+
+    /// Grows `bushes` (each one of them at random) on room floor that `bare` says nothing grows
+    /// on yet, with a chance of `percent`, half that away from the walls, like the trees. Bushes
+    /// are walked through like floor and never grow in a doorway.
+    pub fn grow_bushes(&mut self, bushes: &[&GameObject], percent: u32, bare: impl Fn(&Tile) -> bool) {
+        let mut rng = rand::thread_rng();
+        for (x, y) in self.room_squares() {
+            let tile = &self.tiles[y][x];
+            if !tile.walkable || !bare(tile) || self.rooms.iter().any(|r| r.contains(x, y) && self.in_doorway(r, x, y)) {
+                continue;
+            }
+            if let Some(bush) = bushes.choose(&mut rng) {
+                if rng.gen_ratio(self.growth_chance(x, y, percent), 100) {
+                    self.tiles[y][x] = Tile::from(*bush);
+                }
+            }
+        }
+    }
+
+    /// Every square of every room, once each
+    fn room_squares(&self) -> Vec<(usize, usize)> {
+        let mut squares: Vec<(usize, usize)> = self.rooms.iter()
+            .flat_map(|r| (r.y..r.y + r.height).flat_map(move |y| (r.x..r.x + r.width).map(move |x| (x, y))))
+            .filter(|&(x, y)| x < self.width && y < self.height)
+            .collect();
+        squares.sort_unstable();
+        squares.dedup();
+        squares
+    }
+
+    /// The chance in percent that a plant grows on (x, y), for a depth's `percent`: all of it
+    /// within two squares of something solid (a wall, a monument, a tree), half of it out in the
+    /// open, so plants crowd the edges and leave the middle of a hall for fighting in
+    fn growth_chance(&self, x: usize, y: usize, percent: u32) -> u32 {
+        let solid = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_none_or(|t| !t.walkable);
+        let near = (y.saturating_sub(2)..=y + 2).any(|ny| (x.saturating_sub(2)..=x + 2).any(|nx| solid(nx, ny)));
+        if near { percent.min(100) } else { percent.min(100) / 2 }
     }
 
     /// Stands `monument` with its top left on (x, y) if it and every square round it are floor.
@@ -649,6 +710,53 @@ mod tests {
         let mut d = one_room();
         d.grow_along_walls(&fungus(), 0);
         assert!(d.tiles.iter().flatten().all(|t| t.tile_id != "fungus"));
+    }
+
+    #[test]
+    fn trees_never_wall_off_the_stairs_or_any_other_floor_square() {
+        let (fern, dragon) = (monument("tree_fern", 1, 1), monument("dragon_tree", 1, 1));
+        for _ in 0..50 {
+            let mut d = one_room();
+            d.tiles[8][8] = Tile::new(false, 0, 0);  // a pillar in the corner, to grow round
+            let floor = d.tiles.iter().flatten().filter(|t| t.walkable).count();
+            d.plant_trees(&[&fern, &dragon], 100);
+            let trees = [solid_squares(&d, "tree_fern"), solid_squares(&d, "dragon_tree")].concat();
+            assert!(!trees.is_empty(), "a room with floor all round a square grows a tree on it");
+            for &(x, y) in &trees {
+                assert!(x > 5 && x < 9 && y > 5 && y < 9, "({x}, {y}) is off the room's edge, out of its doorway and the corridor");
+            }
+            assert_eq!(reachable(&d, (14, 7)), floor - trees.len(), "from the corridor's end, every floor square but the trees'");
+        }
+    }
+
+    #[test]
+    fn bushes_grow_on_bare_room_floor_but_not_in_its_doorway_the_corridor_or_the_fungus() {
+        let mut d = one_room();
+        // A second room off the corridor's end: its doorways are nothing to do with this room's
+        d.rooms.push(Room { x: 15, y: 5, width: 3, height: 5 });
+        d.grow_along_walls(&fungus(), 100);
+        d.grow_bushes(&[&object("sundew", true)], 100, |t| t.tile_id == "tile_1_0");
+        let grown = |x: usize, y: usize| d.tiles[y][x].tile_id == "sundew";
+        for y in 5..10 {
+            for x in 5..10 {
+                // The ring inside the fungus is all near a wall; its middle, three squares from
+                // every wall, gets half the chance, so it may go either way
+                let ring = (6..=8).contains(&x) && (6..=8).contains(&y) && (x, y) != (7, 7);
+                if (x, y) != (7, 7) {
+                    assert_eq!(grown(x, y), ring, "({x}, {y})");
+                }
+                assert!(d.tiles[y][x].walkable, "a bush is walked through");
+            }
+        }
+        assert!(!grown(9, 7), "the doorway stays clear");
+        assert!((10..15).all(|x| !grown(x, 7)), "the corridor stays bare");
+    }
+
+    #[test]
+    fn plants_crowd_a_rooms_edges_and_thin_out_in_the_open() {
+        let d = big_room(15, 15);
+        assert_eq!(d.growth_chance(3, 9, 30), 30, "two squares from the west wall");
+        assert_eq!(d.growth_chance(9, 9, 30), 15, "out in the middle of the hall");
     }
 
     /// 40 by 30 of rock with one corridor along row 10, and no rooms

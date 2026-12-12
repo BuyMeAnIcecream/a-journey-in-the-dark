@@ -4,8 +4,9 @@ This is the look of the game. The block under "The prompt block" goes in front o
 request. [README.md](README.md) explains how we make and cut the art.
 
 What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
-(`halls.png`: the floor, walls, glowing fungus, glowing walls) and the monuments
-(`monuments.png`: a colossal statue, a pillar and a snapped pillar),
+(`halls.png`: the floor, walls, glowing fungus, glowing walls), the monuments
+(`monuments.png`: a colossal statue, a pillar and a snapped pillar) and the alien plants
+(`flora.png`: tree ferns, dragon's-blood trees, lantern pitchers, sundews, fiddleheads),
 under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
 icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
 sprites), which didn't work out. They get redrawn in this style next. Don't use them as a
@@ -134,7 +135,8 @@ Each kind of light says who it belongs to:
   the dark part of the screen, because it is the light.
 
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
-little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
+little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot), the
+alien plants (teal or pink; a tree's from its crown),
 each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Everything else, the spores drifting up
 from fungus and a monument's teal included, is drawn under the light like any sprite: the dark
@@ -162,11 +164,22 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   in the stone, on the art's pixel grid and fading at its rim, so it never hides an orc, a chest
   or the stairs, and the rest of the monument stays solid. It lights the floor round its
   foot, and that light lifts the fungus on it.
+- **Alien plants.** The halls are being taken back by a forest that glows: odd land plants
+  (tree ferns, dragon's-blood trees, pitcher plants, sundews, fiddleheads) gone
+  bioluminescent, pushing up through the flagstones. Soft growth against hard stone, like the
+  fungus, but upright. Trees keep a dark trunk (stem blue, or the violet shadows) under a
+  glowing crown, a square wide and two or three tall, and stand solid like a small monument;
+  their light sits in the crown. Bushes glow nearly all over, a square or less, on nothing so
+  they slide off the grid like the fungus, and are walked through. They grow thickest along a
+  room's edges and round its monuments and thin out in the open, so a hall's middle stays
+  clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
+  the dragon's-blood trees, pitchers and sundews pink, each giving light in its own colour.
+  Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
   fungus grows at their foot.
 
-Still to come: more big pieces (fungus trees, carved doorways, orc machines, a toppled
+Still to come: more big pieces (carved doorways, orc machines, a toppled
 statue), rune panels, and wall faces broken up with missing blocks and roots, so a
 wall reads as a ruin rather than a row of the same squares. A room has one or two big pieces,
 not a field of one-tile props.
@@ -189,7 +202,7 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
   chest, but nothing in the decor is shaped like an item you could pick up.
 - **The mimic is the one deliberate lie.** It looks exactly like a chest, and that's the joke.
 - **Terrain says what it does by what it is.** Some decor changes how a room plays: pillars and
-  statues are solid, so you fight around them. It stays in the room's colours like any decor,
+  statues and the trees are solid, so you fight around them. It stays in the room's colours like any decor,
   and its shape tells you what it does: a pillar is plainly in the way. It never glints.
 
 ## Characters
