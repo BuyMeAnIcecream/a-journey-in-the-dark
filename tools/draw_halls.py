@@ -3,7 +3,7 @@
 This is the art in the new look (docs/art/style-guide.md): 16 art pixels per square,
 each shown as a 2x2 block, flat colours, no outline, and very few pixels.
 
-    (0..7,0)  the floor: big navy flagstones, two squares by two, each as its four squares
+    (0..7,0)  the floor: big slate-teal flagstones, two squares by two, each as its four squares
     (0..3,4)  (top left, top right, bottom left, bottom right). (0..3,0) is cracked with
               pebbles, (4..7,0) lighter and worn by feet, (0..3,4) has moss creeping in. The
               game lays them staggered like bricks and picks a stone per slab, so the floor
@@ -48,6 +48,8 @@ class Flagstone:
         self.px = [[base] * self.SIZE for _ in range(self.SIZE)]
         self.line(0, 0, self.SIZE, 1, 'h')
         self.line(0, 0, 1, self.SIZE, 'h')
+        # The light comes from above: the stone's top edge, just under the joint, catches it
+        self.line(1, 1, self.SIZE - 1, 1, 'H')
 
     def line(self, x, y, w, h, key):
         for j in range(y, y + h):
@@ -100,7 +102,7 @@ def floors():
     cracked = Flagstone()
     cracked.dots([(19, 5), (20, 6), (20, 7), (21, 8), (22, 9), (22, 10), (23, 11), (24, 12),
                   (24, 13), (25, 14), (26, 15), (26, 16), (27, 17)], 'h')
-    cracked.dots([(6, 22), (7, 22), (12, 27), (25, 26)], 'F')
+    cracked.dots([(6, 22), (7, 22), (12, 27), (25, 26)], 'H')
     worn = Flagstone('F')
     worn.line(10, 14, 8, 1, 'f')
     worn.line(12, 16, 10, 1, 'f')

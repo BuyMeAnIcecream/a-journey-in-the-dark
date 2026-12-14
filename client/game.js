@@ -365,7 +365,7 @@ function render() {
     // Fading to black between levels: keep the old picture until the screen is dark
     if (window.LevelFlow.holdingFrame()) return;
     const ctx = sharpContext(document.getElementById('gameContainer'));
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = (gameConfig && gameConfig.lighting && gameConfig.lighting.void_color) || '#000000';
     ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
     if (!gameState) return;
 

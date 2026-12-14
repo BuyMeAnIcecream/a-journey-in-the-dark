@@ -2414,6 +2414,7 @@ mod tests {
         assert_eq!(config.lighting, crate::config::Lighting::default(), "the code's defaults are the config's");
         let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
         assert!(is_colour(&config.lighting.base_light));
+        assert!(is_colour(&config.lighting.void_color));
         for id in ["player", "orc", "week_ork", "orc_warchief", "fire_tile", "burning"] {
             let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
             let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));
