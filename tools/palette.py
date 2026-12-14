@@ -5,6 +5,7 @@ differently, so sprites from separate requests look like they come from differen
 The cut tools snap every visible pixel to the nearest palette color, which makes the
 same steel or leather the same color on every sprite, whichever request it came from.
 """
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image
@@ -22,17 +23,27 @@ def load():
     return colors
 
 
+def distance(a, b):
+    """How different two colors look ("redmean": weights red and blue by how light the red
+    is, a cheap stand-in for how eyes judge distance)."""
+    mean = (a[0] + b[0]) / 2
+    dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    return (2 + mean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - mean) / 256) * db * db
+
+
 def nearest(rgb, colors):
-    """The palette color that looks closest ("redmean": weights red and blue by how light
-    the red is, a cheap stand-in for how eyes judge distance)."""
-    r, g, b = rgb
+    """The palette color that looks closest."""
+    return min(colors, key=lambda c: distance(rgb, c))
 
-    def distance(c):
-        mean = (r + c[0]) / 2
-        dr, dg, db = r - c[0], g - c[1], b - c[2]
-        return (2 + mean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - mean) / 256) * db * db
 
-    return min(colors, key=distance)
+MAGENTA = (255, 0, 255)
+
+
+@lru_cache(maxsize=None)
+def nearer_magenta(rgb):
+    """True when a color looks more like the magenta background than like any palette
+    color. The pinks of the second glow are magenta-ish too; this keeps them in the sprite."""
+    return distance(rgb, MAGENTA) < distance(rgb, nearest(rgb, load()))
 
 
 def snap(im):
