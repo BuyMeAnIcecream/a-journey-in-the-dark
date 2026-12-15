@@ -1,6 +1,6 @@
 # Game Object Editor
 
-A Python GUI tool for viewing and editing game objects (tiles, characters, items, etc.) used by the roguelike game server.
+A Python GUI tool for viewing and editing game objects (tiles, characters, items, etc.) used by the game server of A Journey in the Dark.
 
 ## Features
 
