@@ -122,7 +122,7 @@ const MONUMENT_SEE_THROUGH = 0;
 const MONUMENT_WINDOW_RADIUS = 13;
 const MONUMENT_WINDOW_FADE = 4;
 let monumentCanvas = null;  // a monument with a window is drawn here first, then the window cut out
-let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity }
+let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity, rise in squares }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 // Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
 // wall; drawn as one picture by drawMonuments()
@@ -181,6 +181,7 @@ async function loadGameConfig() {
                         color: hexToRgb(obj.light_color),
                         radius: obj.light_radius ?? 2,
                         intensity: obj.light_intensity ?? 1,
+                        rise: obj.light_rise ?? 0,
                     });
                 }
                 if (obj.object_type === 'item' && obj.item) {
@@ -738,9 +739,14 @@ function drawLighting() {
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
     for (const d of window.Decor.all()) {
-        // A monument's light rises from the fungus round its foot, in the middle of its front
-        if (d.kind === 'monument') add(d.objectId, d.x + (d.width - 1) / 2, d.y + d.depth - 1, true);
-        else add(d.objectId, d.x, d.y, true);
+        // A monument's light rises from the fungus round its foot, in the middle of its front; a
+        // tree's from its crown, `light_rise` squares above that
+        if (d.kind === 'monument') {
+            const rise = objectLights.get(d.objectId)?.rise || 0;
+            add(d.objectId, d.x + (d.width - 1) / 2, d.y + d.depth - 1 - rise, true);
+        } else {
+            add(d.objectId, d.x, d.y, true);
+        }
     }
     const lighting = gameConfig && gameConfig.lighting;
     webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8,

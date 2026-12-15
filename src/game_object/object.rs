@@ -66,6 +66,11 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub light_intensity: Option<f32>,  // How strong its light is at the centre, 1.0 is full (1.0 when missing)
+    /// For a monument or a tree: how many squares above the middle of its front its light sits,
+    /// so a tree's light comes from its glowing crown, not its roots (0.0 when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_rise: Option<f32>,
     /// For scattered decor, the chance in percent that a square it can grow on gets one: for the
     /// `fungus_sprig`, a room floor square touching fungus (the server places them); for the
     /// `wall_glow`, a wall's face with fungus at its foot (the client picks them). None when missing.
