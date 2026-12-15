@@ -4,8 +4,9 @@ This is the look of the game. The block under "The prompt block" goes in front o
 request. [README.md](README.md) explains how we make and cut the art.
 
 What's in this look so far: the dwarves (`dwarves.png`), the orcs (`orcs.png`) and the halls
-(`halls.png`: the floor, walls, glowing fungus, glowing walls) and the monuments
-(`monuments.png`: a colossal statue, a pillar and a snapped pillar),
+(`halls.png`: the floor, walls, glowing fungus, glowing walls), the monuments
+(`monuments.png`: a colossal statue, a pillar and a snapped pillar) and the alien plants
+(`flora.png`: tree ferns, dragon's-blood trees, giant lantern trees and fiddleheads, lantern pitchers, sundews, fiddleheads),
 under the dark, coloured light. The other sheets in `assets/` (the beasts, objects, flames, item
 icons, the shop, the machines and the stairs) are still in the old look (muted, "minimal"
 sprites), which didn't work out. They get redrawn in this style next. Don't use them as a
@@ -68,7 +69,7 @@ What we leave out:
   stain that fades; the dead disappear. The ruins are sad, not gruesome.
 - **Sci-fi effects:** screens, glitch effects, chromatic aberration, scanlines. The dwarves'
   ancient craft is runes and stonework, not electronics.
-- **Neon pink and magenta.** Magenta stays the cut-out background and never appears in a sprite.
+- **Pure magenta, and pink as decoration.** Pure magenta `#FF00FF` stays the cut-out background and never appears in a sprite. Our pink glow is only for things that give light (alien plants), never for stone, cloth or trim.
 - **Busy screens.** Ours stay calm, so a turn-based player can read the board at a glance.
 - **Decor you mistake for something to use.** We keep the curiosity and lose the confusion:
   see "Decor and things you can use".
@@ -101,21 +102,27 @@ dark is just hard to look at; what makes it beautiful is the glow of fungus, run
 orc steel. Light falls off in visible steps, like pixel art, not in a smooth gradient, and it
 can lift what it falls on above how it's drawn.
 
-**The halls are dark now.** `[lighting]` in `game_config.toml` sets it:
+**The halls are dim, not dark.** `[lighting]` in `game_config.toml` sets it:
 
-- `base_light = "#3C4A78"`: where no light falls, a dusky blue is left, dark enough that the
-  lights matter and light enough that you still see the shape of a room you're standing in.
+- `base_light = "#B8C0E8"`: where no light falls, a cool lavender light is left. You see the
+  whole room; the lights are pools of colour on top of it, not the only way to see.
 - `light_steps = 16`: how many steps a light falls off in.
-- `edge_dark = 0.4`: the edges of the view are darker than the middle, so the eye rests on the
-  dwarf and the room around them.
+- `edge_dark = 0.15`: the edges of the view are a little darker than the middle, so the eye
+  rests on the dwarf and the room around them.
+- `void_color = "#1C1433"`: solid rock and everything off the map, the darkest violet, never
+  black.
+
+Most of the mood is in the colours rather than the light. The game was darker (`#3C4A78`,
+`edge_dark` 0.4, navy floors and near-black shadows), and turning the light up alone didn't
+fix it: dark colours stay dark however much light falls on them. What brightened it was the
+palette: violet shadows, a slate-teal floor and dusty pink stone.
 
 The light is drawn in two layers (`client/webgl_lighting.js`): one darkens the view, the other
 lifts what a light falls on above how it's drawn, so a lit sprite glows rather than clipping.
 
-Each room needs something glowing in it, or it sinks into the dark: the fungus along its walls,
-glowing crystals on a wall face, the fungus on a monument. We got here a step at a time: `#34406A`
-was too dark (a dwarf nearly vanished between lights). Before taking the base light down
-further, add more glow; darker than the glow can fill, and the room disappears.
+Each room still needs something glowing in it: the fungus along its walls, glowing crystals on
+a wall face, the fungus on a monument. The glow is the beauty of the place; the base light only
+makes sure you can see where you are.
 
 Each kind of light says who it belongs to:
 
@@ -128,7 +135,8 @@ Each kind of light says who it belongs to:
   the dark part of the screen, because it is the light.
 
 What gives light now: the fungus (teal, the strongest in the world), the sprigs around it (a
-little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot),
+little), glowing wall faces (teal, small), monuments (teal, from the fungus round their foot), the
+alien plants (teal or pink; a tree's from its crown),
 each dwarf's lamp (amber, reaching about three squares) and the orcs (red). A light belongs to its object, with
 `light_color`, `light_radius` and `light_intensity`. Everything else, the spores drifting up
 from fungus and a monument's teal included, is drawn under the light like any sprite: the dark
@@ -156,11 +164,24 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   in the stone, on the art's pixel grid and fading at its rim, so it never hides an orc, a chest
   or the stairs, and the rest of the monument stays solid. It lights the floor round its
   foot, and that light lifts the fungus on it.
+- **Alien plants.** The halls are being taken back by a forest that glows: odd land plants
+  (tree ferns, dragon's-blood trees, pitcher plants, sundews, fiddleheads) gone
+  bioluminescent, pushing up through the flagstones. Soft growth against hard stone, like the
+  fungus, but upright. Trees keep a dark trunk (stem blue, or the violet shadows) under a
+  glowing crown, a square wide and two or three tall, and stand solid like a small monument;
+  their light sits in the crown. A few giants, two squares wide and four tall, are landmarks:
+  the lantern tree's glow hangs in strands with gaps between them, so the floor shows
+  through, and the giant fiddleheads' glow is in their coils. Bushes glow nearly all over, a square or less, on nothing so
+  they slide off the grid like the fungus, and are walked through. They grow thickest along a
+  room's edges and round its monuments and thin out in the open, so a hall's middle stays
+  clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
+  the dragon's-blood and lantern trees, pitchers and sundews pink, each giving light in its own colour.
+  Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
   and a shadow at their foot. Some faces glow with crystals or climbing fungus, only where
   fungus grows at their foot.
 
-Still to come: more big pieces (fungus trees, carved doorways, orc machines, a toppled
+Still to come: more big pieces (carved doorways, orc machines, a toppled
 statue), rune panels, and wall faces broken up with missing blocks and roots, so a
 wall reads as a ruin rather than a row of the same squares. A room has one or two big pieces,
 not a field of one-tile props.
@@ -183,7 +204,7 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
   chest, but nothing in the decor is shaped like an item you could pick up.
 - **The mimic is the one deliberate lie.** It looks exactly like a chest, and that's the joke.
 - **Terrain says what it does by what it is.** Some decor changes how a room plays: pillars and
-  statues are solid, so you fight around them. It stays in the room's colours like any decor,
+  statues and the trees are solid, so you fight around them. It stays in the room's colours like any decor,
   and its shape tells you what it does: a pillar is plainly in the way. It never glints.
 
 ## Characters
@@ -243,25 +264,30 @@ the game mirrors a sprite to face right.
 
 ## The palette: teal glow, warm stone
 
-Depths 1 to 3 use these 34 colors and no others. They are in
+Depths 1 to 3 use these 39 colors and no others. They are in
 [`art/palette.txt`](../../art/palette.txt), and the cut tools snap every pixel to them.
 
 | Group | Colors |
 |---|---|
-| The dark (floor, shadow) | `#07090F` void · `#0C1220` deep shadow · `#132036` shadow · `#1B2C46` floor · `#243A57` floor light |
-| Stone (warm sandstone) | `#5A4636` stone dark · `#7E644C` stone · `#A8876A` stone lit · `#CFB48A` stone light · `#EEDDB8` stone edge |
+| The dark (floor, violet shadow) | `#1C1433` void · `#2A1F4E` deep shadow · `#382F63` shadow · `#36608A` floor · `#4C6D8C` floor light · `#5A82A6` floor high |
+| Stone (dusty pink sandstone) | `#78445E` stone dark · `#A6667E` stone · `#D28E9E` stone lit · `#E6BDB4` stone light · `#FBE6DA` stone edge |
 | Growth and glow (teal) | `#0E3A3A` moss dark · `#17605A` moss · `#23857A` moss light · `#2FC4B2` glow · `#6FF2DF` glow bright · `#D4FFF8` glow core |
+| The second glow (pink) and alien plants | `#5A1E5C` pink dark · `#C23A9E` pink glow · `#FF6FCF` pink bright · `#FFD6F2` pink core · `#3348C8` stem blue |
 | Fire and torchlight | `#7A2E1C` ember · `#D2642A` torch · `#FFB54A` amber · `#FFE7A6` flame core |
-| Players | `#E8762E` orange · `#E5483A` crimson · `#4FA3FF` azure · `#9A6BE0` violet |
+| Players | `#E8762E` orange · `#E5483A` crimson · `#4FA3FF` azure · `#B57CFF` violet |
 | Things you can use, beards | `#F2EEE2` bone · `#E8C547` gold |
 | Blood (small stains only) | `#8E2A2E` blood |
-| Orcs | `#6E7A3A` orc skin · `#454A24` orc shade · `#1E1D25` black steel · `#3E3F4C` steel · `#6C6E80` steel edge |
+| Orcs | `#8FA845` orc skin · `#5C6E30` orc shade · `#382F63` armour (the shadow colour) · `#5E5788` steel · `#9A93C4` steel edge |
 | Orc fire | `#9E1E10` hot iron · `#FF4A1C` red-hot |
 
 The rules behind it:
 
-- **Two hues carry the place:** warm sandstone and cold teal. Everything else is an accent.
-- **The darks are blue, never grey or brown,** so the warm stone and torchlight stand out.
+- **Two hues carry the place:** dusty pink stone and cold teal glow, over violet shadows and a
+  slate-teal floor. Everything else is an accent.
+- **Two lights glow in it: teal and pink.** Teal is the world (fungus, runes); pink is the
+  second glow, for alien plants, so a room can glow in two colours like a bioluminescent
+  forest. The pinks are not pure magenta `#FF00FF`, which stays banned in sprites.
+- **The darks are violet, never black, grey or brown,** so the pink stone and teal glow stand out, and a monster in shadow still belongs to the room.
 - **The brightest colors are glow, flame, red-hot iron, the players and the things you can
   use.** Nothing else may be as bright, so the eye goes to light, to the players, to enemies
   and to what they can take.
@@ -328,8 +354,8 @@ Art style for "A Journey in the Dark", a turn-based dungeon roguelike set in the
 - True low-resolution pixel art at 16 art pixels per tile: a character or item fits a 16 by 16 cell, nothing finer. Suggest shapes with very few pixels; no fine detail, no faces, no texture. Every art pixel is a crisp square block, all the same size on one grid. No anti-aliasing, no blur, no gradients, no dithering, no texture noise.
 - No outline on anything, characters included: no dark line around a dwarf, an orc, a beast, a floor, a wall, a plant, decor or an item. Shapes are separated by color and value only; a figure's darker shade goes inside its body, underneath and away from the light.
 - Big flat areas of color. Each material is a base color, one shadow, and a highlight only where light hits. Detail only where the eye should go.
-- Palette: only these 34 colors, the strip in the attached image: #07090F, #0C1220, #132036, #1B2C46, #243A57, #5A4636, #7E644C, #A8876A, #CFB48A, #EEDDB8, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #9A6BE0, #4FA3FF, #8E2A2E, #6E7A3A, #454A24, #1E1D25, #3E3F4C, #6C6E80, #9E1E10, #FF4A1C. Never magenta in a sprite.
-- Two hues carry the world: warm sandstone and cold teal glow, on deep navy stone floors. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
+- Palette: only these 39 colors, the strip in the attached image: #1C1433, #2A1F4E, #382F63, #36608A, #4C6D8C, #5A82A6, #78445E, #A6667E, #D28E9E, #E6BDB4, #FBE6DA, #0E3A3A, #17605A, #23857A, #2FC4B2, #6FF2DF, #D4FFF8, #5A1E5C, #C23A9E, #FF6FCF, #FFD6F2, #3348C8, #7A2E1C, #D2642A, #FFB54A, #FFE7A6, #E8762E, #E5483A, #F2EEE2, #E8C547, #B57CFF, #4FA3FF, #8E2A2E, #8FA845, #5C6E30, #5E5788, #9A93C4, #9E1E10, #FF4A1C. Never pure magenta #FF00FF in a sprite.
+- Two hues carry the world: dusty pink sandstone and cold teal glow, on slate-teal stone floors with violet shadows, never black. Orange, crimson, azure and violet are the player dwarves' cloaks; gold and bone are for things a player can use. Red-hot light is only for orcs; a crimson cloak never glows.
 - Architecture: huge geometric dwarven stonework with straight edges and right angles, square pillars, carved rune panels, worn, chipped and broken. Plants: round, blobby glowing fungus and moss that spill over the stone in clumps.
 - Characters are small and very simple: a silhouette and one signature color, no mouth or facial detail. Three-quarter view facing left.
 - A dwarf is 14 pixels tall in its 16-pixel cell, short and wide: a steel helmet, a big white beard, dark steel armour, a one-sided axe held out to the side, and a cloak in its signature color.

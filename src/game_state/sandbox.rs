@@ -38,9 +38,11 @@ const CONSUMABLE_ROW: usize = 11;
 /// Items take two rows if they need them
 const ITEM_ROW: usize = 14;
 const MONUMENT_ROW: usize = 19;
-/// Walkable decor (the fungus and its sprigs) lies in patches along the bottom wall, right of the monuments
+/// Walkable decor (the fungus, its sprigs, the bushes) lies in patches two squares wide along
+/// the bottom wall, right of the monuments and the trees
 const DECOR_ROW: usize = 24;
 const DECOR_FIRST_X: usize = 22;
+const DECOR_STEP: usize = 3;
 const STAIRS: (usize, usize) = (35, 21);
 /// One of each gold object at these amounts shows its coin, small stack and big stack
 const GOLD_AMOUNTS: [u32; 3] = [1, 3, 5];
@@ -57,8 +59,8 @@ impl GameState {
     }
 
     /// The hall, then everything on show in rows down it: the features and chests, the
-    /// monsters, the potions and gold, the items, and the monuments with fungus
-    /// by the bottom wall. `objects` is the config's list, which gives the order.
+    /// monsters, the potions and gold, the items, and the monuments and trees with
+    /// fungus and bushes by the bottom wall. `objects` is the config's list, which gives the order.
     fn build_sandbox_room(&mut self, objects: &[GameObject]) {
         self.dungeon = self.empty_hall();
         self.map_version += 1;
@@ -101,8 +103,8 @@ impl GameState {
             }
         }
         for (i, patch) in decor.iter().filter(|o| o.walkable).enumerate() {
-            let x = DECOR_FIRST_X + i * 5;
-            for x in x..(x + 3).min(LAST_X + 1) {
+            let x = DECOR_FIRST_X + i * DECOR_STEP;
+            for x in x..(x + DECOR_STEP - 1).min(LAST_X + 1) {
                 self.dungeon.tiles[DECOR_ROW][x] = Tile::from(*patch);
             }
         }

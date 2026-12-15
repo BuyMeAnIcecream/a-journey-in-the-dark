@@ -42,6 +42,21 @@ pub struct LevelConfig {
     /// `pillar_broken`) either side of its middle. None if left out.
     #[serde(default)]
     pub pillar_percent: u32,
+    /// Chance in percent that a room's floor square grows a glowing tree (a `tree_fern` or a
+    /// `dragon_tree`), all of it near the walls, half in the open. Trees are solid and need floor
+    /// all round. None if left out.
+    #[serde(default)]
+    pub tree_percent: u32,
+    /// Chance in percent that a room grows one giant glowing tree (a `lantern_tree` or
+    /// `giant_fiddleheads`), two squares across and four tall, solid like a monument. None if
+    /// left out.
+    #[serde(default)]
+    pub giant_percent: u32,
+    /// Chance in percent that a bare room floor square grows a glowing bush (a
+    /// `lantern_pitcher`, a `sundew` or a `fiddlehead`), all of it near the walls, half in the
+    /// open. Bushes are walked through. None if left out.
+    #[serde(default)]
+    pub bush_percent: u32,
     /// Whether this depth may hold the king's statue (the `statue` object). A run has one: it
     /// stands in a room of one of these depths, picked at random when the run starts. False if
     /// left out.
@@ -92,11 +107,19 @@ pub struct Lighting {
     /// How much darker the edges of the view are than its middle, from 0 (not at all) to 1
     /// (black), so the eye goes to the middle of the room
     pub edge_dark: f32,
+    /// The colour of solid rock and of everything off the map: the dungeon's darkest violet
+    /// rather than black, so the dark parts of the screen still belong to the picture
+    #[serde(default = "default_void_color")]
+    pub void_color: String,
+}
+
+fn default_void_color() -> String {
+    "#1C1433".to_string()
 }
 
 impl Default for Lighting {
     fn default() -> Self {
-        Self { base_light: "#3C4A78".to_string(), light_steps: 16, edge_dark: 0.4 }
+        Self { base_light: "#B8C0E8".to_string(), light_steps: 16, edge_dark: 0.15, void_color: default_void_color() }
     }
 }
 

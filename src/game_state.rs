@@ -1009,6 +1009,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_glowing_trees_never_stand_between_a_dwarf_and_the_stairs() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        for _ in 0..5 {
+            let mut game = GameState::new_with_levels(
+                TileRegistry::load_from_config(&config),
+                GameObjectRegistry::load_from_config(&config),
+                config.levels.clone(),
+            );
+            for depth in 1..=config.levels.len() as u32 {
+                if depth > 1 {
+                    game.descend(None);
+                }
+                let tiles = &game.dungeon.tiles;
+                let trees = tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
+                assert!(trees > 0, "depth {depth} grows trees");
+                let mut seen = std::collections::HashSet::from([game.dungeon.start()]);
+                let mut todo = vec![game.dungeon.start()];
+                while let Some((x, y)) = todo.pop() {
+                    for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                        if tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable) && seen.insert((nx, ny)) {
+                            todo.push((nx, ny));
+                        }
+                    }
+                }
+                let floor = tiles.iter().flatten().filter(|t| t.walkable).count();
+                assert_eq!(seen.len(), floor, "on depth {depth} every floor square can be walked to");
+                assert!(game.stairs_position.is_none_or(|stairs| seen.contains(&stairs)), "depth {depth}'s stairs");
+            }
+        }
+    }
+
     fn game() -> GameState {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         GameState::new_with_levels(
@@ -2414,6 +2446,7 @@ mod tests {
         assert_eq!(config.lighting, crate::config::Lighting::default(), "the code's defaults are the config's");
         let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
         assert!(is_colour(&config.lighting.base_light));
+        assert!(is_colour(&config.lighting.void_color));
         for id in ["player", "orc", "week_ork", "orc_warchief", "fire_tile", "burning"] {
             let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
             let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));

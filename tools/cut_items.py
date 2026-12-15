@@ -33,6 +33,8 @@ from cut_sprites import fit_by_dropping
 
 
 def is_magenta(r, g, b):
+    # This takes the pink glow's brightest colour too: in a JPEG, the blurred magenta at an
+    # edge can't be told from it. Pink art goes through scale_art.py or cut_sprites.py --grid.
     return r > 170 and b > 170 and min(r, b) - g > 60
 
 
