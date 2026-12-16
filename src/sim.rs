@@ -367,10 +367,10 @@ fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
 
 fn step_command(dx: i32, dy: i32) -> PlayerCommand {
     match (dx, dy) {
-        (0, -1) => PlayerCommand::MoveUp,
-        (0, 1) => PlayerCommand::MoveDown,
-        (-1, 0) => PlayerCommand::MoveLeft,
-        _ => PlayerCommand::MoveRight,
+        (0, -1) => PlayerCommand::MoveUp { exploring: false },
+        (0, 1) => PlayerCommand::MoveDown { exploring: false },
+        (-1, 0) => PlayerCommand::MoveLeft { exploring: false },
+        _ => PlayerCommand::MoveRight { exploring: false },
     }
 }
 

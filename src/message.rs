@@ -197,10 +197,14 @@ impl GameMessage {
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PlayerCommand {
-    MoveUp,
-    MoveDown,
-    MoveLeft,
-    MoveRight,
+    /// Step one square, or bump what is there (see `GameState::player_step`). `exploring` says
+    /// the dwarf was walking freely when the key was pressed: a held key sends its steps without
+    /// waiting for the last one to come back, and one that lands after a fight has started was
+    /// meant for walking, not as the dwarf's fight move, so it is dropped.
+    MoveUp { #[serde(default)] exploring: bool },
+    MoveDown { #[serde(default)] exploring: bool },
+    MoveLeft { #[serde(default)] exploring: bool },
+    MoveRight { #[serde(default)] exploring: bool },
     /// Let the moment pass without moving (space): your action for the round in a fight
     Wait,
     /// Use room feature number `feature` (its index in the update's `features`), standing next

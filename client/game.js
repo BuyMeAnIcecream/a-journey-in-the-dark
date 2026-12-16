@@ -63,7 +63,7 @@ function bopOffset(entity) {
     return phase < BOP_PERIOD_MS / 2 ? -BOP_PIXELS : 0;
 }
 
-// Redraw every frame while hit effects or monster steps play (the 125 ms redraw timer is
+// Redraw every frame while hit effects, monster steps or our own steps play (the 125 ms redraw timer is
 // too coarse for them)
 let animating = false;
 function startAnimationLoop() {
@@ -74,7 +74,8 @@ function startAnimationLoop() {
         // Both, not ||: each drops its finished animations as it checks
         const hits = window.HitEffects.active();
         const steps = window.MonsterSteps.active();
-        if (hits || steps) {
+        const own = window.OwnSteps.active();
+        if (hits || steps || own) {
             requestAnimationFrame(step);
         } else {
             animating = false;
@@ -289,7 +290,7 @@ async function loadDefaultSpriteSheet() {
 function cameraSquare() {
     const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
     if (me) {
-        lastOwnPosition = { x: me.x, y: me.y };
+        lastOwnPosition = characterSquare(me);
         return lastOwnPosition;
     }
     if (lastOwnPosition) return lastOwnPosition;
@@ -636,9 +637,12 @@ function drawItems(ctx) {
 // Every living player and monster, on top of everything on the floor. Each stands on its
 // feet, so a hit can tip it like a figurine.
 // A monster still playing its steps is drawn where its steps have got to, not where the server
-// says it ended up (MonsterSteps), and its light goes with it
+// says it ended up (MonsterSteps), and its light goes with it. So is our own dwarf, which
+// walks at an even pace (OwnSteps).
 function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
-    return step ? { x: step.x, y: step.y } : { x: entity.x, y: entity.y };
+    if (step) return { x: step.x, y: step.y };
+    const own = entity.id === myPlayerId && window.OwnSteps.square();
+    return own ? { x: own.x, y: own.y } : { x: entity.x, y: entity.y };
 }
 
 function drawCharacters(ctx) {
@@ -1038,13 +1042,14 @@ function playStateSounds(prev, next) {
     if (!was || !now) return;
     // Gold only goes down by buying or gambling
     if (now.gold < was.gold) window.Sound.play('buy');
-    // One square further: a footstep, left foot then right
-    if (Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y)) === 1) {
-        leftFoot = !leftFoot;
-        window.Sound.play(leftFoot ? 'step' : 'step2');
-    }
 }
+
+// Our dwarf shown a square further on (OwnSteps): a footstep, left foot then right
 let leftFoot = false;
+function footstep() {
+    leftFoot = !leftFoot;
+    window.Sound.play(leftFoot ? 'step' : 'step2');
+}
 
 // Our own entry in the player list, or null
 function myPlayerInfo() {
@@ -1146,11 +1151,7 @@ async function handleGameStateUpdate(newGameState) {
     const previousState = gameState;
     gameState = newGameState;
     noticeFightStart();
-    // Our exploring step went through once we stand somewhere else
-    if (stepInFlight) {
-        const me = (gameState.entities || []).find(e => e.id === myPlayerId);
-        if (!me || me.x !== stepInFlight.x || me.y !== stepInFlight.y) stepInFlight = null;
-    }
+    noticeMovesArrived(previousState);
 
     updateHealthBar();
     updatePlayerList();
@@ -1162,7 +1163,8 @@ async function handleGameStateUpdate(newGameState) {
 
     // Combat, level events and the like go to the log, and the blows and steps play out
     if (gameState.messages.length > 0) window.GameConsole.processMessages(gameState.messages);
-    if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities)) {
+    window.OwnSteps.update(gameState, myPlayerId);
+    if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities) || window.OwnSteps.active()) {
         startAnimationLoop();
     }
     playStateSounds(previousState, gameState);
@@ -1178,6 +1180,25 @@ async function handleGameStateUpdate(newGameState) {
     await Promise.all([...spriteSheetsFor(gameState)].map(name =>
         loadSpriteSheet(name).catch(e => console.error(`Could not load sprite sheet "${name}":`, e))));
     render();
+    // A beat the held key missed while STEPS_AHEAD were out
+    if (stepOwed && stepsInFlight.length < STEPS_AHEAD) {
+        stepOwed = false;
+        sendMovementCommand();
+    }
+}
+
+// An update after our fight move is its answer, and each one that shows us a square further
+// on is one of our exploring steps arriving
+function noticeMovesArrived(previousState) {
+    fightMoveSent = false;
+    if (inFight()) {
+        stepsInFlight = [];
+        stepOwed = false;
+        return;
+    }
+    const find = state => state && (state.entities || []).find(e => e.id === myPlayerId);
+    const was = find(previousState), now = find(gameState);
+    if (!now || (was && (was.x !== now.x || was.y !== now.y))) stepsInFlight.shift();
 }
 
 // Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'use_feature', feature: 2, slot: 1 }
@@ -1311,10 +1332,20 @@ let queuedSend = null;
 // Whether we were in a fight as of the last update, to notice walking into one
 let wasInFight = false;
 
-// An exploring step sent and not yet seen in an update: where we stood and when we sent it.
-// A step that doesn't move us (opening a chest) is given up on after STEP_ACK_TIMEOUT_MS.
-let stepInFlight = null;
+// Exploring steps sent and not yet seen in an update, oldest first: when each went out. A held
+// key keeps sending one every MOVEMENT_DELAY without waiting for the last to come back, so a
+// slow answer doesn't make the dwarf skip a beat (the server drops one that lands in a fight).
+// At most STEPS_AHEAD are out at once, so a stalled connection doesn't bank a run of steps
+// that all play out when it recovers. A step that doesn't move us (opening a chest) is given
+// up on after STEP_ACK_TIMEOUT_MS.
+let stepsInFlight = [];
+const STEPS_AHEAD = 3;
 const STEP_ACK_TIMEOUT_MS = 600;
+// A held key's beat that found STEPS_AHEAD already out: it goes as soon as one comes back
+let stepOwed = false;
+// Our fight move is on its way: the key's auto-repeat mustn't send a second one before the
+// update that says we've acted
+let fightMoveSent = false;
 
 function isOnScreen(x, y) {
     return !lastViewport || inView(x, y);
@@ -1435,8 +1466,9 @@ function sendMovementCommand() {
                 queuedSend = null;
                 const queued = queuedAction;
                 queuedAction = null;
-                if (!queued || !isMyTurn() || isBlockedMove(queued)) return;
+                if (!queued || !isMyTurn() || isBlockedMove(queued) || fightMoveSent) return;
                 sendCommand({ action: queued });
+                fightMoveSent = true;
                 stopMovementInterval();
                 keysPressed.clear();
             }, wait);
@@ -1446,12 +1478,22 @@ function sendMovementCommand() {
     
     if (action) {
         const fighting = inFight();
-        // Exploring, one step at a time: the next waits until the server has moved us, so
-        // what we know of where we stand (and how close the monsters are) is never behind
-        if (!fighting && stepInFlight && performance.now() - stepInFlight.at < STEP_ACK_TIMEOUT_MS) return;
-        sendCommand({ action });
-        const me = gameState && gameState.entities.find(e => e.id === myPlayerId);
-        stepInFlight = !fighting && me && STEPS[action] ? { x: me.x, y: me.y, at: performance.now() } : null;
+        if (fighting) {
+            if (fightMoveSent) return;
+            sendCommand({ action });
+            fightMoveSent = true;
+        } else if (STEPS[action]) {
+            const now = performance.now();
+            stepsInFlight = stepsInFlight.filter(at => now - at < STEP_ACK_TIMEOUT_MS);
+            if (stepsInFlight.length >= STEPS_AHEAD) {
+                stepOwed = true;
+                return;
+            }
+            sendCommand({ action, exploring: true });
+            stepsInFlight.push(now);
+        } else {
+            sendCommand({ action });
+        }
         // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
         // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
         // stop there rather than wait for the server to say so.
@@ -1555,6 +1597,8 @@ function init() {
     window.GameConsole.init();
     // Each blow's sound lands with it
     window.HitEffects.setOnBlow((m, at) => window.Sound.play(blowSound(m), at));
+    // A little under the beat a held key sends at, so a backlog after a slow answer drains
+    window.OwnSteps.init(MOVEMENT_DELAY - 20, footstep);
     render();
     updateControlsHint();
     
