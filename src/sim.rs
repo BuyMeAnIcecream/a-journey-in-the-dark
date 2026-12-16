@@ -234,7 +234,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             // the round can go on
             let messages = if matches!(act, Act::Step(..)) && g.current_turn == before.0 && fingerprint(&g) == before.3
                 && g.in_fight(&id) && !g.players_acted_this_turn.contains(&id) {
-                g.handle_command(&PlayerCommand::Wait, &id)
+                g.handle_command(&PlayerCommand::Wait { exploring: false }, &id)
             } else {
                 messages
             };
@@ -367,10 +367,10 @@ fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
 
 fn step_command(dx: i32, dy: i32) -> PlayerCommand {
     match (dx, dy) {
-        (0, -1) => PlayerCommand::MoveUp,
-        (0, 1) => PlayerCommand::MoveDown,
-        (-1, 0) => PlayerCommand::MoveLeft,
-        _ => PlayerCommand::MoveRight,
+        (0, -1) => PlayerCommand::MoveUp { exploring: false },
+        (0, 1) => PlayerCommand::MoveDown { exploring: false },
+        (-1, 0) => PlayerCommand::MoveLeft { exploring: false },
+        _ => PlayerCommand::MoveRight { exploring: false },
     }
 }
 

@@ -283,12 +283,17 @@ impl GameState {
         if self.are_all_players_dead() {
             return Vec::new();
         }
+        // A held key's step or wait that reaches us after a fight began (a monster wandered
+        // close, or the step before it walked in) would otherwise be taken as the dwarf's fight move
+        if cmd.exploring() && self.in_fight(player_id) {
+            return Vec::new();
+        }
         let (dx, dy) = match *cmd {
-            MoveUp => (0, -1),
-            MoveDown => (0, 1),
-            MoveLeft => (-1, 0),
-            MoveRight => (1, 0),
-            Wait => return self.wait(player_id),
+            MoveUp { .. } => (0, -1),
+            MoveDown { .. } => (0, 1),
+            MoveLeft { .. } => (-1, 0),
+            MoveRight { .. } => (1, 0),
+            Wait { .. } => return self.wait(player_id),
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
@@ -1372,6 +1377,49 @@ mod tests {
         assert!(rat(&g).current_health < 10, "the dwarf's blow lands first");
     }
 
+    fn walking_step(direction: &str) -> PlayerCommand {
+        serde_json::from_str(&format!(r#"{{"action":"move_{}","exploring":true}}"#, direction)).unwrap()
+    }
+
+    #[test]
+    fn a_held_key_walks_the_dwarf_while_exploring() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        g.handle_command(&walking_step("right"), "a");
+        g.handle_command(&walking_step("right"), "a");
+        let a = g.entities.iter().find(|e| e.id == "a").unwrap();
+        assert_eq!((a.x, a.y), (12, 2));
+    }
+
+    #[test]
+    fn a_held_key_step_that_arrives_after_walking_into_a_fight_does_not_become_the_fight_move() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        g.handle_command(&walking_step("right"), "a");
+        assert!(g.in_fight("a"), "the first step walks in and wakes it");
+        assert!(g.handle_command(&walking_step("right"), "a").is_empty(), "the next one was sent before we knew");
+        assert_eq!(rat(&g).current_health, 10, "so it doesn't swing at the rat");
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(rat(&g).current_health < 10, "a key pressed in the fight still does");
+    }
+
+    #[test]
+    fn a_held_wait_that_arrives_after_a_fight_began_does_not_become_the_fight_move() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 1)]);
+        lurker(&mut g, 10, 2);
+        let held_wait: PlayerCommand = serde_json::from_str(r#"{"action":"wait","exploring":true}"#).unwrap();
+        g.handle_command(&held_wait, "a");
+        assert!(!g.players_acted_this_turn.contains("a"), "sent before we knew of the fight");
+        g.handle_command(&cmd("wait"), "a");
+        assert!(g.players_acted_this_turn.contains("a"), "Space pressed in the fight still waits");
+    }
+
     #[test]
     fn a_sleeping_monster_hurt_from_afar_wakes_up() {
         let mut g = game();
@@ -1938,7 +1986,7 @@ mod tests {
         let gold = player(&g, "a").gold;
         assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "it takes no more gold");
         assert_eq!(player(&g, "a").gold, gold);
-        g.handle_command(&PlayerCommand::MoveDown, "a");
+        g.handle_command(&cmd("move_down"), "a");
         assert_eq!((player(&g, "a").x, player(&g, "a").y), machine, "and it can be walked over");
     }
 
@@ -1990,7 +2038,7 @@ mod tests {
         assert!(!g.dungeon.is_walkable(shrine.0, shrine.1), "solid until someone prays");
         g.handle_command(&use_feature(0, 0), "a");
         assert!(g.features[0].spent);
-        g.handle_command(&PlayerCommand::MoveDown, "a");
+        g.handle_command(&cmd("move_down"), "a");
         assert_eq!((player(&g, "a").x, player(&g, "a").y), shrine);
     }
 
