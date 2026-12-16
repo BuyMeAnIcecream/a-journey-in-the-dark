@@ -234,7 +234,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             // the round can go on
             let messages = if matches!(act, Act::Step(..)) && g.current_turn == before.0 && fingerprint(&g) == before.3
                 && g.in_fight(&id) && !g.players_acted_this_turn.contains(&id) {
-                g.handle_command(&PlayerCommand::Wait, &id)
+                g.handle_command(&PlayerCommand::Wait { exploring: false }, &id)
             } else {
                 messages
             };

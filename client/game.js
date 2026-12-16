@@ -1147,6 +1147,7 @@ async function handleGameStateUpdate(newGameState) {
     if (gameState && newGameState.map_version !== gameState.map_version) {
         lastOwnPosition = null;
         window.MonsterSteps.clear();
+        window.OwnSteps.clear();
     }
     const previousState = gameState;
     gameState = newGameState;
@@ -1187,18 +1188,16 @@ async function handleGameStateUpdate(newGameState) {
     }
 }
 
-// An update after our fight move is its answer, and each one that shows us a square further
-// on is one of our exploring steps arriving
+// Each update that shows us a square further on is one of our exploring steps arriving
 function noticeMovesArrived(previousState) {
-    fightMoveSent = false;
-    if (inFight()) {
+    const find = state => state && (state.entities || []).find(e => e.id === myPlayerId && e.current_health > 0);
+    const was = find(previousState), now = find(gameState);
+    if (inFight() || !now) {
         stepsInFlight = [];
         stepOwed = false;
         return;
     }
-    const find = state => state && (state.entities || []).find(e => e.id === myPlayerId);
-    const was = find(previousState), now = find(gameState);
-    if (!now || (was && (was.x !== now.x || was.y !== now.y))) stepsInFlight.shift();
+    if (was && (was.x !== now.x || was.y !== now.y)) stepsInFlight.shift();
 }
 
 // Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'use_feature', feature: 2, slot: 1 }
@@ -1332,7 +1331,8 @@ let queuedSend = null;
 // Whether we were in a fight as of the last update, to notice walking into one
 let wasInFight = false;
 
-// Exploring steps sent and not yet seen in an update, oldest first: when each went out. A held
+// Exploring steps sent and not yet seen in an update, oldest first: which way and when each
+// went out. A held
 // key keeps sending one every MOVEMENT_DELAY without waiting for the last to come back, so a
 // slow answer doesn't make the dwarf skip a beat (the server drops one that lands in a fight).
 // At most STEPS_AHEAD are out at once, so a stalled connection doesn't bank a run of steps
@@ -1343,9 +1343,35 @@ const STEPS_AHEAD = 3;
 const STEP_ACK_TIMEOUT_MS = 600;
 // A held key's beat that found STEPS_AHEAD already out: it goes as soon as one comes back
 let stepOwed = false;
-// Our fight move is on its way: the key's auto-repeat mustn't send a second one before the
-// update that says we've acted
-let fightMoveSent = false;
+// Our fight move on its way, { turn, at }: the key's auto-repeat mustn't send a second one
+// before the update that says we've acted (which may come after a teammate's). One the server
+// didn't take (a teammate stepped into the square) is given up on after STEP_ACK_TIMEOUT_MS.
+let fightMoveSent = null;
+function fightMoveOut() {
+    return !!fightMoveSent && fightMoveSent.turn === gameState.current_turn &&
+        performance.now() - fightMoveSent.at < STEP_ACK_TIMEOUT_MS;
+}
+function sendFightMove(action) {
+    sendCommand({ action });
+    fightMoveSent = { turn: gameState.current_turn, at: performance.now() };
+}
+
+// Where we will stand once our exploring steps in flight arrive. A held key can be up to
+// STEPS_AHEAD squares past what the last update says, so walls, features and monsters are
+// judged from there, or a turn at a corner would be judged from a square we've already left.
+function ownSquareAhead() {
+    if (!gameState || !myPlayerId) return null;
+    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!me) return null;
+    let x = me.x, y = me.y;
+    const now = performance.now();
+    for (const step of stepsInFlight) {
+        if (now - step.at >= STEP_ACK_TIMEOUT_MS) continue;  // given up on: it didn't move us
+        x += STEPS[step.action][0];
+        y += STEPS[step.action][1];
+    }
+    return { x, y };
+}
 
 function isOnScreen(x, y) {
     return !lastViewport || inView(x, y);
@@ -1355,22 +1381,28 @@ function isOnScreen(x, y) {
 // fight. The server's AGGRO_RANGE (src/ai.rs).
 const AGGRO_RANGE = 5;
 
-// Whether the move would take us within AGGRO_RANGE of a living monster
+// A sleeping monster that hasn't been hurt only joins a fight with a dwarf right next to it.
+// The server's WAKE_RANGE (src/ai.rs).
+const WAKE_RANGE = 1;
+
+// Whether the move would take us within range of a living monster
 function entersFight(action) {
-    if (!gameState || !myPlayerId) return false;
-    const me = gameState.entities.find(e => e.id === myPlayerId);
+    const me = ownSquareAhead();
     if (!me) return false;
     const [dx, dy] = STEPS[action] || [0, 0];
     const x = me.x + dx, y = me.y + dy;
-    return gameState.entities.some(e => e.controller === 'AI' && e.current_health > 0 &&
-        Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) <= AGGRO_RANGE);
+    return gameState.entities.some(e => {
+        const range = e.asleep && e.current_health >= e.max_health ? WAKE_RANGE : AGGRO_RANGE;
+        return e.controller === 'AI' && e.current_health > 0 &&
+            Math.max(Math.abs(e.x - x), Math.abs(e.y - y)) <= range;
+    });
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
 // the turn on the server, so there's no point sending them.
 function isBlockedMove(action) {
-    if (!gameState || !gameState.map || !myPlayerId) return false;
-    const me = gameState.entities.find(e => e.id === myPlayerId);
+    if (!gameState || !gameState.map) return false;
+    const me = ownSquareAhead();
     if (!me) return false;
     const [dx, dy] = STEPS[action] || [0, 0];
     const x = me.x + dx, y = me.y + dy;
@@ -1406,8 +1438,7 @@ function updateControlsHint() {
 
 // The index of the unspent room feature the move would bump into, or -1
 function featureInTheWay(action) {
-    if (!gameState || !myPlayerId) return -1;
-    const me = gameState.entities.find(e => e.id === myPlayerId);
+    const me = ownSquareAhead();
     if (!me) return -1;
     const [dx, dy] = STEPS[action] || [0, 0];
     return (gameState.features || []).findIndex(f => !f.spent && f.x === me.x + dx && f.y === me.y + dy);
@@ -1466,9 +1497,8 @@ function sendMovementCommand() {
                 queuedSend = null;
                 const queued = queuedAction;
                 queuedAction = null;
-                if (!queued || !isMyTurn() || isBlockedMove(queued) || fightMoveSent) return;
-                sendCommand({ action: queued });
-                fightMoveSent = true;
+                if (!queued || !isMyTurn() || isBlockedMove(queued) || fightMoveOut()) return;
+                sendFightMove(queued);
                 stopMovementInterval();
                 keysPressed.clear();
             }, wait);
@@ -1479,20 +1509,19 @@ function sendMovementCommand() {
     if (action) {
         const fighting = inFight();
         if (fighting) {
-            if (fightMoveSent) return;
-            sendCommand({ action });
-            fightMoveSent = true;
+            if (fightMoveOut()) return;
+            sendFightMove(action);
         } else if (STEPS[action]) {
             const now = performance.now();
-            stepsInFlight = stepsInFlight.filter(at => now - at < STEP_ACK_TIMEOUT_MS);
+            stepsInFlight = stepsInFlight.filter(step => now - step.at < STEP_ACK_TIMEOUT_MS);
             if (stepsInFlight.length >= STEPS_AHEAD) {
                 stepOwed = true;
                 return;
             }
             sendCommand({ action, exploring: true });
-            stepsInFlight.push(now);
+            stepsInFlight.push({ action, at: now });
         } else {
-            sendCommand({ action });
+            sendCommand({ action, exploring: true });
         }
         // In a fight, one move per key press: wait for the round. Exploring, a held key keeps
         // walking, one step every MOVEMENT_DELAY, until a step brings a monster within range:
@@ -1524,6 +1553,7 @@ function startMovementInterval() {
 }
 
 function stopMovementInterval() {
+    stepOwed = false;
     if (movementInterval) {
         clearInterval(movementInterval);
         movementInterval = null;

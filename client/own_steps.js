@@ -13,7 +13,7 @@
 (function () {
     const MAX_BEHIND = 3;
 
-    let gapMs = 130;
+    let gapMs = 0;
     let onStep = null;
     let shown = null;     // { x, y } drawn now
     let shownAt = 0;      // when it was first drawn there
@@ -32,8 +32,7 @@
     function update(gameState, myPlayerId) {
         const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
         if (!me) {
-            shown = null;
-            waiting = [];
+            clear();
             return;
         }
         const last = waiting.length ? waiting[waiting.length - 1] : shown;
@@ -65,10 +64,16 @@
         return shown;
     }
 
+    // A new depth: nothing to walk through from the last one
+    function clear() {
+        shown = null;
+        waiting = [];
+    }
+
     // Whether a step is still to be shown (keep redrawing until it is)
     function active() {
         return waiting.length > 0;
     }
 
-    window.OwnSteps = { init, update, square, active };
+    window.OwnSteps = { init, update, clear, square, active };
 })();

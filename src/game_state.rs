@@ -283,22 +283,22 @@ impl GameState {
         if self.are_all_players_dead() {
             return Vec::new();
         }
-        let (dx, dy, exploring) = match *cmd {
-            MoveUp { exploring } => (0, -1, exploring),
-            MoveDown { exploring } => (0, 1, exploring),
-            MoveLeft { exploring } => (-1, 0, exploring),
-            MoveRight { exploring } => (1, 0, exploring),
-            Wait => return self.wait(player_id),
+        // A held key's step or wait that reaches us after a fight began (a monster wandered
+        // close, or the step before it walked in) would otherwise be taken as the dwarf's fight move
+        if cmd.exploring() && self.in_fight(player_id) {
+            return Vec::new();
+        }
+        let (dx, dy) = match *cmd {
+            MoveUp { .. } => (0, -1),
+            MoveDown { .. } => (0, 1),
+            MoveLeft { .. } => (-1, 0),
+            MoveRight { .. } => (1, 0),
+            Wait { .. } => return self.wait(player_id),
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
             PlayAgain | Resync => return Vec::new(),
         };
-        // A walking step that reaches us after a fight began (a monster wandered close, or the
-        // step before it walked in) would otherwise be taken as the dwarf's fight move
-        if exploring && self.in_fight(player_id) {
-            return Vec::new();
-        }
         self.player_step(player_id, dx, dy)
     }
 
@@ -1404,6 +1404,20 @@ mod tests {
         assert_eq!(rat(&g).current_health, 10, "so it doesn't swing at the rat");
         g.handle_command(&cmd("move_right"), "a");
         assert!(rat(&g).current_health < 10, "a key pressed in the fight still does");
+    }
+
+    #[test]
+    fn a_held_wait_that_arrives_after_a_fight_began_does_not_become_the_fight_move() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 1)]);
+        lurker(&mut g, 10, 2);
+        let held_wait: PlayerCommand = serde_json::from_str(r#"{"action":"wait","exploring":true}"#).unwrap();
+        g.handle_command(&held_wait, "a");
+        assert!(!g.players_acted_this_turn.contains("a"), "sent before we knew of the fight");
+        g.handle_command(&cmd("wait"), "a");
+        assert!(g.players_acted_this_turn.contains("a"), "Space pressed in the fight still waits");
     }
 
     #[test]
