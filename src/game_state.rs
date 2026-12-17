@@ -2914,10 +2914,12 @@ mod tests {
         foe(&mut g, "orc", "orc", 3, 2, 0);
         g.entities.last_mut().unwrap().speed = 0;
         teach(&mut g, "a", Skill::Slam);
-        g.handle_command(&slam("right"), "a");
+        let messages = g.handle_command(&slam("right"), "a");
         let reach = g.skills.slam_reach as usize;
         assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((2 + reach, 2), (3 + reach, 2)));
         assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Ram), "the dwarf's run behind it is sent to be played");
+        let hit = messages.iter().find(|m| m.target_id.as_deref() == Some("orc") && m.damage.is_some()).expect("a hit");
+        assert_eq!(hit.effect.as_deref(), Some("ram"), "a hit by running into it, not a swing");
     }
 
     #[test]

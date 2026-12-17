@@ -174,10 +174,7 @@ impl GameState {
         let (mut messages, kills) = fight.finish();
         // These hits come from the landing, not a swing: clients play them as the crash where
         // it came down, without the hitter lunging from where they stand
-        let hitter_id = self.entities[hitter].id.clone();
-        for m in messages.iter_mut().filter(|m| m.attacker_id.as_ref() == Some(&hitter_id) && m.effect.is_none()) {
-            m.effect = Some("landing".into());
-        }
+        mark_blows(&mut messages, &self.entities[hitter].id, "landing");
         self.spread_drops(dropped_from);
         messages.extend(self.count_kills(kills));
         messages
@@ -287,6 +284,9 @@ impl GameState {
             }
         }
         let (mut messages, kills) = fight.finish();
+        // The dwarf hits it by running into it, so clients play no swing: the push starts the
+        // moment the dash arrives
+        mark_blows(&mut messages, &self.entities[dwarf].id, "ram");
         let to = (self.entities[t].x, self.entities[t].y);
         if to != from {
             self.monster_steps.push(MonsterStep {
@@ -338,6 +338,13 @@ impl GameState {
         for i in fighting {
             self.entities[i].cooldowns.tick();
         }
+    }
+}
+
+/// Tag the blows `attacker_id` struck (not what items did) with how they were struck, for clients
+fn mark_blows(messages: &mut [GameMessage], attacker_id: &str, how: &str) {
+    for m in messages.iter_mut().filter(|m| m.attacker_id.as_deref() == Some(attacker_id) && m.effect.is_none()) {
+        m.effect = Some(how.into());
     }
 }
 

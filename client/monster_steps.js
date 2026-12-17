@@ -74,11 +74,10 @@
     }
 
     // Lay out a skill's moves from `startAt`, replacing anything still playing: a toss's flight
-    // or a slam's dash, then the slide of whatever it hit, starting `contactMs` after the dash
-    // ends (when the blow lands), with the dwarf's ram behind it at the same time. Returns
-    // { hitAt, end }: when the skill's blows may start (as the flight or dash ends) and when
-    // its last move is over.
-    function lead(steps, contactMs, startAt = now()) {
+    // or a slam's dash, then the slide of whatever it hit the moment the dash arrives, with the
+    // dwarf's ram behind it. Returns { hitAt, end }: when the skill's blows land (as the flight
+    // or dash ends) and when its last move is over.
+    function lead(steps, startAt = now()) {
         tracks = new Map();
         let hitAt = startAt;
         let end = startAt;
@@ -88,7 +87,7 @@
             const to = { x: step.to[0], y: step.to[1] };
             const squares = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
             const pushed = step.kind === 'slide' || step.kind === 'ram';
-            const start = pushed ? hitAt + contactMs : end;
+            const start = pushed ? hitAt : end;
             const stop = start + shape.baseMs + shape.perSquareMs * squares;
             trackFor(step.entity_id).push({ kind: 'move', from, to, start, end: stop, lift: shape.lift(squares), heavy: false, step });
             if (!pushed) hitAt = stop;

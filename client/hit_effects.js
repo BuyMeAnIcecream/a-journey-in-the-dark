@@ -112,8 +112,9 @@
             if (!m.attacker_id || !m.target_id || !m.target_pos) continue;
             const pos = { x: m.target_pos[0], y: m.target_pos[1] };
             const scheduled = scheduleFor(m);
-            // A toss's landing: no swing from the thrower, every hit lands at once as it comes down
-            const landing = m.effect === 'landing';
+            // A toss's landing or a slam's ram: no swing, the hit lands the moment the body
+            // arrives (all of a landing's hits at once)
+            const landing = m.effect === 'landing' || m.effect === 'ram';
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker && !landing ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             const blow = {
@@ -544,8 +545,5 @@
         onBlow = fn;
     }
 
-    // How long after a blow starts it lands
-    const CONTACT_MS = LUNGE_MS * CONTACT;
-
-    window.HitEffects = { CONTACT_MS, holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
+    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();

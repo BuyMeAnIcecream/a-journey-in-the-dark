@@ -969,7 +969,7 @@ function playRound(messages, allSteps, entities) {
     const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
     const steps = allSteps.filter(s => !window.MonsterSteps.isSkillMove(s));
     if (lead.length > 0) {
-        const { hitAt } = window.MonsterSteps.lead(lead, window.HitEffects.CONTACT_MS);
+        const { hitAt } = window.MonsterSteps.lead(lead);
         window.HitEffects.holdUntil(hitAt);
     }
 
