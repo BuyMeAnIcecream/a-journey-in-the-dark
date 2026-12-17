@@ -2,7 +2,8 @@
 // dummy. Q tosses, E gets a shoulder slam ready and the next direction key charges that way;
 // each key does nothing for a dwarf who hasn't learned its skill. See docs/design/skills.md.
 //
-// The status panel's "Skill" row says which skill you have, and what it does.
+// The slot under the game view shows your skill: its icon and key, the rounds left while it
+// cools down, a gold edge while a slam waits for a direction, and on hover what it does.
 //
 // The server decides who flies, where they land and what a slam hits; the client only picks
 // the slam's direction. While a slam waits for one, four arrows pulse round our dwarf and
@@ -28,6 +29,7 @@
     const STARS_HOLD = 0.4; // how much of the skipped turn the stars keep circling before they fly off
 
     let aiming = false;
+    let shownDwarf = null;     // the dwarf the skill slot last showed, to redraw it on a key press
     const skills = new Map();  // skill id -> { name, description }, from game_config.toml
 
     // The config's game objects: the skills among them give each skill its name and description
@@ -49,28 +51,49 @@
     function update(gameState, myPlayerId) {
         const dwarf = me(gameState, myPlayerId);
         if (aiming && (!dwarf || dwarf.skill !== 'slam')) aiming = false;
-        if (dwarf) updatePanel(dwarf);
+        if (dwarf) showSlot(dwarf);
     }
 
-    // The status panel's "Skill" row. Rebuilt only when the skill changes.
-    function updatePanel(dwarf) {
-        const el = document.getElementById('skillValue');
+    function cooldownOf(dwarf) {
+        return (dwarf.skill === 'toss' ? dwarf.toss_cooldown : dwarf.slam_cooldown) || 0;
+    }
+
+    // The skill slot under the view. Rebuilt only when what it shows changes.
+    function showSlot(dwarf) {
+        shownDwarf = dwarf;
+        const el = document.getElementById('skillSlot');
         if (!el) return;
         const skill = dwarf.skill || '';
-        if (el.dataset.skill === skill) return;
-        el.dataset.skill = skill;
-        el.innerHTML = '';
+        const cooldown = skill ? cooldownOf(dwarf) : 0;
+        const key = `${skill}|${cooldown}|${aiming}`;
+        if (el.dataset.key === key) return;
+        el.dataset.key = key;
+        el.classList.toggle('learned', !!skill);
+        el.classList.toggle('aiming', aiming);
+        el.classList.toggle('cooling', cooldown > 0);
+        el.replaceChildren();
+        el.style.backgroundImage = '';
         const about = document.createElement('div');
-        about.className = 'item-empty';
+        about.className = 'skill-about';
         if (!skill) {
-            about.textContent = 'None yet. Training dummies teach them.';
-            el.append(about);
+            el.append('No skill', about);
+            about.textContent = 'Training dummies teach them, for a little gold.';
             return;
         }
-        const name = document.createElement('div');
-        name.textContent = `${info(skill).name} (${KEY_OF[skill]})`;
-        about.textContent = info(skill).description;
-        el.append(name, about);
+        // Drawn half as big again as in the game, like the items
+        showSprite(el, getSpriteInfo(skill), MENU_ICON_ZOOM, 6, 6);
+        const badge = document.createElement('kbd');
+        badge.textContent = KEY_OF[skill];
+        const name = document.createElement('b');
+        name.textContent = info(skill).name;
+        about.append(name, info(skill).description);
+        el.append(badge, about);
+        if (cooldown > 0) {
+            const wait = document.createElement('span');
+            wait.className = 'skill-wait';
+            wait.textContent = cooldown;
+            el.append(wait);
+        }
     }
 
     function isAiming() {
@@ -81,6 +104,13 @@
     // if the key was the skills' to handle. A held key never fires a skill: only a fresh press
     // does, so a dwarf walking with a held arrow can't slam by accident.
     function handleKey(e, gameState, myPlayerId, canAct, use) {
+        const wasAiming = aiming;
+        const handled = skillKey(e, gameState, myPlayerId, canAct, use);
+        if (aiming !== wasAiming && shownDwarf) showSlot(shownDwarf);
+        return handled;
+    }
+
+    function skillKey(e, gameState, myPlayerId, canAct, use) {
         const key = (e.key || '').toLowerCase();
         const dwarf = me(gameState, myPlayerId);
         if (aiming) {
@@ -116,7 +146,7 @@
         }
         const dwarf = me(gameState, myPlayerId);
         if (!dwarf || !dwarf.skill) return [];
-        const cooldown = (dwarf.skill === 'toss' ? dwarf.toss_cooldown : dwarf.slam_cooldown) || 0;
+        const cooldown = cooldownOf(dwarf);
         return [{
             keys: [KEY_OF[dwarf.skill]],
             label: info(dwarf.skill).name,

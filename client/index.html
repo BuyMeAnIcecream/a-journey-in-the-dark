@@ -362,6 +362,56 @@
             color: #4d4560;
             text-align: center;
         }
+        /* A learned skill: its icon (set from game.js), its key in the corner */
+        .skill-slot.learned {
+            border: 2px solid rgba(95, 227, 207, 0.55);
+            background-color: #0f0b15;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            box-shadow: inset 0 0 12px rgba(95, 227, 207, 0.15);
+        }
+        .skill-slot.aiming {
+            border-color: var(--gold);
+            animation: aim 0.7s ease-in-out infinite alternate;
+        }
+        @keyframes aim {
+            to { box-shadow: 0 0 10px rgba(255, 210, 63, 0.6), inset 0 0 12px rgba(255, 210, 63, 0.3); }
+        }
+        .skill-slot kbd {
+            position: absolute;
+            left: -2px;
+            top: -2px;
+            image-rendering: auto;
+        }
+        /* Cooling down: the icon dims under the rounds left */
+        .skill-wait {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 6, 16, 0.68);
+            font: bold 22px ui-monospace, monospace;
+            color: #cfc8dc;
+        }
+        /* What the skill does, over the slot while the mouse is on it */
+        .skill-about {
+            display: none;
+            position: absolute;
+            left: -2px;
+            bottom: calc(100% + 8px);
+            width: 230px;
+            z-index: 20;
+            background: rgba(15, 11, 21, 0.95);
+            border: 1px solid var(--edge-hi);
+            padding: 8px 10px;
+            font-size: 11px;
+            line-height: 1.4;
+            color: #cfc8dc;
+            text-align: left;
+        }
+        .skill-about b { display: block; margin-bottom: 3px; font-size: 12px; color: var(--gold); }
+        .skill-slot:hover .skill-about { display: block; }
         #status {
             font-size: 12px;
             color: #c9b48a;
