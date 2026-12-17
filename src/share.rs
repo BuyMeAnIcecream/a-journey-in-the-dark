@@ -3,6 +3,7 @@
 //! engines what to read. An invite link (`/?room=K7MQX`) gets its own words, since the person
 //! it lands on hasn't heard of the game yet and only knows a friend sent it.
 
+use axum::extract::Host;
 use axum::http::{header, HeaderMap};
 use axum::response::IntoResponse;
 
@@ -28,27 +29,28 @@ pub fn fill(page: &str, site: &str, invite: Option<&str>) -> String {
 }
 
 /// Where this server is being reached, as the request says: the Railway address today, our
-/// own domain once it points here, `localhost` on a laptop. Railway answers over https and
-/// tells us in `X-Forwarded-Proto`. Anything that isn't a plain host name falls back to
-/// localhost rather than going onto the page.
-pub fn site_url(headers: &HeaderMap) -> String {
-    let host = headers
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
+/// own domain once it points here, `localhost` on a laptop. `host` is axum's reading of it,
+/// which also finds it where HTTP/2 and proxies put it. Railway answers over https and says so
+/// in `X-Forwarded-Proto` (a list, first proxy first, when there are several). Anything that
+/// isn't a plain host name falls back to localhost rather than going onto the page.
+pub fn site_url(host: Option<&str>, headers: &HeaderMap) -> String {
+    let host = host
         .filter(|h| !h.is_empty() && h.len() <= 253)
-        .filter(|h| h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')))
+        .filter(|h| h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')))
         .unwrap_or("localhost");
-    let scheme = match headers.get("x-forwarded-proto").and_then(|p| p.to_str().ok()) {
-        Some("https") => "https",
-        _ => "http",
-    };
+    let first_proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|p| p.to_str().ok())
+        .and_then(|p| p.split(',').next())
+        .map(str::trim);
+    let scheme = if first_proto == Some("https") { "https" } else { "http" };
     format!("{scheme}://{host}")
 }
 
-/// Search engines may read the game's page; the bare copy of it under /client/ (with its
-/// placeholders showing) and the JSON the game asks for aren't worth their time.
+/// Search engines may read the game's page. The editor's JSON isn't worth their time, but the
+/// config is: the page fetches it as it loads, and a search engine draws the page to read it.
 fn robots(site: &str) -> String {
-    format!("User-agent: *\nDisallow: /api/\nDisallow: /client/index.html\n\nSitemap: {site}/sitemap.xml\n")
+    format!("User-agent: *\nAllow: /api/config\nDisallow: /api/\n\nSitemap: {site}/sitemap.xml\n")
 }
 
 /// The one page there is to find. Invite links come and go with their games, so they stay out.
@@ -59,12 +61,14 @@ fn sitemap(site: &str) -> String {
     )
 }
 
-pub async fn robots_txt(headers: HeaderMap) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site_url(&headers)))
+pub async fn robots_txt(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
+    let site = site_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site))
 }
 
-pub async fn sitemap_xml(headers: HeaderMap) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], sitemap(&site_url(&headers)))
+pub async fn sitemap_xml(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
+    let site = site_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
+    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], sitemap(&site))
 }
 
 #[cfg(test)]
@@ -100,21 +104,29 @@ mod tests {
 
     #[test]
     fn the_links_use_the_address_the_player_came_in_on() {
-        let railway = headers(&[("host", "game.up.railway.app"), ("x-forwarded-proto", "https")]);
-        assert_eq!(site_url(&railway), "https://game.up.railway.app");
-        assert_eq!(site_url(&headers(&[("host", "localhost:3000")])), "http://localhost:3000");
+        let https = headers(&[("x-forwarded-proto", "https")]);
+        assert_eq!(site_url(Some("game.up.railway.app"), &https), "https://game.up.railway.app");
+        assert_eq!(site_url(Some("localhost:3000"), &HeaderMap::new()), "http://localhost:3000");
+        assert_eq!(site_url(Some("[::1]:3000"), &HeaderMap::new()), "http://[::1]:3000");
+    }
+
+    #[test]
+    fn behind_more_than_one_proxy_the_first_says_whether_it_was_https() {
+        let chain = headers(&[("x-forwarded-proto", "https, http")]);
+        assert_eq!(site_url(Some("example.org"), &chain), "https://example.org");
     }
 
     #[test]
     fn a_strange_host_never_reaches_the_page() {
-        let sneaky = headers(&[("host", "evil.example\"><script>")]);
-        assert_eq!(site_url(&sneaky), "http://localhost");
-        assert_eq!(site_url(&HeaderMap::new()), "http://localhost");
+        assert_eq!(site_url(Some("evil.example\"><script>"), &HeaderMap::new()), "http://localhost");
+        assert_eq!(site_url(None, &HeaderMap::new()), "http://localhost");
     }
 
     #[test]
-    fn search_engines_are_pointed_at_the_sitemap_and_the_one_page() {
-        assert!(robots("https://example.org").contains("Sitemap: https://example.org/sitemap.xml"));
+    fn search_engines_are_pointed_at_the_sitemap_and_may_load_the_config() {
+        let robots = robots("https://example.org");
+        assert!(robots.contains("Sitemap: https://example.org/sitemap.xml"));
+        assert!(robots.find("Allow: /api/config") < robots.find("Disallow: /api/"), "the config stays readable");
         assert!(sitemap("https://example.org").contains("<loc>https://example.org/</loc>"));
     }
 }

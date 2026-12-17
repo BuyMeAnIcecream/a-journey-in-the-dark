@@ -7,7 +7,10 @@ on a big screen: in the browser's console, draw `gameContainer`, then `lightingO
 (multiply), `lightLift` (color-dodge) and `uiOverlay` into one 1280x1280 canvas inside a
 requestAnimationFrame, and save it as a PNG. Aim for a lit room with a fight in it.
 
-    python3 tools/make_share_image.py capture.png
+    python3 tools/make_share_image.py capture.png [room_centre_x]
+
+The card shows the bottom 1008 pixels of the capture, centred on `room_centre_x` (the middle,
+640, if left out): move it to keep the room you want in the picture.
 
 The text is set in Menlo, which every Mac has; the game's own pages use the same monospace.
 """
@@ -31,6 +34,10 @@ VIEW_CROP = 1008
 
 def card(capture, room_centre_x):
     view = Image.open(capture).convert('RGB')
+    if view.width < VIEW_CROP or view.height < VIEW_CROP:
+        # A smaller capture has fewer screen pixels to an art pixel, so they wouldn't come out
+        # whole, and the card would have black bands where the crop ran off the edge
+        sys.exit(f'{capture} is {view.width}x{view.height}; take it on a big screen, where the view is 1280x1280')
     left = max(0, min(view.width - VIEW_CROP, room_centre_x - VIEW_CROP // 2))
     top = view.height - VIEW_CROP
     view = view.crop((left, top, left + VIEW_CROP, top + VIEW_CROP))

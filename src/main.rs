@@ -50,6 +50,8 @@ async fn main() {
         .route("/", get(api::index))
         .route("/robots.txt", get(share::robots_txt))
         .route("/sitemap.xml", get(share::sitemap_xml))
+        // The same page by its file name, so nobody meets it with its blanks unfilled
+        .route("/client/index.html", get(api::index))
         .route("/ws", get(api::websocket_handler))
         .route("/api/map", get(api::generate_map_endpoint))
         .route("/api/schema", get(api::schema_endpoint))

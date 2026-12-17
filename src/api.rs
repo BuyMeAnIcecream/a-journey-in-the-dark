@@ -313,14 +313,18 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
     }
 }
 
-/// The game's page. Its link preview says what the game is, or, for an invite link, that a
-/// friend is waiting (see `share`).
+/// The game's page. Its link preview says what the game is, or, for a link to a game with a
+/// seat still free, that a friend is waiting (see `share`). A solo game's address, or a game
+/// that's full or over, gets the plain preview: it would be promising a seat nobody has.
 pub async fn index(
+    axum::extract::State(app): axum::extract::State<AppState>,
+    host: Option<axum::extract::Host>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Html<String> {
-    let invite = params.get("room").and_then(|r| normalize_room_code(r));
-    Html(crate::share::fill(page(), &crate::share::site_url(&headers), invite.as_deref()))
+    let invite = params.get("room").and_then(|r| normalize_room_code(r)).filter(|code| app.has_free_seat(code));
+    let site = crate::share::site_url(host.as_ref().map(|h| h.0.as_str()), &headers);
+    Html(crate::share::fill(page(), &site, invite.as_deref()))
 }
 
 /// The page with the build written into its corner, so a player who meets a bug can say
@@ -484,6 +488,15 @@ impl AppState {
             let (tx, _rx) = broadcast::channel(100);
             Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
         }).clone()
+    }
+
+    /// Whether a game with this code is open and has room for one more dwarf.
+    fn has_free_seat(&self, code: &str) -> bool {
+        let rooms = self.rooms.lock().unwrap();
+        rooms.get(code).is_some_and(|room| {
+            let game = room.state.lock().unwrap();
+            game.player_count() < game.capacity
+        })
     }
 
     /// Forget a room once nobody is in it any more.
@@ -764,6 +777,17 @@ mod tests {
         let page = crate::share::fill(&page_with_version("v9.9.9"), "https://example.org", Some("K7MQX"));
         assert!(!page.contains("{{"), "no placeholder is left on the page");
         assert!(page.contains("content=\"https://example.org/client/share.png\""));
+    }
+
+    #[test]
+    fn only_a_game_with_a_seat_free_is_shared_as_an_invite() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let app = AppState::new(config);
+        assert!(!app.has_free_seat("NOSUCH"), "a game that's over or never was has no seat");
+        app.room("DUO12", 2).state.lock().unwrap().join("host-token-0123456789").unwrap();
+        assert!(app.has_free_seat("DUO12"), "the host is waiting for a friend");
+        app.room("SOLO1", 1).state.lock().unwrap().join("solo-token-0123456789").unwrap();
+        assert!(!app.has_free_seat("SOLO1"), "a solo game is full with its one dwarf");
     }
 
     #[test]
