@@ -55,15 +55,12 @@
             align-items: flex-start;
             gap: var(--gap);
         }
-        /* A window too narrow for all three at the smallest view (two columns, the view, two gaps
-           and the page's padding) moves the right column under the others, then you as well,
-           rather than cutting the page off at its sides. Only then: wider pages are sized to fit
-           by fitView(), and a scrollbar that comes and goes must not wrap them. */
-        @media (max-width: 951px) {
-            #gameArea {
-                flex-wrap: wrap;
-                justify-content: center;
-            }
+        /* A window too narrow for all three even at the smallest view: fitView() in game.js
+           moves the right column under the others, then you as well, rather than cutting the
+           page off at its sides */
+        #gameArea.stacked {
+            flex-wrap: wrap;
+            justify-content: center;
         }
 
         .frame {

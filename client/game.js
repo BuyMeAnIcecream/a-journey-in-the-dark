@@ -804,6 +804,9 @@ function fitView() {
         - parseFloat(page.paddingLeft) - parseFloat(page.paddingRight);
     const down = window.innerHeight - el('gameArea').offsetTop - el('underView').offsetHeight
         - parseFloat(getComputedStyle(el('underView')).marginTop) - parseFloat(page.paddingBottom);
+    // Measured from the window, not the page, so a scrollbar that comes and goes can't stack
+    // the columns and keep them stacked
+    el('gameArea').classList.toggle('stacked', across < VIEW_PX + 4);
     viewZoom = Math.max(1, Math.floor(Math.min(across, down) / (VIEW_PX + 4)));
     document.getElementById('viewWrap').style.zoom = viewZoom;
     document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);

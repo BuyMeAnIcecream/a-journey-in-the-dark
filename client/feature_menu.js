@@ -11,8 +11,8 @@
 // choices and sends the one you pick. It is drawn on its own canvas above the lighting, so the
 // dark never hides it.
 (function () {
-    const SLOT = 28;              // one choice's box, in canvas pixels: a menu icon and its edge
-    const ICON = 24;              // a menu icon's size: one canvas pixel to each of its art pixels
+    const SLOT = 28;              // one choice's box, in canvas pixels: a menu icon (MENU_ICON_CELL
+                                  // in game.js, one canvas pixel to each art pixel) and its edge
     const GAP = 6;
     const PAD = 6;
     const HEADER = 14;            // the name of what's picked, over the choices
@@ -312,9 +312,9 @@
 
         const s = choice.objectId && sprite(choice.objectId);
         if (s && s.sheet && s.sheet.complete) {
-            const inset = (SLOT - ICON) / 2;
+            const inset = (SLOT - MENU_ICON_CELL) / 2;
             ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
-            ctx.drawImage(s.sheet, s.sx, s.sy, s.cell, s.cell, x + inset, y + inset, ICON, ICON);
+            ctx.drawImage(s.sheet, s.sx, s.sy, s.cell, s.cell, x + inset, y + inset, MENU_ICON_CELL, MENU_ICON_CELL);
             ctx.filter = 'none';
         } else if (!choice.objectId) {
             // A gamble or a blessing: you don't know what you'll get
