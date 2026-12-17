@@ -15,11 +15,13 @@
 // A skill's moves come the same way, ahead of the monster phase (docs/design/skills.md):
 // someone tossed flies in one high arc, a slamming dwarf dashes low and fast, and the monster
 // it hits slides back as the blow lands. `lead()` lays those out first, and the monster phase
-// plays after them.
+// plays after them. A stunned monster's lost action is a step too: it stands still for it,
+// and `skippedTurn()` tells skills.js when, so the stars over its head can come off then.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
     const ATTACK_MS = 240;       // as long as the HitEffects lunge
+    const STUNNED_MS = 900;      // a stunned monster's lost action: the stars spin, then fly off
     const BASE_LIFT_PX = 5;      // how high a speed 1.0 monster hops
     // A skill's moves: how long they take (a base plus so much a square) and how high they go
     const SKILL_MOVES = {
@@ -107,7 +109,7 @@
             const track = trackFor(step.entity_id);
             const prev = track[track.length - 1];
             const start = prev ? Math.max(prev.end + t.pause, startAt) : startAt;
-            const end = start + (step.kind === 'move' ? t.hop : ATTACK_MS);
+            const end = start + (step.kind === 'move' ? t.hop : step.kind === 'stunned' ? STUNNED_MS : ATTACK_MS);
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
             const laid = { kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy, step };
@@ -172,6 +174,14 @@
         return { x: at.x, y: at.y, lift: 0, facingRight };
     }
 
+    // The turn `entityId` loses to a stun, { start, end }, while it is still to play or playing;
+    // null once it's over or if it has none
+    function skippedTurn(entityId, t = now()) {
+        const track = tracks.get(entityId);
+        const s = track && track.find(s => s.kind === 'stunned');
+        return s && t < s.end ? { start: s.start, end: s.end } : null;
+    }
+
     // True while any step is still to play (and drops the finished ones)
     function active(t = now()) {
         for (const [id, track] of tracks) {
@@ -194,5 +204,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, timing };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, timing, skippedTurn };
 })();

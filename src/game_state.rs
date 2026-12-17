@@ -11,7 +11,7 @@ use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
-use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
+use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
 use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures, Skills};
 
@@ -557,7 +557,7 @@ impl GameState {
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
-        let steps = if on_show { Vec::new() } else { process_ai_turns(&mut fight) };
+        let steps = if on_show { stand_still(&mut fight) } else { process_ai_turns(&mut fight) };
         combat::end_round(&mut fight);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
@@ -1005,6 +1005,7 @@ mod tests {
     use crate::message::PlayerCommand;
     use crate::feature::{FeatureKind, OfferItem};
     use crate::entity::Skill;
+    use crate::ai::StepKind;
 
     #[test]
     fn a_run_has_one_kings_statue_on_one_of_its_depths() {
@@ -2236,6 +2237,23 @@ mod tests {
     }
 
     #[test]
+    fn a_monster_stunned_in_the_test_room_comes_round_after_a_round() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        let orc = g.entities.iter().position(|e| e.object_id == "orc").expect("an orc on show");
+        let (ox, oy) = (g.entities[orc].x, g.entities[orc].y);
+        let a = g.living_player("a").unwrap();
+        (g.entities[a].x, g.entities[a].y) = (ox - 1, oy);
+        g.entities[orc].statuses.stunned = true;
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!g.entities[orc].statuses.stunned, "the stun lasted one round");
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Stunned && s.entity_id == g.entities[orc].id),
+            "the turn it skipped is sent to be shown");
+        assert_eq!((g.entities[orc].x, g.entities[orc].y), (ox, oy), "and the orc still stands still");
+    }
+
+    #[test]
     fn below_the_test_room_monsters_move_and_fight_again() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let mut g = GameState::sandbox(&config);
@@ -2865,6 +2883,8 @@ mod tests {
         for id in ["top", "bottom"] {
             assert_eq!(pos(&g, id), if id == "top" { (8, 1) } else { (8, 3) }, "{id} lost its action");
             assert!(!entity(&g, id).statuses.stunned, "the stun is used up");
+            assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Stunned && s.entity_id == id),
+                "{id}'s skipped turn is sent, so players see it");
         }
     }
 

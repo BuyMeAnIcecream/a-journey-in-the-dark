@@ -10,7 +10,9 @@
 // would end: what's walkable is the server's call.
 //
 // Stunned monsters get little stars circling their heads, on the UI canvas like the sleep
-// marks, so the dark doesn't hide them.
+// marks, so the dark doesn't hide them. The stars stay up until the monster's turn comes round
+// and it loses it: it stands still while the others act, then the stars fly apart and fade,
+// so you see the stun end.
 (function () {
     const TOSS_KEY = 'q';
     const SLAM_KEY = 'e';
@@ -23,6 +25,7 @@
     const PULSE_MS = 700;
     const STAR_COLOR = '#ffe680';
     const STAR_MS = 1100;   // one turn of the stars round a stunned head
+    const STARS_HOLD = 0.4; // how much of the skipped turn the stars keep circling before they fly off
 
     let aiming = false;
     const skills = new Map();  // skill id -> { name, description }, from game_config.toml
@@ -129,7 +132,14 @@
         ctx.save();
         if (aiming && square) drawArrows(ctx, toScreen(square.x, square.y), tile, t);
         for (const entity of gameState.entities) {
-            if (entity.stunned && inView(entity.x, entity.y)) drawStars(ctx, toScreen(entity.x, entity.y), tile, t);
+            // The server ends a stun in the round the monster loses its turn, so the update can
+            // arrive with it over: the stars stay until that skipped turn has played
+            const skipped = window.MonsterSteps.skippedTurn(entity.id, t);
+            if (!entity.stunned && !skipped) continue;
+            const at = window.MonsterSteps.pose(entity.id, t) || entity;
+            if (!inView(Math.round(at.x), Math.round(at.y))) continue;
+            const u = skipped && t >= skipped.start ? (t - skipped.start) / (skipped.end - skipped.start) : 0;
+            drawStars(ctx, toScreen(at.x, at.y), tile, t, Math.max(0, (u - STARS_HOLD) / (1 - STARS_HOLD)));
         }
         ctx.restore();
     }
@@ -160,16 +170,18 @@
         ctx.globalAlpha = 1;
     }
 
-    // Three little stars going round above the head
-    function drawStars(ctx, at, tile, t) {
+    // Three little stars going round above the head. `off` runs 0 to 1 as the stun wears off:
+    // the circle widens, rises and fades until the stars are gone.
+    function drawStars(ctx, at, tile, t, off = 0) {
         const cx = at.x + tile / 2;
-        const cy = at.y + 3;
+        const cy = at.y + 3 - off * 6;
         ctx.fillStyle = STAR_COLOR;
         for (let i = 0; i < 3; i++) {
             const angle = (t / STAR_MS) * Math.PI * 2 + (i * Math.PI * 2) / 3;
-            const x = Math.round(cx + Math.cos(angle) * 7);
-            const y = Math.round(cy + Math.sin(angle) * 2.5);
-            ctx.globalAlpha = Math.sin(angle) > 0 ? 1 : 0.55;  // the far side of the circle is dimmer
+            const x = Math.round(cx + Math.cos(angle) * (7 + off * 9));
+            const y = Math.round(cy + Math.sin(angle) * (2.5 + off * 4));
+            const far = Math.sin(angle) > 0 ? 1 : 0.55;  // the far side of the circle is dimmer
+            ctx.globalAlpha = far * (1 - off);
             ctx.fillRect(x - 1, y, 3, 1);
             ctx.fillRect(x, y - 1, 1, 3);
         }

@@ -202,7 +202,9 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 - The arrows don't preview where the charge would end or who it would hit: that would have
   the client working out what is walkable, and the server decides that.
 - The slam plays as a quick dash, then the monster sliding back as the blow lands. A stunned
-  monster has three little stars going round its head until its turn is skipped. (Not built
+  monster has three little stars going round its head until its turn comes round: the server
+  sends the lost action as a `stunned` step, the monster stands still for it while the others
+  act, and the stars fly apart and fade, so you see the stun end. (Not built
   yet: a shake when it hits something solid, and a sound for the slam and the landing.)
 
 **Everything else**

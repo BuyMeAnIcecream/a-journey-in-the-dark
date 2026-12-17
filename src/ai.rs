@@ -14,10 +14,13 @@ pub enum StepKind {
     Dash,
     /// Shoved back by a slam
     Slide,
+    /// The action a stunned monster lost: it stands there seeing stars
+    Stunned,
 }
 
 /// One monster action, as it happened, so clients can play a round step by step instead
-/// of snapping to where it ended. A blocked move or a monster with nothing to do records nothing.
+/// of snapping to where it ended. A blocked move or a monster with nothing to do records
+/// nothing; an action lost to a stun is recorded, so players see the turn it skipped.
 /// A skill's moves go out the same way, ahead of the monster phase that follows them: a dwarf
 /// or monster flying, a dwarf dashing, a monster sliding (see `GameState::toss`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +45,39 @@ pub const AGGRO_RANGE: usize = 5;
 /// right next to it.
 pub const WAKE_RANGE: usize = 1;
 
+/// The monster phase in the test hall, whose monsters stand still to be looked at: none of
+/// them acts, but the round still passes for them, so a stun wears off when the monster would
+/// have acted, as in a real fight, instead of lasting for good.
+pub fn stand_still(f: &mut Fight) -> Vec<MonsterStep> {
+    let mut steps = Vec::new();
+    for i in 0..f.entities.len() {
+        let monster = &mut f.entities[i];
+        if monster.controller == EntityController::AI && monster.is_alive() && !monster.asleep {
+            let actions = monster.start_round();
+            steps.extend(come_round(monster, actions));
+        }
+    }
+    steps
+}
+
+/// A stunned monster loses the next action it gets: this ends the stun if it has an action
+/// this round, and returns the step that shows the turn it skipped. A slow troll that gets no
+/// action this round stays stunned until it does.
+fn come_round(monster: &mut Entity, actions: u32) -> Option<MonsterStep> {
+    if actions == 0 || !monster.statuses.stunned {
+        return None;
+    }
+    monster.statuses.stunned = false;
+    Some(MonsterStep {
+        entity_id: monster.id.clone(),
+        kind: StepKind::Stunned,
+        from: [monster.x, monster.y],
+        to: [monster.x, monster.y],
+        action_index: 0,
+        speed: monster.effective_speed(),
+    })
+}
+
 /// Run the monster phase. The fight collects the messages and kills; this returns every
 /// monster action in the order it happened.
 pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
@@ -60,19 +96,18 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
             continue;
         }
         // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
-        let mut actions = f.entities[ai_idx].start_round();
+        let actions = f.entities[ai_idx].start_round();
         // Waking up is all a sleeping monster does this round, however quick or slow it is
         if f.entities[ai_idx].asleep {
             stir(f, ai_idx);
             continue;
         }
-        // A stunned monster loses the next action it gets: a slow troll that gets none this
-        // round stays stunned until it does
-        if actions > 0 && f.entities[ai_idx].statuses.stunned {
-            f.entities[ai_idx].statuses.stunned = false;
-            actions -= 1;
+        let mut first = 0;
+        if let Some(skipped) = come_round(&mut f.entities[ai_idx], actions) {
+            steps.push(skipped);
+            first = 1;
         }
-        for action_index in 0..actions {
+        for action_index in first..actions {
             if !f.entities[ai_idx].is_alive() {
                 break;
             }
