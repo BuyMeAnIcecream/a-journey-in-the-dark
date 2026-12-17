@@ -3,7 +3,7 @@
 Status: built (December 2026), as written below. The "Proposed" parts were built as proposed
 and are still open to change. Balance isn't settled: see "What the simulator says" at the end.
 
-Keys: **Q** tosses, **E** gets a shoulder slam ready. The numbers are the `[skills]` section of
+Keys: **Q** uses your skill, whichever it is: it tosses, or gets a shoulder slam ready. One key for every skill, so learning a new skill never means learning a new key. The numbers are the `[skills]` section of
 `game_config.toml`; a monster with `heavy = true` (the troll and the Warchief) can't be thrown or
 shoved.
 
@@ -103,7 +103,7 @@ around them.
 
 **Key**
 
-- On its own key (Q). A held key never throws: only a fresh press does.
+- On the skill key (Q). A held key never throws: only a fresh press does.
 - The numbers (reach, cooldown, slam damage) go in `game_config.toml`, not the code.
 
 ### Open questions
@@ -200,7 +200,7 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 - Four arrows round the dwarf, one on each side, on the `uiOverlay` canvas so the lighting
   doesn't dim them, pulsing while the slam is ready.
 - The key hint under the game changes to say so, the way it does while a feature's menu is
-  open: "WASD or arrows: Shoulder slam that way. E, Esc: Cancel".
+  open: "WASD or arrows: Shoulder slam that way. Q, Esc: Cancel".
 - The arrows don't preview where the charge would end or who it would hit: that would have
   the client working out what is walkable, and the server decides that.
 - The slam plays as a quick dash, then, as the blow lands, the monster sliding on with the

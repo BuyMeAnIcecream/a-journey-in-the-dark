@@ -1,13 +1,15 @@
 // The dwarves' skills on the keyboard: a dwarf has one skill at a time, learned at a training
-// dummy. Q tosses, E gets a shoulder slam ready and the next direction key charges that way;
-// each key does nothing for a dwarf who hasn't learned its skill. See docs/design/skills.md.
+// dummy, and Q uses it, whichever it is: Q tosses, or gets a shoulder slam ready and the next
+// direction key charges that way. Q does nothing for a dwarf who hasn't learned one. One key
+// for every skill, so learning a new one never means learning a new key. See
+// docs/design/skills.md.
 //
 // The slot under the game view shows your skill: its icon and key, the rounds left while it
 // cools down, a gold edge while a slam waits for a direction, and on hover what it does.
 //
 // The server decides who flies, where they land and what a slam hits; the client only picks
 // the slam's direction. While a slam waits for one, four arrows pulse round our dwarf and
-// the key hint says how to cancel (E again, or Esc). The arrows don't guess where the charge
+// the key hint says how to cancel (Q again, or Esc). The arrows don't guess where the charge
 // would end: what's walkable is the server's call.
 //
 // Stunned monsters get little stars circling their heads, on the UI canvas like the sleep
@@ -15,9 +17,7 @@
 // and it loses it: it stands still while the others act, then the stars fly apart and fade,
 // so you see the stun end.
 (function () {
-    const TOSS_KEY = 'q';
-    const SLAM_KEY = 'e';
-    const KEY_OF = { toss: 'Q', slam: 'E' };
+    const SKILL_KEY = 'q';
     const DIRECTIONS = {
         ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
         w: 'up', s: 'down', a: 'left', d: 'right',
@@ -83,7 +83,7 @@
         // Drawn half as big again as in the game, like the items
         showSprite(el, getSpriteInfo(skill), MENU_ICON_ZOOM, 6, 6);
         const badge = document.createElement('kbd');
-        badge.textContent = KEY_OF[skill];
+        badge.textContent = SKILL_KEY.toUpperCase();
         const name = document.createElement('b');
         name.textContent = info(skill).name;
         about.append(name, info(skill).description);
@@ -115,7 +115,7 @@
         const dwarf = me(gameState, myPlayerId);
         if (aiming) {
             const direction = DIRECTIONS[e.key] || DIRECTIONS[key];
-            if (key === SLAM_KEY || e.key === 'Escape') {
+            if (key === SKILL_KEY || e.key === 'Escape') {
                 if (!e.repeat) aiming = false;
             } else if (direction && !e.repeat) {
                 aiming = false;
@@ -123,15 +123,10 @@
             }
             return true;  // nothing else happens while the slam waits for a way to go
         }
-        if (key === TOSS_KEY && dwarf && dwarf.skill === 'toss') {
-            if (!e.repeat && canAct && !dwarf.toss_cooldown) use({ action: 'toss' });
-            return true;
-        }
-        if (key === SLAM_KEY && dwarf && dwarf.skill === 'slam') {
-            if (!e.repeat && canAct && !dwarf.slam_cooldown) aiming = true;
-            return true;
-        }
-        return false;
+        if (key !== SKILL_KEY || !dwarf || !dwarf.skill) return false;
+        if (dwarf.skill === 'toss' && !e.repeat && canAct && !dwarf.toss_cooldown) use({ action: 'toss' });
+        if (dwarf.skill === 'slam' && !e.repeat && canAct && !dwarf.slam_cooldown) aiming = true;
+        return true;
     }
 
     // What the key hint says about the skill: while aiming, how to pick a way or cancel;
@@ -141,14 +136,14 @@
         if (aiming) {
             return [
                 { keys: ['W', 'A', 'S', 'D'], label: 'or arrows: Shoulder slam that way' },
-                { keys: ['E', 'Esc'], label: 'Cancel' },
+                { keys: [SKILL_KEY.toUpperCase(), 'Esc'], label: 'Cancel' },
             ];
         }
         const dwarf = me(gameState, myPlayerId);
         if (!dwarf || !dwarf.skill) return [];
         const cooldown = cooldownOf(dwarf);
         return [{
-            keys: [KEY_OF[dwarf.skill]],
+            keys: [SKILL_KEY.toUpperCase()],
             label: info(dwarf.skill).name,
             unavailable: cooldown > 0,
             note: cooldown > 0 ? `in ${cooldown}` : null,
