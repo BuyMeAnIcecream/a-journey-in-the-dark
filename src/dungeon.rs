@@ -333,8 +333,8 @@ impl Dungeon {
         spots.shuffle(&mut rng);
         for (x, y) in spots {
             if let Some(tree) = trees.choose(&mut rng) {
-                let chance = if self.near_solid(x, y) { percent } else { percent / 2 };
-                if rng.gen_ratio(chance.min(100), 100) {
+                let chance = if self.near_solid(x, y) { percent.min(100) } else { percent.min(100) / 2 };
+                if rng.gen_ratio(chance, 100) {
                     self.raise(tree, x, y);
                 }
             }

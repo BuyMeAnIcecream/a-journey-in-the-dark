@@ -172,9 +172,9 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   their light sits in the crown. A few giants, two squares wide and four tall, are landmarks:
   the lantern tree's glow hangs in strands with gaps between them, so the floor shows
   through, and the giant fiddleheads' glow is in their coils. Bushes glow nearly all over, a square or less, on nothing so
-  they slide off the grid like the fungus, and are walked through. They grow thickest along a
-  room's edges and round its monuments and thin out in the open, so a hall's middle stays
-  clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
+  they slide off the grid like the fungus, and are walked through. They grow only along a
+  room's edges and round its monuments and trees, never out in the open, so a hall's middle
+  stays bare stone that's easy to read; trees grow there at half the rate. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
   the dragon's-blood and lantern trees, pitchers and sundews pink, each giving light in its own colour.
   Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
