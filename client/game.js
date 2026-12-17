@@ -779,12 +779,11 @@ function hexToRgb(hex) {
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
-        const info = menuIconInfo(objectId);
+        const info = getSpriteInfo(objectId);
         return {
-            sheet: spriteSheets[info.sprite_sheet] || null,
-            sx: info.sprite_x * info.cell,
-            sy: info.sprite_y * info.cell,
-            cell: info.cell,
+            sheet: getSpriteSheet(info.sprite_sheet),
+            sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
+            sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
     }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
@@ -816,33 +815,12 @@ function fitView() {
 // Show a sprite as the picture of a page element (a portrait, an item slot): `zoom` page
 // pixels to each pixel of the sheet, shifted by `dx`, `dy`. Pixel art stays sharp
 // (`image-rendering: pixelated` on the element).
-function showSprite(el, info, zoom, dx = 0, dy = 0, cell = SPRITE_SHEET_TILE_SIZE) {
+function showSprite(el, info, zoom, dx = 0, dy = 0) {
     loadSpriteSheet(info.sprite_sheet).then(sheet => {
         el.style.backgroundImage = `url(${sheet.src})`;
         el.style.backgroundSize = `${sheet.naturalWidth * zoom}px ${sheet.naturalHeight * zoom}px`;
-        el.style.backgroundPosition = `${dx - info.sprite_x * cell * zoom}px ${dy - info.sprite_y * cell * zoom}px`;
+        el.style.backgroundPosition = `${dx - info.sprite_x * SPRITE_SHEET_TILE_SIZE * zoom}px ${dy - info.sprite_y * SPRITE_SHEET_TILE_SIZE * zoom}px`;
     }).catch(() => {});
-}
-
-// Where an item's or skill's menu icon is: its own finer drawing, 24 art pixels a square, or
-// its game sprite if it has none. `cell` is the size of a square on that sheet.
-const MENU_ICON_CELL = 24;
-function menuIconInfo(objectId) {
-    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === objectId);
-    if (obj && obj.menu_sprite_sheet) {
-        return { sprite_sheet: obj.menu_sprite_sheet, sprite_x: obj.menu_sprite_x || 0, sprite_y: obj.menu_sprite_y || 0, cell: MENU_ICON_CELL };
-    }
-    return { ...getSpriteInfo(objectId), cell: SPRITE_SHEET_TILE_SIZE };
-}
-
-// An item's or skill's icon in a page element `inside` page pixels across (inside its
-// border), centred. A menu drawing shows at exactly 2x so every art pixel is the same size; a
-// game sprite at 1.5x.
-function showMenuIcon(el, objectId, inside) {
-    const info = menuIconInfo(objectId);
-    const zoom = info.cell === MENU_ICON_CELL ? 2 : 1.5;
-    const at = (inside - info.cell * zoom) / 2;
-    showSprite(el, info, zoom, at, at, info.cell);
 }
 
 // A dwarf's portrait: their own sprite, cloak colour and all, twice its size and cropped to
@@ -920,14 +898,16 @@ function updateItemBar(player) {
     for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
 }
 
-const ITEM_SLOT_INSIDE = 52;  // an item slot's width inside its border (index.html)
+const MENU_ICON_ZOOM = 1.5;
 
 // One icon in the item bar: `count` copies of item `id`, greyed out if they broke
 function itemSlot(id, count, broken, about) {
     const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
+    const sprite = getSpriteInfo(id);
     const slot = document.createElement('div');
     slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
-    showMenuIcon(slot, id, ITEM_SLOT_INSIDE);
+    // The menu shows an item bigger than the game does, half as big again, in the middle of its slot
+    showSprite(slot, sprite, MENU_ICON_ZOOM, 2, 2);
     if (count > 1) {
         const badge = document.createElement('span');
         badge.className = 'item-count';
@@ -1138,7 +1118,7 @@ function spriteSheetsFor(state) {
     for (const c of state.chests) names.add(getSpriteInfo(c.object_id, c.is_open).sprite_sheet);
     for (const feature of state.features || []) {
         names.add(getSpriteInfo(feature.object_id).sprite_sheet);
-        for (const item of feature.items) names.add(menuIconInfo(item.object_id).sprite_sheet);
+        for (const item of feature.items) names.add(getSpriteInfo(item.object_id).sprite_sheet);
     }
     return names;
 }
