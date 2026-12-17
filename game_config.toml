@@ -713,6 +713,9 @@ object_type = "skill"
 walkable = false
 description = "Throw whoever is next to you into a crowd of monsters. Dwarves are surprisingly aerodynamic if you hold them by the beard."
 sprite_sheet = "training.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 17
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -725,6 +728,9 @@ object_type = "skill"
 walkable = false
 description = "Charge and ram the first monster in your way. Nothing in the way? Then it's just a very confident jog."
 sprite_sheet = "training.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 18
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 2
 y = 0
@@ -782,6 +788,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 0
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 0
 y = 0
@@ -804,6 +813,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 1
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -824,6 +836,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 2
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 2
 y = 0
@@ -847,6 +862,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 3
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 3
 y = 0
@@ -867,6 +885,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 4
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 4
 y = 0
@@ -889,6 +910,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 5
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -909,6 +933,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 6
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 6
 y = 0
@@ -929,6 +956,9 @@ walkable = false
 monster = false
 price = 50
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 7
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 7
 y = 0
@@ -950,6 +980,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 8
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 8
 y = 0
@@ -970,6 +1003,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 9
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 9
 y = 0
@@ -991,6 +1027,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 10
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 10
 y = 0
@@ -1014,6 +1053,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 11
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 11
 y = 0
@@ -1034,6 +1076,9 @@ walkable = false
 monster = false
 price = 50
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 12
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 12
 y = 0
@@ -1054,6 +1099,9 @@ walkable = false
 monster = false
 price = 18
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 13
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 13
 y = 0
@@ -1074,6 +1122,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 14
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 14
 y = 0
@@ -1096,6 +1147,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 15
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 15
 y = 0
@@ -1116,6 +1170,9 @@ walkable = false
 monster = false
 price = 30
 sprite_sheet = "item_icons.png"
+menu_sprite_sheet = "menu_icons.png"
+menu_sprite_x = 16
+menu_sprite_y = 0
 [[game_objects.sprites]]
 x = 16
 y = 0
