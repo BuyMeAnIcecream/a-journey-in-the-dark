@@ -106,14 +106,18 @@
         if (!messages) return false;
         const byId = new Map((entities || []).map(e => [e.id, e]));
         let start = queueEnd();
+        const landingAt = start;
         let added = false;
         for (const m of messages) {
             if (!m.attacker_id || !m.target_id || !m.target_pos) continue;
             const pos = { x: m.target_pos[0], y: m.target_pos[1] };
             const scheduled = scheduleFor(m);
+            // A toss's landing: no swing from the thrower, every hit lands at once as it comes down
+            const landing = m.effect === 'landing';
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
-            const dir = attacker ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
+            const dir = attacker && !landing ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             const blow = {
+                landing,
                 attackerId: m.attacker_id,
                 targetId: m.target_id,
                 dir,
@@ -123,14 +127,14 @@
                 died: m.target_died === true,
                 spilled: m.effect === 'spilled',
                 floatText: m.float_text || null,
-                start: scheduled ? scheduled.start : start,
+                start: scheduled ? scheduled.start : landing ? landingAt : start,
             };
             blows.push(blow);
             // When it lands, so what it set off can follow it (addEffects), and its sound with it
             m._contact = contactTime(blow);
             if (onBlow) onBlow(m, m._contact);
             added = true;
-            if (!scheduled) start += STAGGER_MS;
+            if (!scheduled && !landing) start += STAGGER_MS;
         }
         return added;
     }
@@ -205,7 +209,7 @@
     }
 
     function contactTime(b) {
-        return b.start + LUNGE_MS * CONTACT;
+        return b.landing ? b.start : b.start + LUNGE_MS * CONTACT;
     }
 
     function endTime(b) {
@@ -225,7 +229,7 @@
     function pose(entityId, t = now()) {
         const p = { dx: 0, dy: 0, angle: 0, flash: 0 };
         for (const b of blows) {
-            if (b.attackerId === entityId) {
+            if (b.attackerId === entityId && !b.landing) {
                 const u = (t - b.start) / LUNGE_MS;
                 if (u > 0 && u < 1) {
                     const out = Math.sin(Math.PI * u);  // 0 -> 1 -> 0

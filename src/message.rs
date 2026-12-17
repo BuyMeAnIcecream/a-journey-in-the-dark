@@ -35,7 +35,8 @@ pub struct GameMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_pos: Option<[usize; 2]>,
     /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
-    /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake"
+    /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake". On a blow, "landing"
+    /// says it came from a toss's landing, not a swing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
     /// A short word to float over the tile instead of the number ("Spilled!", "SAVED")

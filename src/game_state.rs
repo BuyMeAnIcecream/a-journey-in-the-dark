@@ -2837,10 +2837,12 @@ mod tests {
         foe(&mut g, "top", "orc", 9, 1, 0);
         foe(&mut g, "bottom", "orc", 9, 3, 0);
         teach(&mut g, "a", Skill::Toss);
-        g.handle_command(&cmd("toss"), "a");
+        let messages = g.handle_command(&cmd("toss"), "a");
         assert_eq!(pos(&g, "rat"), (8, 2));
         for id in ["rat", "top", "bottom"] {
             assert!(entity(&g, id).is_hurt(), "{id} took the landing");
+            let hit = messages.iter().find(|m| m.target_id.as_deref() == Some(id) && m.damage.is_some()).expect("a hit");
+            assert_eq!(hit.effect.as_deref(), Some("landing"), "{id}'s hit is the landing, not a swing from the dwarf");
         }
     }
 

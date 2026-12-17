@@ -172,6 +172,12 @@ impl GameState {
             combat::stun(&mut fight, t);
         }
         let (mut messages, kills) = fight.finish();
+        // These hits come from the landing, not a swing: clients play them as the crash where
+        // it came down, without the hitter lunging from where they stand
+        let hitter_id = self.entities[hitter].id.clone();
+        for m in messages.iter_mut().filter(|m| m.attacker_id.as_ref() == Some(&hitter_id) && m.effect.is_none()) {
+            m.effect = Some("landing".into());
+        }
         self.spread_drops(dropped_from);
         messages.extend(self.count_kills(kills));
         messages
