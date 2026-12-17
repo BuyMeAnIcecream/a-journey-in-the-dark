@@ -7,9 +7,10 @@ are a fractional number of image pixels with soft edges. Averaging a block drags
 in at every edge, so this reads one sample from the middle of each art pixel instead, after
 finding where the grid starts. Magenta becomes see-through, every pixel snaps to the palette,
 and the pink fringe that survives along an icon's edge is dropped, except in the cells listed
-with --keep-pink (the shoulder slam's afterimages are meant to be pink).
+with --keep-pink (the shoulder slam's afterimages are meant to be pink). --spade redraws the
+spade on the ace of spades in that cell: Gemini's lost its point and read as a blob.
 
-    python3 tools/cut_menu_icons.py art/menu-icons-source.png assets/menu_icons.png --keep-pink 18
+    python3 tools/cut_menu_icons.py art/menu-icons-source.png assets/menu_icons.png --keep-pink 18 --spade 12
 """
 import argparse
 
@@ -41,15 +42,20 @@ def grid_offset(px, size, block):
                     total += sum(abs(p - q) for p, q in zip(a, b))
         return total
 
-    shifts = [s / 4 for s in range(-8, 9)]
+    # up to half an art pixel either way, in quarter image pixels: a whole pixel further would
+    # move every icon over by one
+    half = int(max(block) * 2)
+    shifts = [s / 4 for s in range(-half, half + 1)]
     _, ox, oy = min((mismatch(ox, oy), ox, oy) for ox in shifts for oy in shifts)
     return ox, oy
 
 
 def drop_pink_fringe(sheet, keep):
-    """Pink pixels touching the background are magenta blurred into the icon's edge"""
+    """Pink pixels touching the background are magenta blurred into the icon's edge. Says how
+    many it took from each cell, so a real pink edge that got eaten shows up."""
     px = sheet.load()
     w, h = sheet.size
+    taken = {}
     while True:
         fringe = []
         for x in range(w):
@@ -64,9 +70,31 @@ def drop_pink_fringe(sheet, keep):
                 if 0 in around:
                     fringe.append((x, y))
         if not fringe:
+            if taken:
+                print('Pink fringe dropped (cell: pixels):', ', '.join(f'{c}: {n}' for c, n in sorted(taken.items())))
             return
         for p in fringe:
             px[p] = (0, 0, 0, 0)
+            taken[p[0] // CELL] = taken.get(p[0] // CELL, 0) + 1
+
+
+SPADE = ['..#..', '.###.', '#####', '#####', '..#..', '.###.']
+
+
+def redraw_spade(sheet, cell):
+    """The ace's spade, drawn by hand in the card's ink, in place of the dark blob in its middle"""
+    px = sheet.load()
+    left = cell * CELL
+    card = px[left + 12, 9]
+    ink = px[left + 8, 6]  # the A's pip in the top left corner
+    for y in range(9, 16):
+        for x in range(8, 16):
+            if px[left + x, y] == ink:
+                px[left + x, y] = card
+    for j, row in enumerate(SPADE):
+        for i, ch in enumerate(row):
+            if ch == '#':
+                px[left + 9 + i, 9 + j] = ink
 
 
 def main():
@@ -77,6 +105,7 @@ def main():
     ap.add_argument('--columns', type=int, default=7)
     ap.add_argument('--rows', type=int, default=3)
     ap.add_argument('--keep-pink', type=int, nargs='*', default=[], help='cells whose pink is art')
+    ap.add_argument('--spade', type=int, help="the ace of spades' cell, to redraw its spade")
     args = ap.parse_args()
 
     im = Image.open(args.src).convert('RGB')
@@ -98,6 +127,8 @@ def main():
                     out[n * CELL + x, y] = rgb + (255,)
     sheet = palette.snap(sheet)
     drop_pink_fringe(sheet, set(args.keep_pink))
+    if args.spade is not None:
+        redraw_spade(sheet, args.spade)
     sheet.save(args.out)
     print(f'Wrote {args.out}: {sheet.width}x{sheet.height}')
 
