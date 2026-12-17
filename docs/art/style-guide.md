@@ -172,9 +172,9 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   their light sits in the crown. A few giants, two squares wide and four tall, are landmarks:
   the lantern tree's glow hangs in strands with gaps between them, so the floor shows
   through, and the giant fiddleheads' glow is in their coils. Bushes glow nearly all over, a square or less, on nothing so
-  they slide off the grid like the fungus, and are walked through. They grow thickest along a
-  room's edges and round its monuments and thin out in the open, so a hall's middle stays
-  clear. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
+  they slide off the grid like the fungus, and are walked through. They grow only along a
+  room's edges and round its monuments and trees, never out in the open, so a hall's middle
+  stays bare stone that's easy to read; trees grow there at half the rate. Both glows grow side by side: the tree ferns and fiddleheads teal like the fungus,
   the dragon's-blood and lantern trees, pitchers and sundews pink, each giving light in its own colour.
   Moving a plant to the other glow is a swap of the ramp's keys in `tools/draw_flora.py`.
 - **Walls with height.** Dark tops, sandstone faces with a lit rim where they meet the floor,
@@ -252,6 +252,14 @@ the game mirrors a sprite to face right.
   pixel sizes made the old art look off, so nothing is drawn at 32, and nothing at 32 is shrunk
   down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has to be
   suggested rather than defined; at 32 every empty spot invites another buckle.
+- **Menu art is the one exception: 32 art pixels a square.** The side panels, the skill slot
+  and the room menus show items, skills and your portrait bigger than the view does, so their
+  art is drawn at 32, one sheet pixel to each art pixel, and fills most of its square (the
+  slot's frame is its margin). Today that's the item icons (`item_icons.png`), the skill icons
+  (`training.png`) and the dwarves' portraits (`dwarves_menu.png`, an up-res of the 16-pixel
+  dwarf). The item icons also stand in for the items on the floor for now; that use is
+  old-look art and gets a 16 redraw like the rest, while the menu keeps the 32 drawing. A
+  24-pixel version of the menu icons was tried and came out muddier than the 32.
 - **Sizes, in art pixels:** a dwarf 14 tall, an orc squire 11 or 12, an orc warrior 14 to 16
   (a warchief can overflow his tile), an item icon within 12×12 so it has a margin, big decor
   2 to 4 tiles (32 to 64 art pixels).

@@ -219,6 +219,22 @@ impl GameObjectSchema {
                 label: Some("Item drop chance % (0 if empty)".to_string()),
             },
             FieldSchema {
+                name: "heavy".to_string(),
+                field_type: "Option<bool>".to_string(),
+                optional: true,
+                default: Some("false".to_string()),
+                show_for_types: vec!["character".to_string()],
+                label: Some("Heavy (can't be tossed or shoved)".to_string()),
+            },
+            FieldSchema {
+                name: "description".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["skill".to_string()],
+                label: Some("Description (what it does, then a joke)".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
@@ -257,6 +273,14 @@ impl GameObjectSchema {
                 default: None,
                 show_for_types: vec![],
                 label: Some("Sprite Sheet".to_string()),
+            },
+            FieldSchema {
+                name: "menu_sprite_sheet".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Portrait sheet (32 art pixels a square)".to_string()),
             },
             // Legacy fields - hidden but supported
             FieldSchema {

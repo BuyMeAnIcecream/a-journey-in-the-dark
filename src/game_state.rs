@@ -11,12 +11,13 @@ use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
 use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
-use crate::ai::{process_ai_turns, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
+use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
-use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures};
+use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures, Skills};
 
 mod features;
 mod sandbox;
+mod skills;
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -127,6 +128,8 @@ pub struct GameState {
     pub party_scaling: PartyScaling,
     /// How often rooms get a feature and chests are mimics, and the features' numbers
     pub room_features: RoomFeatures,
+    /// The numbers behind Toss and Shoulder slam
+    pub skills: Skills,
     /// The test room (see `sandbox.rs`): every dwarf who joins gets gold and items
     pub sandbox: bool,
     /// The monsters on this map are only there to be looked at (the test room's hall): they
@@ -219,6 +222,7 @@ impl GameState {
             progression: Progression::default(),
             party_scaling: PartyScaling::default(),
             room_features: RoomFeatures::default(),
+            skills: Skills::default(),
             sandbox: false,
             monsters_on_show: false,
             solo_monsters: 0,
@@ -242,6 +246,7 @@ impl GameState {
         game.progression = config.progression.clone();
         game.party_scaling = config.party.clone();
         game.room_features = config.room_features.clone();
+        game.skills = config.skills.clone();
         // Depth 1 again, furnished by the config's numbers rather than the defaults
         game.build_level(Vec::new());
         game
@@ -297,6 +302,8 @@ impl GameState {
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
+            Toss => return self.toss(player_id),
+            Slam { direction } => return self.slam(player_id, direction.step()),
             PlayAgain | Resync => return Vec::new(),
         };
         self.player_step(player_id, dx, dy)
@@ -346,16 +353,22 @@ impl GameState {
         };
 
         if acted {
-            if fighting || self.in_fight(player_id) {
-                // A fight move, or a step that walked into one: it's this dwarf's action for
-                // the round, and the monsters act once every dwarf in a fight has had theirs
-                self.spend_fight_action(player_id);
-                messages.extend(self.advance_turn_if_ready());
-            } else {
-                messages.extend(self.free_move());
-            }
+            messages.extend(self.end_move(player_id, fighting));
         }
         messages
+    }
+
+    /// `player_id` made a move (a step, a swing, a skill); `fighting` says whether they were in
+    /// a fight when they made it. A fight move, or one that took them into a fight, is their
+    /// action for the round, and the monsters act once every dwarf in a fight has had theirs.
+    /// Out of a fight it's a free step.
+    fn end_move(&mut self, player_id: &str, fighting: bool) -> Vec<GameMessage> {
+        if fighting || self.in_fight(player_id) {
+            self.spend_fight_action(player_id);
+            self.advance_turn_if_ready()
+        } else {
+            self.free_move()
+        }
     }
 
     /// `player_id` stands still for a moment. In a fight it's their action for the round, so a
@@ -544,13 +557,14 @@ impl GameState {
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
-        let steps = if on_show { Vec::new() } else { process_ai_turns(&mut fight) };
+        let steps = if on_show { stand_still(&mut fight) } else { process_ai_turns(&mut fight) };
         combat::end_round(&mut fight);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
         self.run.falls += (standing - self.living_players()) as u32;
         messages.extend(self.count_kills(kills));
         self.monster_steps.extend(steps);
+        self.tick_cooldowns();
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
         self.fight_actions_left.clear();
@@ -990,6 +1004,8 @@ mod tests {
     use super::*;
     use crate::message::PlayerCommand;
     use crate::feature::{FeatureKind, OfferItem};
+    use crate::entity::Skill;
+    use crate::ai::StepKind;
 
     #[test]
     fn a_run_has_one_kings_statue_on_one_of_its_depths() {
@@ -2076,6 +2092,67 @@ mod tests {
         assert!(!g.features[0].spent);
     }
 
+    /// `a` stands at a training dummy that teaches `skill`, with `gold` to spend
+    fn at_a_dummy(skill: Skill, gold: u32) -> GameState {
+        let (mut g, _) = at_a(FeatureKind::Dummy, gold);
+        g.features[0].items[0].object_id = skill.id().to_string();
+        g
+    }
+
+    #[test]
+    fn a_dwarf_starts_with_no_skill_and_the_skill_keys_do_nothing() {
+        let mut g = two_dwarves();
+        foe(&mut g, "top", "orc", 9, 1, 0);
+        foe(&mut g, "bottom", "orc", 9, 3, 0);
+        assert_eq!(player(&g, "a").skill, None);
+        g.handle_command(&cmd("toss"), "a");
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "b")), ((5, 2), (4, 2)));
+        assert!(g.players_acted_this_turn.is_empty());
+    }
+
+    #[test]
+    fn a_training_dummy_teaches_its_skill_for_gold() {
+        let price = game().room_features.dummy_price;
+        let mut g = at_a_dummy(Skill::Slam, price + 5);
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("learned Shoulder slam"), "{}", messages[0].text);
+        assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
+        assert_eq!(player(&g, "a").gold, 5);
+        assert!(!g.features[0].spent, "it teaches anyone who pays");
+    }
+
+    #[test]
+    fn a_dwarf_short_of_gold_or_who_knows_the_skill_already_learns_nothing() {
+        let price = game().room_features.dummy_price;
+        let mut g = at_a_dummy(Skill::Toss, price - 1);
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
+        assert_eq!(player(&g, "a").skill, None);
+        player_mut(&mut g, "a").gold = price * 2;
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying twice");
+        assert_eq!(player(&g, "a").gold, price);
+    }
+
+    #[test]
+    fn learning_a_skill_replaces_the_one_you_had() {
+        let mut g = at_a_dummy(Skill::Toss, 100);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(player(&g, "a").skill, Some(Skill::Toss));
+    }
+
+    #[test]
+    fn a_skill_goes_down_the_stairs_and_is_forgotten_when_the_run_starts_over() {
+        let mut g = game();
+        g.add_player("a".into());
+        teach(&mut g, "a", Skill::Slam);
+        g.descend(None);
+        assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
+        g.new_run();
+        assert_eq!(player(&g, "a").skill, None);
+    }
+
     #[test]
     fn opening_a_mimic_wakes_it_and_it_bites() {
         let mut g = game();
@@ -2157,6 +2234,23 @@ mod tests {
         }
         assert_eq!((g.entities[troll].x, g.entities[troll].y), (tx, ty));
         assert_eq!(player(&g, "a").current_health, player(&g, "a").max_health, "nothing hit the dwarf");
+    }
+
+    #[test]
+    fn a_monster_stunned_in_the_test_room_comes_round_after_a_round() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        let orc = g.entities.iter().position(|e| e.object_id == "orc").expect("an orc on show");
+        let (ox, oy) = (g.entities[orc].x, g.entities[orc].y);
+        let a = g.living_player("a").unwrap();
+        (g.entities[a].x, g.entities[a].y) = (ox - 1, oy);
+        g.entities[orc].statuses.stunned = true;
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!g.entities[orc].statuses.stunned, "the stun lasted one round");
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Stunned && s.entity_id == g.entities[orc].id),
+            "the turn it skipped is sent to be shown");
+        assert_eq!((g.entities[orc].x, g.entities[orc].y), (ox, oy), "and the orc still stands still");
     }
 
     #[test]
@@ -2671,4 +2765,261 @@ mod tests {
         assert_eq!(player(&g, "a").xp, 3, "an orc's xp");
     }
 
+
+    // --- Skills (docs/design/skills.md) ---
+
+    /// A monster in the test hall that stands its ground: 1000 health, no defense, `attack`
+    fn foe(g: &mut GameState, id: &str, object: &str, x: usize, y: usize, attack: i32) {
+        let mut m = Entity::new(id.into(), x, y, object.into(), 1000, EntityController::AI);
+        m.attack = attack;
+        g.entities.push(m);
+    }
+
+    fn entity<'a>(g: &'a GameState, id: &str) -> &'a Entity {
+        g.entities.iter().find(|e| e.id == id).unwrap()
+    }
+
+    fn slam(direction: &str) -> PlayerCommand {
+        serde_json::from_str(&format!(r#"{{"action":"slam","direction":"{direction}"}}"#)).unwrap()
+    }
+
+    /// `id` has learned `skill`, as if from a training dummy
+    fn teach(g: &mut GameState, id: &str, skill: Skill) {
+        g.entities.iter_mut().find(|e| e.id == id).unwrap().skill = Some(skill);
+    }
+
+    /// Two dwarves side by side in the hall, a at (5, 2) and b at (4, 2)
+    fn two_dwarves() -> GameState {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 4, 2)]);
+        g
+    }
+
+    #[test]
+    fn a_toss_lands_the_dwarf_next_to_the_biggest_crowd() {
+        let mut g = two_dwarves();
+        foe(&mut g, "lone", "orc", 1, 1, 0);
+        foe(&mut g, "top", "orc", 9, 1, 0);
+        foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
+        g.handle_command(&cmd("toss"), "a");
+        // (8, 2) and (9, 2) both stand next to the pair; (8, 2) is nearer
+        assert_eq!(pos(&g, "b"), (8, 2));
+        assert_eq!(pos(&g, "a"), (5, 2), "the thrower stays put");
+        for id in ["top", "bottom"] {
+            assert!(entity(&g, id).is_hurt(), "{id} took the landing");
+            assert!(entity(&g, id).statuses.stunned, "{id} is stunned");
+        }
+        assert!(!entity(&g, "lone").is_hurt());
+        assert_eq!(player(&g, "a").cooldowns.toss, g.skills.toss_cooldown);
+    }
+
+    #[test]
+    fn a_dwarf_next_to_you_is_thrown_before_a_monster() {
+        let mut g = two_dwarves();
+        foe(&mut g, "beside", "orc", 5, 1, 0);
+        foe(&mut g, "top", "orc", 9, 1, 0);
+        foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
+        g.handle_command(&cmd("toss"), "a");
+        assert_eq!(pos(&g, "beside"), (5, 1));
+        assert_ne!(pos(&g, "b"), (4, 2), "the dwarf flew");
+    }
+
+    #[test]
+    fn solo_a_toss_throws_the_monster_next_to_you_and_it_takes_the_landing_too() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "rat", "giant_rat", 6, 2, 0);
+        foe(&mut g, "top", "orc", 9, 1, 0);
+        foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
+        let messages = g.handle_command(&cmd("toss"), "a");
+        assert_eq!(pos(&g, "rat"), (8, 2));
+        for id in ["rat", "top", "bottom"] {
+            assert!(entity(&g, id).is_hurt(), "{id} took the landing");
+            let hit = messages.iter().find(|m| m.target_id.as_deref() == Some(id) && m.damage.is_some()).expect("a hit");
+            assert_eq!(hit.effect.as_deref(), Some("landing"), "{id}'s hit is the landing, not a swing from the dwarf");
+        }
+    }
+
+    #[test]
+    fn trolls_and_sleeping_monsters_are_not_thrown() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "troll", "troll", 6, 2, 0);
+        foe(&mut g, "sleeper", "orc", 4, 2, 0);
+        g.entities.last_mut().unwrap().asleep = true;
+        foe(&mut g, "far", "orc", 9, 1, 0);
+        teach(&mut g, "a", Skill::Toss);
+        g.handle_command(&cmd("toss"), "a");
+        assert_eq!((pos(&g, "troll"), pos(&g, "sleeper")), ((6, 2), (4, 2)));
+        assert!(g.players_acted_this_turn.is_empty(), "nothing thrown, the turn isn't used");
+        assert_eq!(player(&g, "a").cooldowns.toss, 0);
+    }
+
+    #[test]
+    fn a_toss_with_no_monster_in_reach_does_not_use_the_turn() {
+        let mut g = two_dwarves();
+        foe(&mut g, "far", "orc", 11, 2, 0);
+        teach(&mut g, "a", Skill::Toss);
+        g.handle_command(&cmd("toss"), "a");
+        assert_eq!(pos(&g, "b"), (4, 2));
+        assert_eq!((g.free_moves, player(&g, "a").cooldowns.toss), (0, 0), "not even a step");
+    }
+
+    #[test]
+    fn monsters_hit_by_a_landing_dwarf_lose_their_next_action() {
+        let mut g = two_dwarves();
+        foe(&mut g, "top", "orc", 8, 1, 5);
+        foe(&mut g, "bottom", "orc", 8, 3, 5);
+        teach(&mut g, "a", Skill::Toss);
+        g.handle_command(&cmd("toss"), "a");
+        assert_eq!(pos(&g, "b"), (7, 2));
+        assert!(!g.players_acted_this_turn.contains("b"), "the thrown dwarf still has their move");
+        g.handle_command(&cmd("wait"), "b");
+        for id in ["top", "bottom"] {
+            assert_eq!(pos(&g, id), if id == "top" { (8, 1) } else { (8, 3) }, "{id} lost its action");
+            assert!(!entity(&g, id).statuses.stunned, "the stun is used up");
+            assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Stunned && s.entity_id == id),
+                "{id}'s skipped turn is sent, so players see it");
+        }
+    }
+
+    #[test]
+    fn a_slammed_orc_is_rammed_along_for_the_rest_of_the_charge() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        foe(&mut g, "orc", "orc", 5, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;  // it stays where the slam left it
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        // Two squares to reach it, then the other two of the charge with it in front
+        assert_eq!(pos(&g, "orc"), (7, 2));
+        assert_eq!(pos(&g, "a"), (6, 2), "the dwarf ends right behind it");
+        assert!(entity(&g, "orc").is_hurt());
+        assert!(!entity(&g, "orc").statuses.stunned, "nothing stopped it");
+    }
+
+    #[test]
+    fn an_orc_right_next_to_you_is_rammed_the_whole_charge() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        foe(&mut g, "orc", "orc", 3, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        teach(&mut g, "a", Skill::Slam);
+        let messages = g.handle_command(&slam("right"), "a");
+        let reach = g.skills.slam_reach as usize;
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((2 + reach, 2), (3 + reach, 2)));
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Ram), "the dwarf's run behind it is sent to be played");
+        let hit = messages.iter().find(|m| m.target_id.as_deref() == Some("orc") && m.damage.is_some()).expect("a hit");
+        assert_eq!(hit.effect.as_deref(), Some("ram"), "a hit by running into it, not a swing");
+    }
+
+    #[test]
+    fn an_orc_slammed_into_a_wall_loses_its_next_action() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 34, 2)]);
+        foe(&mut g, "orc", "orc", 36, 2, 5);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((37, 2), (38, 2)), "rammed until the wall stopped them both");
+        // Solo, the slam was the round: the orc's turn has come and gone
+        assert_eq!(pos(&g, "orc"), (38, 2), "stunned, it didn't step up to the dwarf");
+        assert_eq!(player(&g, "a").current_health, player(&g, "a").max_health);
+        assert!(!entity(&g, "orc").statuses.stunned);
+    }
+
+    #[test]
+    fn an_orc_slammed_into_a_dwarf_is_stunned_and_the_dwarf_is_unhurt() {
+        let mut g = two_dwarves();
+        hall(&mut g, &[("a", 2, 2), ("b", 5, 2)]);
+        foe(&mut g, "orc", "orc", 4, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((3, 2), (4, 2)));
+        assert!(entity(&g, "orc").statuses.stunned);
+        assert_eq!(player(&g, "b").current_health, player(&g, "b").max_health);
+    }
+
+    #[test]
+    fn an_orc_slammed_into_another_is_stunned_and_the_other_is_not() {
+        // b holds up the round, so the stun is still there to see
+        let mut g = two_dwarves();
+        hall(&mut g, &[("a", 2, 2), ("b", 2, 1)]);
+        foe(&mut g, "front", "orc", 4, 2, 0);
+        foe(&mut g, "back", "orc", 5, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "front"), pos(&g, "back")), ((4, 2), (5, 2)));
+        assert!(entity(&g, "front").statuses.stunned);
+        assert!(!entity(&g, "back").statuses.stunned && !entity(&g, "back").is_hurt());
+    }
+
+    #[test]
+    fn a_slammed_troll_is_stunned_but_not_shoved() {
+        let mut g = two_dwarves();
+        hall(&mut g, &[("a", 2, 2), ("b", 2, 1)]);
+        foe(&mut g, "troll", "troll", 5, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "troll")), ((4, 2), (5, 2)), "it stopped the dwarf dead");
+        assert!(entity(&g, "troll").is_hurt() && entity(&g, "troll").statuses.stunned);
+    }
+
+    #[test]
+    fn with_nobody_in_the_way_a_slam_is_a_dash() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert_eq!(pos(&g, "a"), (2 + g.skills.slam_reach as usize, 2));
+    }
+
+    #[test]
+    fn slamming_into_a_wall_next_to_you_does_not_use_the_turn() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 1, 2)]);
+        lurker(&mut g, 4, 3);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("left"), "a");
+        assert_eq!(pos(&g, "a"), (1, 2));
+        assert!(g.players_acted_this_turn.is_empty());
+        assert_eq!(player(&g, "a").cooldowns.slam, 0);
+    }
+
+    #[test]
+    fn a_skill_waits_out_its_cooldown_in_fight_rounds_and_walking_about_does_not_count() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        lurker(&mut g, 7, 3);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");  // a dash to (6, 2), in the fight
+        let after_use = player(&g, "a").cooldowns.slam;
+        assert_eq!(after_use, g.skills.slam_cooldown - 1, "the round it was used in counts");
+        g.handle_command(&slam("left"), "a");
+        assert_eq!(pos(&g, "a"), (6, 2), "not ready yet");
+        for _ in 0..after_use {
+            g.handle_command(&cmd("wait"), "a");
+        }
+        g.handle_command(&slam("left"), "a");
+        assert_eq!(pos(&g, "a"), (2, 2), "ready again");
+        // Walking about between fights doesn't bring it back any sooner
+        hall(&mut g, &[("a", 20, 2)]);
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        let cooling = player(&g, "a").cooldowns.slam;
+        assert!(cooling > 0);
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(player(&g, "a").cooldowns.slam, cooling);
+    }
 }

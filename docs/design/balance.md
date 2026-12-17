@@ -27,6 +27,7 @@ cargo run --release -- sim --runs 5000 --players 2
 cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 milks
 cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
 cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
+cargo run --release -- sim --no-skills              # the bot never tosses or slams
 cargo run --release -- sim --config try.toml        # try numbers without editing the real file
 ```
 

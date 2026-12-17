@@ -62,6 +62,17 @@ pub struct EntityData {
     /// A monster sleeping in an alcove (see `Entity::asleep`)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asleep: bool,
+    /// Knocked silly by a skill: it loses its next action
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned: bool,
+    /// The skill this dwarf has learned (left out until they learn one)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<crate::entity::Skill>,
+    /// Fight rounds before this dwarf can toss or slam again (left out when ready)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub toss_cooldown: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub slam_cooldown: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -204,6 +215,10 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
                 chilled: entity.statuses.chill.is_some(),
                 asleep: entity.asleep,
+                stunned: entity.statuses.stunned,
+                skill: entity.skill,
+                toss_cooldown: entity.cooldowns.toss,
+                slam_cooldown: entity.cooldowns.slam,
             }
         })
         .collect();
@@ -299,7 +314,45 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
 }
 
 pub async fn index() -> Html<&'static str> {
-    Html(include_str!("../client/index.html"))
+    Html(page())
+}
+
+/// The page with the build written into its corner, so a player who meets a bug can say
+/// which version they met it in.
+fn page() -> &'static str {
+    static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PAGE.get_or_init(|| page_with_version(version()))
+}
+
+/// Which build this server is, as the page's corner shows it. Worked out once; `main` asks
+/// for it at startup, so the first player never waits on git.
+pub fn version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| version_label(running_commit().as_deref()))
+}
+
+fn page_with_version(version: &str) -> String {
+    include_str!("../client/index.html").replace("{{VERSION}}", version)
+}
+
+/// The commit this server is running. Railway names the commit it deployed in
+/// `RAILWAY_GIT_COMMIT_SHA`; a server run from a checkout takes the commit the checkout is
+/// on as it starts, which is the one `cargo run` just built, uncommitted edits aside.
+fn running_commit() -> Option<String> {
+    std::env::var("RAILWAY_GIT_COMMIT_SHA").ok().or_else(|| {
+        let out = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    })
+}
+
+/// "v0.1.0 · d187e78": the crate's version, then the commit shortened the way GitHub shows
+/// it. Just the version when the commit is unknown.
+fn version_label(commit: Option<&str>) -> String {
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    match commit.map(|c| c.trim().chars().take(7).collect::<String>()) {
+        Some(short) if !short.is_empty() => format!("{version} · {short}"),
+        _ => version,
+    }
 }
 
 pub async fn schema_endpoint() -> Json<schema::GameObjectSchema> {
@@ -691,6 +744,22 @@ mod tests {
             crate::game_object::GameObjectRegistry::load_from_config(&config),
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn the_page_shows_which_build_it_is() {
+        let page = page_with_version("v9.9.9 · abc1234");
+        assert!(page.contains("v9.9.9 · abc1234"));
+        assert!(!page.contains("{{VERSION}}"), "no placeholder is left on the page");
+    }
+
+    #[test]
+    fn the_corner_shows_the_short_commit_or_just_the_version() {
+        let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let full = "d187e78a0b1c2d3e4f5061728394a5b6c7d8e9f0\n";
+        assert_eq!(version_label(Some(full)), format!("{version} · d187e78"));
+        assert_eq!(version_label(Some("")), version, "an empty commit shows the version alone");
+        assert_eq!(version_label(None), version);
     }
 
     fn step(id: &str) -> crate::ai::MonsterStep {

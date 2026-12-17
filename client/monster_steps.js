@@ -11,11 +11,25 @@
 // Monsters play at the same time as each other; a monster's own actions play in order.
 // Attacks don't move the pawn here: game.js hands their start times to HitEffects, which
 // plays the lunge.
+//
+// A skill's moves come the same way, ahead of the monster phase (docs/design/skills.md):
+// someone tossed flies in one high arc, a slamming dwarf dashes low and fast, and the monster
+// it hits slides on as the blow lands, the dwarf running right behind it (a ram). `lead()` lays those out first, and the monster phase
+// plays after them. A stunned monster's lost action is a step too: it stands still for it,
+// and `skippedTurn()` tells skills.js when, so the stars over its head can come off then.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
     const ATTACK_MS = 240;       // as long as the HitEffects lunge
+    const STUNNED_MS = 900;      // a stunned monster's lost action: the stars spin, then fly off
     const BASE_LIFT_PX = 5;      // how high a speed 1.0 monster hops
+    // A skill's moves: how long they take (a base plus so much a square) and how high they go
+    const SKILL_MOVES = {
+        fly: { baseMs: 220, perSquareMs: 70, lift: squares => 10 + 3 * squares },
+        dash: { baseMs: 60, perSquareMs: 45, lift: () => 0 },
+        slide: { baseMs: 60, perSquareMs: 70, lift: () => 0 },
+        ram: { baseMs: 60, perSquareMs: 70, lift: () => 0 },  // in step with the slide it pushes
+    };
 
     // entityId -> [{ kind, from, to, start, end, lift, heavy }], in the order they play
     let tracks = new Map();
@@ -46,39 +60,76 @@
         return 1 - (1 - u) * (1 - u);
     }
 
-    // Lay out this phase's steps from `startAt`. Replaces anything still playing: the new
-    // steps start from where the last ones ended. With `withinMs`, each monster's actions are
-    // sped up to end within that long, so they finish before the next phase arrives (exploring,
-    // a phase comes with every step you take). Returns, for each attack step in order,
-    // { step, start, from } so its blow can be played at the right moment.
-    function play(steps, startAt = now(), withinMs = null) {
+    function trackFor(entityId) {
+        let track = tracks.get(entityId);
+        if (!track) {
+            track = [];
+            tracks.set(entityId, track);
+        }
+        return track;
+    }
+
+    function isSkillMove(step) {
+        return step.kind in SKILL_MOVES;
+    }
+
+    // Lay out a skill's moves from `startAt`, after what's on the tracks already: a toss's flight
+    // or a slam's dash, then the slide of whatever it hit the moment the dash arrives, with the
+    // dwarf's ram behind it. Returns { hitAt, end }: when the skill's blows land (as the flight
+    // or dash ends) and when its last move is over.
+    function lead(steps, startAt = now()) {
         tracks = new Map();
+        let hitAt = startAt;
+        let end = startAt;
+        for (const step of steps) {
+            const shape = SKILL_MOVES[step.kind];
+            const from = { x: step.from[0], y: step.from[1] };
+            const to = { x: step.to[0], y: step.to[1] };
+            const squares = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+            const pushed = step.kind === 'slide' || step.kind === 'ram';
+            const start = pushed ? hitAt : end;
+            const stop = start + shape.baseMs + shape.perSquareMs * squares;
+            trackFor(step.entity_id).push({ kind: 'move', from, to, start, end: stop, lift: shape.lift(squares), heavy: false, step });
+            if (!pushed) hitAt = stop;
+            end = Math.max(end, stop);
+        }
+        return { hitAt, end };
+    }
+
+    // Lay out this phase's steps from `startAt`. Replaces anything still playing, unless
+    // `afterLead` (a skill's moves were just laid out with `lead()`): the new steps start from
+    // where the last ones ended. With `withinMs`, each monster's actions are sped up to end
+    // within that long, so they finish before the next phase arrives (exploring, a phase comes
+    // with every step you take). Returns, for each attack step in order, { step, start, from }
+    // so its blow can be played at the right moment.
+    function play(steps, startAt = now(), withinMs = null, afterLead = false) {
+        if (!afterLead) tracks = new Map();
+        const added = new Map();  // entityId -> the steps laid out here
         const attacks = [];
         for (const step of steps || []) {
             const t = timing(step.speed);
-            let track = tracks.get(step.entity_id);
-            if (!track) {
-                track = [];
-                tracks.set(step.entity_id, track);
-            }
+            const track = trackFor(step.entity_id);
             const prev = track[track.length - 1];
-            const start = prev ? prev.end + t.pause : startAt;
-            const end = start + (step.kind === 'move' ? t.hop : ATTACK_MS);
+            const start = prev ? Math.max(prev.end + t.pause, startAt) : startAt;
+            const end = start + (step.kind === 'move' ? t.hop : step.kind === 'stunned' ? STUNNED_MS : ATTACK_MS);
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
-            track.push({ kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy, step });
+            const laid = { kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy, step };
+            track.push(laid);
+            if (!added.has(step.entity_id)) added.set(step.entity_id, []);
+            added.get(step.entity_id).push(laid);
         }
-        for (const track of tracks.values()) {
-            const length = track[track.length - 1].end - startAt;
+        for (const laid of added.values()) {
+            const length = laid[laid.length - 1].end - startAt;
             if (withinMs == null || length <= withinMs) continue;
             const k = withinMs / length;
-            for (const s of track) {
+            for (const s of laid) {
                 s.start = startAt + (s.start - startAt) * k;
                 s.end = startAt + (s.end - startAt) * k;
             }
         }
-        for (const track of tracks.values()) {
-            for (const s of track) {
+        for (const laid of added.values()) {
+            for (const s of laid) {
                 if (s.kind === 'attack') attacks.push({ step: s.step, start: s.start, from: s.from });
             }
         }
@@ -125,6 +176,15 @@
         return { x: at.x, y: at.y, lift: 0, facingRight };
     }
 
+    // The turn `entityId` loses to a stun, { start, end }, while it is still to play or playing;
+    // null once it's over or if it has none
+    function skippedTurn(entityId, t = now()) {
+        const track = tracks.get(entityId);
+        // A round that starts with a skill keeps the tracks before it, so skip stuns already over
+        const s = track && track.find(s => s.kind === 'stunned' && t < s.end);
+        return s ? { start: s.start, end: s.end } : null;
+    }
+
     // True while any step is still to play (and drops the finished ones)
     function active(t = now()) {
         for (const [id, track] of tracks) {
@@ -147,5 +207,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, clear, pose, active, busyFor, timing };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, timing, skippedTurn };
 })();

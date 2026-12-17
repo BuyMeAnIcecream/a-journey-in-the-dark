@@ -1,8 +1,9 @@
-// The menu of a room feature: bump into a vending machine, a gambling machine, a shrine or an
-// anvil and it opens above it. While it is open it takes over the keys and the game waits for
-// you:
+// The menu of a room feature: bump into a vending machine, a gambling machine, a shrine, an
+// anvil or a training dummy and it opens above it. A dummy's menu also shows the skill it
+// teaches: its name and what it does, beside its icon. While it is open it takes over the keys
+// and the game waits for you:
 //   A / D (or Left / Right)   move the selector (a vending machine's items)
-//   Space (or Enter)          buy / pull / pray / trade
+//   Space (or Enter)          buy / pull / pray / trade / learn
 //   Escape                    leave
 // What you can't do right now (too little gold, nothing to trade) is greyed out. Using a
 // feature doesn't use up your turn. With the menu closed, Space is Wait again (in a fight,
@@ -11,16 +12,33 @@
 // dark never hides it.
 (function () {
     const SLOT = 34;              // one choice's box, in canvas pixels
-    const GAP = 4;
+    const GAP = 6;
     const PAD = 6;
+    const HEADER = 14;            // the name of what's picked, over the choices
     const LABEL_ROW = 13;
-    const ARROW = 5;              // space between the feature and the choices
+    const ARROW = 5;              // space between the feature and the menu, for its pointer
+    const FONT = 'ui-monospace, Menlo, monospace';
+    // The side panels' colours (index.html), so the menu looks like part of the same screen
+    const PANEL_TOP = '#201828';
+    const PANEL = '#18121f';
+    const EDGE = '#3b3150';
+    const TEAL = 'rgba(95, 227, 207, 0.55)';
     const GOLD = '#ffd23f';
     const BLOOD = '#e0605a';
     const MUTED = '#6d6a75';
-    const FRAME = '#5a5464';      // the edge of the squares you haven't picked
-    const SQUARE = '#120f18';     // inside each square
+    const TITLE = '#c9b48a';      // a feature's own name
+    const SQUARE = '#0f0b15';     // inside each square
+    const RARITY = {              // each square's edge, and the name over it
+        common: { edge: '#4a4058', name: '#eeeeee' },
+        uncommon: { edge: '#5fbf6a', name: '#7fdc8a' },
+        rare: { edge: '#e0533d', name: '#ff7a5c' },
+    };
     const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
+    const CARD_W = 150;           // the dummy's skill card: its name and what it does
+    const CARD_PAD = 5;
+    const NAME_ROW = 13;
+    const LINE = 10;
+    const TEXT = '#d8d4e0';
 
     let featureIndex = null;      // the open feature's index in state.features, or null
     let selected = 0;
@@ -67,6 +85,15 @@
                     ok: held.some(id => id !== item.object_id), why: 'no item to give',
                 }));
             }
+            case 'dummy':
+                return feature.items.map(item => {
+                    const known = !!me && me.skill === item.object_id;
+                    return {
+                        objectId: item.object_id, text: `${item.price}g`, colour: GOLD,
+                        ok: !known && gold >= item.price,
+                        why: known ? 'you know it already' : `need ${item.price - gold} more gold`,
+                    };
+                });
             case 'gamble':
                 return [{
                     text: `${feature.price}g`, colour: GOLD,
@@ -82,7 +109,7 @@
         }
     }
 
-    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade' };
+    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade', dummy: 'Learn' };
 
     // Called with every new game state: the menu closes once the feature is spent (by you or
     // anyone else), or if you died or are no longer next to it. Whatever we sent has been
@@ -129,10 +156,13 @@
         return true;
     }
 
-    // Draw the menu, if one is open, on the overlay canvas, over what's already there.
+    // Draw the menu, if one is open, on the overlay canvas, over what's already there: a panel
+    // pointing at the feature, the name of what's picked on top (the feature's own name at a
+    // dummy, whose card names the skill), the choices under it.
     // `toScreen(x, y)` gives a map square's top-left corner in canvas pixels; `sprite(objectId)`
-    // gives { sheet, sx, sy } or null.
-    function draw(ctx, state, myId, toScreen, tile, sprite) {
+    // gives { sheet, sx, sy } or null; `about(objectId)` gives { name, rarity } (rarity only
+    // for items).
+    function draw(ctx, state, myId, toScreen, tile, sprite, about) {
         // The canvas may be drawn at 2x for sharp text; work in game pixels
         const scale = ctx.getTransform().a || 1;
         const W = ctx.canvas.width / scale;
@@ -141,68 +171,159 @@
         if (!feature) return;
         const me = findMe(state, myId);
         const options = choices(feature, me);
-
-        const width = PAD * 2 + options.length * SLOT + (options.length - 1) * GAP;
-        const height = PAD + SLOT + LABEL_ROW;
-        const at = toScreen(feature.x, feature.y);
-        const centre = at.x + tile / 2;
-        let left = Math.round(centre - width / 2);
-        left = Math.max(2, Math.min(W - width - 2, left));
-        // Above the feature, unless you're standing above it (the menu would cover you) or
-        // there's no room; then below it
-        const fitsAbove = at.y - ARROW - height >= 2;
-        const fitsBelow = at.y + tile + ARROW + height <= H - 2;
-        const above = fitsAbove && !(me && me.y < feature.y && fitsBelow);
-        const top = above ? at.y - ARROW - height : at.y + tile + ARROW;
+        const choice = options[selected];
+        const namesItem = choice && choice.objectId && feature.kind !== 'dummy';
+        const title = namesItem ? about(choice.objectId) : about(feature.object_id);
+        const titleColour = namesItem ? rarity(title).name : TITLE;
 
         ctx.save();
         ctx.imageSmoothingEnabled = false;
+        // A dummy's skill gets a card beside its icon: the skill's name, then what it does
+        const skill = feature.kind === 'dummy' && options[0] ? window.Skills.info(options[0].objectId) : null;
+        ctx.font = `8px ${FONT}`;
+        const lines = skill ? wrap(ctx, skill.description, CARD_W - CARD_PAD * 2) : [];
+        const cardHeight = skill ? CARD_PAD * 2 + NAME_ROW + lines.length * LINE : 0;
 
-        // Dim the rest of the game while the menu is up; the feature and you stay lit
-        ctx.beginPath();
-        ctx.rect(0, 0, W, H);
-        ctx.rect(at.x, at.y, tile, tile);
-        if (me) {
-            const mine = toScreen(me.x, me.y);
-            ctx.rect(mine.x, mine.y, tile, tile);
-        }
-        ctx.fillStyle = DIM;
-        ctx.fill('evenodd');
+        ctx.font = `bold 9px ${FONT}`;
+        const slotsWidth = options.length * SLOT + (options.length - 1) * GAP + (skill ? GAP + CARD_W : 0);
+        const width = PAD * 2 + Math.max(slotsWidth, Math.ceil(ctx.measureText(title.name).width));
+        const height = PAD + HEADER + Math.max(SLOT + LABEL_ROW, cardHeight + PAD);
+        const at = toScreen(feature.x, feature.y);
+        const centre = at.x + tile / 2;
+        const left = Math.max(2, Math.min(W - width - 2, Math.round(centre - width / 2)));
+        // Above the feature, unless you're standing above it or there's no room; then below it.
+        // Either way it clears both the feature and you, so it never covers your dwarf.
+        const mine = me ? toScreen(me.x, me.y) : at;
+        const aboveTop = Math.min(at.y, mine.y) - ARROW - height;
+        const belowTop = Math.max(at.y, mine.y) + tile + ARROW;
+        const fitsAbove = aboveTop >= 2;
+        const fitsBelow = belowTop + height <= H - 2;
+        const above = fitsAbove && !(me && me.y < feature.y && fitsBelow);
+        const top = above ? aboveTop : belowTop;
+
+        dimAround(ctx, W, H, at, tile, me && mine);
+        // The point only reaches the feature when the menu sits right against it; with you in
+        // between, it would point at you
+        const againstFeature = above ? mine.y >= at.y : mine.y <= at.y;
+        drawPanel(ctx, left, top, width, height, againstFeature ? centre : null, above);
 
         ctx.textBaseline = 'top';
         ctx.textAlign = 'center';
+        ctx.fillStyle = titleColour;
+        ctx.fillText(title.name, left + width / 2, top + PAD);
 
-        options.forEach((choice, i) => {
-            const x = left + PAD + i * (SLOT + GAP);
-            const y = top + PAD;
-            const chosen = i === selected;
-
-            // A solid square behind each choice (the game doesn't show through); the picked one is gold
-            ctx.fillStyle = SQUARE;
-            ctx.fillRect(x, y, SLOT, SLOT);
-            ctx.strokeStyle = chosen ? (choice.ok ? GOLD : MUTED) : FRAME;
-            ctx.lineWidth = chosen ? 2 : 1;
-            const inset = ctx.lineWidth / 2;
-            ctx.strokeRect(x + inset, y + inset, SLOT - ctx.lineWidth, SLOT - ctx.lineWidth);
-
-            const s = choice.objectId && sprite(choice.objectId);
-            if (s && s.sheet && s.sheet.complete) {
-                ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
-                ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
-                ctx.filter = 'none';
-            } else if (!choice.objectId) {
-                // A gamble or a blessing: you don't know what you'll get
-                ctx.font = 'bold 20px monospace';
-                ctx.fillStyle = choice.ok ? choice.colour : MUTED;
-                ctx.fillText('?', x + SLOT / 2, y + 8);
-            }
-
-            ctx.font = 'bold 10px monospace';
-            ctx.fillStyle = choice.ok ? choice.colour : MUTED;
-            ctx.fillText(choice.text, x + SLOT / 2, y + SLOT + 2);
+        const first = left + Math.round((width - slotsWidth) / 2);
+        options.forEach((option, i) => {
+            drawChoice(ctx, option, i === selected, first + i * (SLOT + GAP), top + PAD + HEADER, tile, sprite, about);
         });
-
+        if (skill) drawCard(ctx, skill, lines, first + options.length * (SLOT + GAP), top + PAD + HEADER, cardHeight);
         ctx.restore();
+    }
+
+    // The skill a dummy teaches, on a card in the same dark as the squares
+    function drawCard(ctx, skill, lines, x, y, height) {
+        ctx.fillStyle = SQUARE;
+        ctx.fillRect(x, y, CARD_W, height);
+        ctx.strokeStyle = EDGE;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, CARD_W - 1, height - 1);
+        ctx.textAlign = 'left';
+        ctx.font = `bold 10px ${FONT}`;
+        ctx.fillStyle = GOLD;
+        ctx.fillText(skill.name, x + CARD_PAD, y + CARD_PAD);
+        ctx.font = `8px ${FONT}`;
+        ctx.fillStyle = TEXT;
+        lines.forEach((line, i) => ctx.fillText(line, x + CARD_PAD, y + CARD_PAD + NAME_ROW + i * LINE));
+        ctx.textAlign = 'center';
+    }
+
+    // `text` broken into lines no wider than `width` at the context's font
+    function wrap(ctx, text, width) {
+        const lines = [];
+        let line = '';
+        for (const word of text.split(' ')) {
+            const next = line ? `${line} ${word}` : word;
+            if (line && ctx.measureText(next).width > width) {
+                lines.push(line);
+                line = word;
+            } else {
+                line = next;
+            }
+        }
+        if (line) lines.push(line);
+        return lines;
+    }
+
+    function rarity(info) {
+        return RARITY[info && info.rarity] || RARITY.common;
+    }
+
+    // Dim the rest of the game while the menu is up; the feature and you stay lit
+    function dimAround(ctx, W, H, at, tile, mine) {
+        ctx.beginPath();
+        ctx.rect(0, 0, W, H);
+        ctx.rect(at.x, at.y, tile, tile);
+        if (mine) ctx.rect(mine.x, mine.y, tile, tile);
+        ctx.fillStyle = DIM;
+        ctx.fill('evenodd');
+    }
+
+    // The menu's panel, like the side panels: violet stone with a teal rune line along the
+    // top, and a little point toward the feature it belongs to (`pointX` null: no point)
+    function drawPanel(ctx, left, top, width, height, pointX, above) {
+        if (pointX !== null) {
+            const x = Math.max(left + 6, Math.min(left + width - 6, pointX));
+            const tipY = above ? top + height + ARROW - 1 : top - ARROW + 1;
+            const baseY = above ? top + height : top;
+            ctx.fillStyle = EDGE;
+            ctx.beginPath();
+            ctx.moveTo(x - 4, baseY);
+            ctx.lineTo(x, tipY);
+            ctx.lineTo(x + 4, baseY);
+            ctx.fill();
+        }
+
+        const gradient = ctx.createLinearGradient(0, top, 0, top + height);
+        gradient.addColorStop(0, PANEL_TOP);
+        gradient.addColorStop(1, PANEL);
+        ctx.fillStyle = gradient;
+        ctx.fillRect(left, top, width, height);
+        ctx.strokeStyle = EDGE;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
+        ctx.fillStyle = TEAL;
+        ctx.fillRect(left + 6, top, width - 12, 1);
+    }
+
+    // One choice: its square (edged in the item's rarity, gold when picked), what's in it, and
+    // its price under it. What you can't take is greyed.
+    function drawChoice(ctx, choice, chosen, x, y, tile, sprite, about) {
+        const info = choice.objectId ? about(choice.objectId) : null;
+        ctx.fillStyle = SQUARE;
+        ctx.fillRect(x, y, SLOT, SLOT);
+        ctx.strokeStyle = choice.ok ? rarity(info).edge : EDGE;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, SLOT - 1, SLOT - 1);
+        if (chosen) {
+            ctx.strokeStyle = choice.ok ? GOLD : MUTED;
+            ctx.strokeRect(x - 1.5, y - 1.5, SLOT + 3, SLOT + 3);
+        }
+
+        const s = choice.objectId && sprite(choice.objectId);
+        if (s && s.sheet && s.sheet.complete) {
+            ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
+            ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
+            ctx.filter = 'none';
+        } else if (!choice.objectId) {
+            // A gamble or a blessing: you don't know what you'll get
+            ctx.font = `bold 20px ${FONT}`;
+            ctx.fillStyle = choice.ok ? choice.colour : MUTED;
+            ctx.fillText('?', x + SLOT / 2, y + 7);
+        }
+
+        ctx.font = `bold 10px ${FONT}`;
+        ctx.fillStyle = choice.ok ? choice.colour : MUTED;
+        ctx.fillText(choice.text, x + SLOT / 2, y + SLOT + 3);
     }
 
     // What the key hint under the game should say: null while the menu is closed, otherwise
@@ -219,6 +340,7 @@
             gamble: `a chance of an item (${feature.prizes_left} left); the price doubles`,
             shrine: `give ${feature.price}% of your max health for a random blessing`,
             anvil: 'takes a random item of yours',
+            dummy: me && me.skill ? `in place of ${window.Skills.info(me.skill).name}` : 'your first skill',
         };
         return {
             verb: VERBS[feature.kind] || 'Use',

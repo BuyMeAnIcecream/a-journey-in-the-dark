@@ -120,14 +120,6 @@
     function onWelcome(msg) {
         session.capacity = msg.capacity;
         el('roomCode').textContent = msg.room;
-        el('roomBar').style.display = msg.capacity > 1 ? 'flex' : 'none';
-    }
-
-    // After every state update: nudge to invite while seats are free
-    function onPlayers(players) {
-        if (!session.capacity || session.capacity < 2) return;
-        const waiting = players.length < session.capacity;
-        el('roomHint').textContent = waiting ? 'Waiting for your friend. Send them the link.' : '';
     }
 
     // The server refused the game (full, bad code): back to the start screen
@@ -162,5 +154,5 @@
         };
     }
 
-    window.Session = { session, begin, onWelcome, onPlayers, onError, onReplaced, setupInvite };
+    window.Session = { session, begin, onWelcome, onError, onReplaced, setupInvite };
 })();

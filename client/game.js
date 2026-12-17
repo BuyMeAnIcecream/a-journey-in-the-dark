@@ -7,13 +7,18 @@ const DEFAULT_SPRITE_SHEET = 'dungeon.png';
 const VIEWPORT_SIZE = 10;  // the view is 10x10 squares
 const VIEW_PX = VIEWPORT_SIZE * TILE_SIZE;  // ...which is 320x320 game pixels
 
-// Every 2D canvas runs at the screen's own resolution (2x on Retina) and is drawn in game
-// pixels through a scale, so text, lines and glows are sharp. Pixel art is scaled
-// nearest-neighbour, so sprites look exactly as before. Give any new 2D canvas its context
-// from here: a canvas left at 320px would show blurry, stretched text.
+// The view is drawn at 320 game pixels and shown zoomed by a whole number, the biggest that
+// fits the window beside the two columns, so the game is the biggest thing on screen and every
+// art pixel stays the same size. See fitView().
+let viewZoom = 1;
+
+// Every 2D canvas runs at the screen's own resolution (2x on Retina) times the view's zoom,
+// and is drawn in game pixels through a scale, so text, lines and glows are sharp. Pixel art is
+// scaled nearest-neighbour. Give any new 2D canvas its context from here: a canvas left at
+// 320px would show blurry, stretched text.
 // Note: shadowBlur ignores the scale, so multiply it by screenScale().
 function screenScale() {
-    return window.devicePixelRatio || 1;
+    return (window.devicePixelRatio || 1) * viewZoom;
 }
 function sharpContext(canvas) {
     const scale = screenScale();
@@ -168,6 +173,7 @@ async function loadGameConfig() {
         const response = await fetch('/api/config');
         gameConfig = await response.json();
         
+        window.Skills.setObjects(gameConfig.game_objects);
         // Build sprite lookup map
         if (gameConfig.game_objects) {
             for (const obj of gameConfig.game_objects) {
@@ -757,6 +763,12 @@ function drawLighting() {
         lighting ? lighting.edge_dark : 0, lights);
 }
 
+// An object's name from the config ("Vending machine"), or its id before the config arrives
+function objectName(objectId) {
+    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === objectId);
+    return obj ? obj.name : objectId;
+}
+
 // '#RRGGBB' as [r, g, b], each from 0 to 1
 function hexToRgb(hex) {
     return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -773,135 +785,97 @@ function drawUi() {
             sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
-    });
+    }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
+    const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
+    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, me && characterSquare(me));
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
-// Update player list
-function updatePlayerList() {
-    const playerListDiv = document.getElementById('playerList');
-    if (!playerListDiv || !gameState || !gameState.players) {
-        return;
-    }
-    
-    if (gameState.players.length === 0) {
-        playerListDiv.innerHTML = '<div style="color: #888;">No players</div>';
-        return;
-    }
-    
-    let html = '';
-    for (const player of gameState.players) {
-        const isCurrentPlayer = player.id === myPlayerId;
-        const color = !player.is_alive ? '#888' : (isCurrentPlayer ? MY_COLOR : TEAMMATE_COLOR);
-        const style = isCurrentPlayer ? 'font-weight: bold;' : '';
-        const status = player.is_alive ? '●' : '✕';
-        
-        // In a fight: whether they still have to act this round. Out of one: walking freely.
-        let turnStatus = '';
-        if (player.away) {
-            turnStatus = ' <span style="color: #888; font-size: 10px;">(away)</span>';
-        } else if (player.is_alive) {
-            if (!player.in_fight) {
-                turnStatus = ' <span style="color: #888; font-size: 10px;">(exploring)</span>';
-            } else if (player.has_acted_this_turn) {
-                turnStatus = ' <span style="color: #888; font-size: 10px;">(fighting, acted)</span>';
-            } else if (gameState.turn_phase === 'player') {
-                turnStatus = ' <span style="color: #ffff00; font-size: 10px;">(fighting, turn)</span>';
-            }
-        }
-        
-        html += `<div style="color: ${color}; ${style}">${status} ${player.name}${turnStatus}</div>`;
-    }
-    
-    playerListDiv.innerHTML = html;
+// Zoom the view by the biggest whole number that fits the window beside the two columns and
+// between the title and the skill bar (at least 1). The canvases pick the new size up on the
+// next frame, through sharpContext.
+function fitView() {
+    const el = id => document.getElementById(id);
+    const page = getComputedStyle(document.body);
+    const gap = parseFloat(getComputedStyle(el('gameArea')).columnGap) || 0;
+    const across = window.innerWidth - el('me').offsetWidth - el('right').offsetWidth - 2 * gap
+        - parseFloat(page.paddingLeft) - parseFloat(page.paddingRight);
+    const down = window.innerHeight - el('gameArea').offsetTop - el('underView').offsetHeight
+        - parseFloat(getComputedStyle(el('underView')).marginTop) - parseFloat(page.paddingBottom);
+    // Measured from the window, not the page, so a scrollbar that comes and goes can't stack
+    // the columns and keep them stacked
+    el('gameArea').classList.toggle('stacked', across < VIEW_PX + 4);
+    viewZoom = Math.max(1, Math.floor(Math.min(across, down) / (VIEW_PX + 4)));
+    document.getElementById('viewWrap').style.zoom = viewZoom;
+    document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);
+    if (gameState) render();
 }
 
-// Update health bar
+// Show a sprite as the picture of a page element (a portrait, an item slot): `zoom` page
+// pixels to each pixel of the sheet, shifted by `dx`, `dy`. Pixel art stays sharp
+// (`image-rendering: pixelated` on the element).
+function showSprite(el, info, zoom, dx = 0, dy = 0) {
+    loadSpriteSheet(info.sprite_sheet).then(sheet => {
+        el.style.backgroundImage = `url(${sheet.src})`;
+        el.style.backgroundSize = `${sheet.naturalWidth * zoom}px ${sheet.naturalHeight * zoom}px`;
+        el.style.backgroundPosition = `${dx - info.sprite_x * SPRITE_SHEET_TILE_SIZE * zoom}px ${dy - info.sprite_y * SPRITE_SHEET_TILE_SIZE * zoom}px`;
+    }).catch(() => {});
+}
+
+// A dwarf's portrait: their own sprite, cloak colour and all, twice its size and cropped to
+// the helmet and beard. Drawn that big, the game's 16-pixel sprite looks coarse next to the
+// items, so it comes from the finer drawing on the character's menu sheet when it has one.
+function showPortrait(el, entity) {
+    const key = `${entity.object_id}#${entity.variant || 0}`;
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const inside = el.clientWidth;
+    const info = getVariantSpriteInfo(entity.object_id, entity.variant);
+    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === entity.object_id);
+    const sheet = (obj && obj.menu_sprite_sheet) || info.sprite_sheet;
+    showSprite(el, { ...info, sprite_sheet: sheet }, 2, (inside - 64) / 2, -6);
+}
+
+// You, in the left column: portrait, health, level, gold, stats and items. Dead dwarves aren't
+// sent, so after a fall the panel keeps what it last showed, with the health at nothing.
 function updateHealthBar() {
-    if (!gameState || !gameState.entities) {
-        return;
-    }
-    
+    if (!gameState || !gameState.entities) return;
+    const el = id => document.getElementById(id);
+    const me = myPlayerInfo();
+    if (me) el('myName').textContent = me.name;
     const player = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
-    
+    el('myPortrait').classList.toggle('turn', !!player && inFight() && isMyTurn());
+    el('myPortrait').classList.toggle('fallen', !player && !!me);
+    el('myTurn').textContent = player && inFight() ? (isMyTurn() ? 'YOUR MOVE' : 'waiting') : '';
+    el('myTurn').classList.toggle('waiting', !isMyTurn());
+
     if (!player) {
-        // We're dead (dead entities aren't sent) or not in the game yet
-        document.getElementById('healthText').textContent = 'Dead';
-        document.getElementById('healthFill').style.width = '0%';
-        document.getElementById('healthFill').className = 'health-fill critical';
-        document.getElementById('attackValue').textContent = '-';
-        if (document.getElementById('defenseValue')) {
-            document.getElementById('defenseValue').textContent = '-';
-        }
-        if (document.getElementById('speedValue')) {
-            document.getElementById('speedValue').textContent = '-';
-        }
-        if (document.getElementById('critChanceValue')) {
-            document.getElementById('critChanceValue').textContent = '-';
-        }
-        if (document.getElementById('critDamageValue')) {
-            document.getElementById('critDamageValue').textContent = '-';
-        }
+        el('healthText').textContent = me ? 'Fallen' : '- / -';
+        el('healthFill').style.width = '0%';
         return;
     }
-    
-    // Update health text
-    document.getElementById('healthText').textContent = `${player.current_health} / ${player.max_health}`;
-    
-    // Calculate health percentage
-    const healthPercent = (player.current_health / player.max_health) * 100;
-    document.getElementById('healthFill').style.width = `${healthPercent}%`;
-    
-    // Update health bar color based on percentage
-    const healthFill = document.getElementById('healthFill');
-    healthFill.className = 'health-fill';
-    if (healthPercent > 75) {
-        healthFill.classList.add('high');
-    } else if (healthPercent > 50) {
-        healthFill.classList.add('medium');
-    } else if (healthPercent > 25) {
-        healthFill.classList.add('low');
-    } else {
-        healthFill.classList.add('critical');
-    }
-    
-    // Update dwarf level and the XP bar toward the next one
-    if (document.getElementById('levelValue') && player.level) {
+    showPortrait(el('myPortrait'), player);
+
+    const health = player.current_health / player.max_health;
+    el('healthText').textContent = `${player.current_health} / ${player.max_health}`;
+    el('healthFill').style.width = `${health * 100}%`;
+    el('healthFill').classList.toggle('critical', health <= 0.25);
+
+    if (player.level) {
         const need = player.xp_next || 1;
         const have = player.xp || 0;
-        document.getElementById('levelValue').textContent = player.level.toString();
-        document.getElementById('xpFill').style.width = `${Math.min(100, (have / need) * 100)}%`;
-        document.getElementById('xpText').textContent = `${have} / ${need} XP`;
+        el('levelValue').textContent = player.level.toString();
+        el('xpFill').style.width = `${Math.min(100, (have / need) * 100)}%`;
+        el('xpText').textContent = `${have} / ${need} XP to level ${player.level + 1}`;
     }
-
-    // Update gold (kept as it was while we're dead, since dead players aren't sent)
-    if (document.getElementById('goldValue')) {
-        document.getElementById('goldValue').textContent = (player.gold || 0).toString();
-    }
-    
-    // Update attack value
-    document.getElementById('attackValue').textContent = player.attack.toString();
-    
-    // Update defense value
-    if (document.getElementById('defenseValue')) {
-        document.getElementById('defenseValue').textContent = (player.defense || 0).toString();
-    }
-    
-    // Update speed: actions per round, sent in hundredths (100 = 1.0)
-    if (document.getElementById('speedValue')) {
-        document.getElementById('speedValue').textContent = ((player.speed ?? 100) / 100).toFixed(1);
-    }
-    
-    // Update crit chance value
-    if (document.getElementById('critChanceValue')) {
-        document.getElementById('critChanceValue').textContent = (player.crit_chance_percent || 0).toString() + '%';
-    }
-    
-    // Update crit damage value
-    if (document.getElementById('critDamageValue')) {
-        document.getElementById('critDamageValue').textContent = (player.crit_damage_percent || 100).toString() + '%';
-    }
+    el('goldValue').textContent = (player.gold || 0).toString();
+    el('attackValue').textContent = player.attack.toString();
+    el('defenseValue').textContent = (player.defense || 0).toString();
+    // Speed is actions per round, sent in hundredths (100 = 1.0)
+    el('speedValue').textContent = ((player.speed ?? 100) / 100).toFixed(1);
+    el('critChanceValue').textContent = `${player.crit_chance_percent || 0}%`;
+    el('critDamageValue').textContent = `${player.crit_damage_percent || 100}%`;
 
     updateItemBar(player);
 }
@@ -928,14 +902,16 @@ function updateItemBar(player) {
     for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
 }
 
+const MENU_ICON_ZOOM = 1.5;
+
 // One icon in the item bar: `count` copies of item `id`, greyed out if they broke
 function itemSlot(id, count, broken, about) {
     const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
     const sprite = getSpriteInfo(id);
     const slot = document.createElement('div');
     slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
-    slot.style.backgroundImage = `url(/assets/${sprite.sprite_sheet})`;
-    slot.style.backgroundPosition = `-${sprite.sprite_x * SPRITE_SHEET_TILE_SIZE}px -${sprite.sprite_y * SPRITE_SHEET_TILE_SIZE}px`;
+    // The menu shows an item bigger than the game does, half as big again, in the middle of its slot
+    showSprite(slot, sprite, MENU_ICON_ZOOM, 2, 2);
     if (count > 1) {
         const badge = document.createElement('span');
         badge.className = 'item-count';
@@ -952,7 +928,7 @@ function itemSlot(id, count, broken, about) {
         const label = document.createElement('b');
         label.className = info.rarity;
         label.textContent = title;
-        about.append(label, document.createElement('br'), text);
+        about.append(label, text);
     });
     return slot;
 }
@@ -960,7 +936,16 @@ function itemSlot(id, count, broken, about) {
 // Play what happened since the last update: first any blows the players struck, then the
 // monster phase step by step, each monster's blows landing in time with its moves.
 // Returns true if there is anything to animate.
-function playRound(messages, steps, entities) {
+function playRound(messages, allSteps, entities) {
+    // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
+    // as the dwarf gets there
+    const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
+    const steps = allSteps.filter(s => !window.MonsterSteps.isSkillMove(s));
+    if (lead.length > 0) {
+        const { hitAt } = window.MonsterSteps.lead(lead);
+        window.HitEffects.holdUntil(hitAt);
+    }
+
     // Pair each monster attack step with its blow message, in order
     const unpaired = messages.slice();
     const paired = new Map();  // message -> attack step
@@ -985,12 +970,12 @@ function playRound(messages, steps, entities) {
     const levelUpAt = window.HitEffects.queueEnd();
     if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
     playMessageSounds(messages, levelUpAt);
-    if (steps.length === 0) return playing;
+    if (steps.length === 0) return playing || lead.length > 0;
     // While nobody is fighting, the monsters get a round with each step someone takes, so
     // their hops have to fit between two steps or the next round cuts them off mid-air
     const exploring = !(gameState.players || []).some(p => p.is_alive && p.in_fight);
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd(),
-        exploring ? EXPLORING_HOPS_MS : null);
+        exploring ? EXPLORING_HOPS_MS : null, lead.length > 0);
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
@@ -1155,7 +1140,7 @@ async function handleGameStateUpdate(newGameState) {
     noticeMovesArrived(previousState);
 
     updateHealthBar();
-    updatePlayerList();
+    window.Party.update(gameState, myPlayerId, window.Session.session.capacity || 1);
     updateStatus();
     if (!isMyTurn()) {
         stopMovementInterval();
@@ -1165,6 +1150,7 @@ async function handleGameStateUpdate(newGameState) {
     // Combat, level events and the like go to the log, and the blows and steps play out
     if (gameState.messages.length > 0) window.GameConsole.processMessages(gameState.messages);
     window.OwnSteps.update(gameState, myPlayerId);
+    window.Skills.update(gameState, myPlayerId);
     if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities) || window.OwnSteps.active()) {
         startAnimationLoop();
     }
@@ -1276,7 +1262,6 @@ function connect() {
                 }
             }
             await handleGameStateUpdate(newGameState);
-            window.Session.onPlayers(newGameState.players || []);
         } catch (error) {
             console.error('[CLIENT] Error handling server message:', error);
             if (statusDiv) {
@@ -1418,9 +1403,17 @@ function updateControlsHint() {
     if (!el) return;
     const key = k => `<kbd>${k}</kbd>`;
     const menu = window.FeatureMenu.hint(gameState, myPlayerId);
+    const aiming = window.Skills.isAiming();
+    const skills = window.Skills.hint(gameState, myPlayerId).map(part => {
+        const label = `${part.keys.map(key).join('')} ${part.label}`;
+        const note = part.note ? ` <span class="need">${part.note}</span>` : '';
+        return `<span class="group">${part.unavailable ? `<span class="unavailable">${label}</span>` : label}${note}</span>`;
+    }).join('');
     let html;
-    if (!menu) {
-        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>`;
+    if (aiming) {
+        html = skills;
+    } else if (!menu) {
+        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>${skills}`;
     } else {
         const note = menu.note ? ` <span class="need">${menu.note}</span>` : '';
         const use = menu.ok
@@ -1433,7 +1426,7 @@ function updateControlsHint() {
     if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
     el.dataset.html = html;
     el.innerHTML = html;
-    el.classList.toggle('using-feature', !!menu);
+    el.classList.toggle('using-feature', !!menu || aiming);
 }
 
 // The index of the unspent room feature the move would bump into, or -1
@@ -1533,6 +1526,20 @@ function sendMovementCommand() {
     }
 }
 
+// Send a skill (a toss, or a slam with its direction). In a fight it's our move for the
+// round: it waits for the monsters on screen to finish their steps, like a move does.
+function useSkill(command) {
+    if (window.LevelFlow.busy()) return;
+    const send = () => {
+        if (!isMyTurn() || fightMoveOut()) return;
+        sendCommand(command);
+        if (inFight()) fightMoveSent = { turn: gameState.current_turn, at: performance.now() };
+    };
+    const wait = inFight() ? window.MonsterSteps.busyFor(isOnScreen) : 0;
+    if (wait > 0) setTimeout(send, wait);
+    else send();
+}
+
 function startMovementInterval() {
     if (movementInterval) return; // Already running
     
@@ -1592,6 +1599,15 @@ function setupInputHandlers() {
             render();
             return;
         }
+        // Q tosses; E gets a slam ready and takes the next direction key
+        if (window.Skills.handleKey(e, gameState, myPlayerId, isMyTurn(), useSkill)) {
+            e.preventDefault();
+            stopMovementInterval();
+            keysPressed.clear();
+            updateControlsHint();
+            render();
+            return;
+        }
         // Only handle movement keys (and space, which mustn't scroll the page)
         if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
         e.preventDefault();
@@ -1625,6 +1641,8 @@ function init() {
     statusDiv = document.getElementById('status');
     
     window.GameConsole.init();
+    fitView();
+    window.addEventListener('resize', fitView);
     // Each blow's sound lands with it
     window.HitEffects.setOnBlow((m, at) => window.Sound.play(blowSound(m), at));
     // A little under the beat a held key sends at, so a backlog after a slow answer drains

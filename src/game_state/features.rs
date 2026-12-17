@@ -1,12 +1,12 @@
-//! What stands in the rooms: the features (vending machine, gambling machine, shrine, anvil)
-//! and the mimics hiding among the chests. See docs/design/rooms.md.
+//! What stands in the rooms: the features (vending machine, gambling machine, shrine, anvil,
+//! training dummy) and the mimics hiding among the chests. See docs/design/rooms.md.
 
 use rand::seq::SliceRandom;
 use rand::Rng;
 
 use super::{scale, with_article, GameState};
 use crate::consumable::Consumable;
-use crate::entity::{speed_from_config, Entity, EntityController, MAX_SPEED};
+use crate::entity::{speed_from_config, Entity, EntityController, Skill, MAX_SPEED};
 use crate::feature::{Feature, FeatureKind, OfferItem};
 use crate::game_object::GameObject;
 use crate::items;
@@ -79,13 +79,18 @@ impl GameState {
     }
 
     /// Stand a feature of `kind` on (x, y). A vending machine gets `shop_items` items to choose
-    /// from, an anvil `anvil_items`. None if the config has no object for it or nothing to offer.
+    /// from, an anvil `anvil_items`, a training dummy one skill. None if the config has no
+    /// object for it or nothing to offer.
     pub fn add_feature(&mut self, kind: FeatureKind, x: usize, y: usize) -> Option<&Feature> {
         let object_id = self.object_registry.random_of_type(kind.object_type())?.id.clone();
         let rf = &self.room_features;
         let items = match kind {
             FeatureKind::Shop => self.offer(rf.shop_items, |o| o.price.is_some(), |o| o.price.unwrap_or(0)),
             FeatureKind::Anvil => self.offer(rf.anvil_items, |o| items::stats(o).is_some(), |_| 0),
+            FeatureKind::Dummy => self.object_registry.random_of_type("skill")
+                .filter(|o| Skill::from_id(&o.id).is_some())
+                .map(|o| OfferItem { object_id: o.id.clone(), price: rf.dummy_price })
+                .into_iter().collect(),
             FeatureKind::Gamble | FeatureKind::Shrine => Vec::new(),
         };
         if kind.has_offer() && items.is_empty() {
@@ -94,7 +99,7 @@ impl GameState {
         let price = match kind {
             FeatureKind::Gamble => self.room_features.gamble_first_price,
             FeatureKind::Shrine => self.room_features.shrine_sacrifice_percent,
-            FeatureKind::Shop | FeatureKind::Anvil => 0,
+            FeatureKind::Shop | FeatureKind::Anvil | FeatureKind::Dummy => 0,
         };
         self.dungeon.blocked.insert((x, y));
         self.features.push(Feature {
@@ -143,6 +148,7 @@ impl GameState {
             FeatureKind::Gamble => self.gamble(p, feature),
             FeatureKind::Shrine => self.pray(p, feature),
             FeatureKind::Anvil => self.trade(p, feature, slot),
+            FeatureKind::Dummy => self.learn(p, feature, slot),
         }
     }
 
@@ -248,6 +254,24 @@ impl GameState {
         let (taken_name, want_name) = (self.object_name(&taken), self.object_name(&want));
         let text = format!("The anvil took {}'s {} and forged {}", name, taken_name.to_lowercase(), with_article(&want_name));
         Some(self.feature_message(p, text, want_name))
+    }
+
+    /// Player `p` pays training dummy `f` to learn its skill, which takes the place of the
+    /// skill they had. Nothing happens if they can't pay or already know it. The dummy never
+    /// runs out.
+    fn learn(&mut self, p: usize, f: usize, slot: usize) -> Option<GameMessage> {
+        let offer = self.features[f].items.get(slot)?.clone();
+        let skill = Skill::from_id(&offer.object_id)?;
+        let dwarf = &mut self.entities[p];
+        if dwarf.skill == Some(skill) || dwarf.gold < offer.price {
+            return None;
+        }
+        dwarf.gold -= offer.price;
+        dwarf.skill = Some(skill);
+        let name = self.entities[p].display_name(&self.object_registry);
+        let skill_name = self.object_name(&offer.object_id);
+        let text = format!("{} paid the training dummy {} gold and learned {}", name, offer.price, skill_name);
+        Some(self.feature_message(p, text, skill_name))
     }
 
     /// Chest `i` was a mimic: it's gone, and a mimic monster stands on its square, as tough as
