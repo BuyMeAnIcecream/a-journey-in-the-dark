@@ -7,6 +7,12 @@ Keys: **Q** tosses, **E** gets a shoulder slam ready. The numbers are the `[skil
 `game_config.toml`; a monster with `heavy = true` (the troll and the Warchief) can't be thrown or
 shoved.
 
+**Cooldowns (agreed).** Each skill has a cooldown in fight rounds: Toss 6, Slam 8 to start
+with, numbers to tune. It counts fight rounds only, so walking about between fights doesn't
+bring a skill back any sooner. The key hint under the game shows the rounds left ("Q Toss in 3").
+(The first version had every skill ready again at the start of each fight; in the simulator
+that let a solo dwarf open every fight with a stun, and the win rate went from 10% to 59%.)
+
 Items are all passive: a dwarf in a fight can step, swing or wait, and the items do the rest.
 Skills are the other half, something a dwarf presses. The point of them is co-op: skills
 that two dwarves play off each other, where one sets something up and the other finishes it
@@ -79,13 +85,8 @@ around them.
 - **Out of a fight it still works.** Tossing a friend at a room of orcs starts the fight,
   and counts as the first fight move, as walking into range does now.
 
-**Cooldown and key**
+**Key**
 
-- A cooldown of 6 fight rounds, shown in the key hint under the game ("Q Toss in 3").
-  It counts fight rounds only, so walking about between fights doesn't bring it back any
-  sooner. (The first version had every skill ready again at the start of each fight; in the
-  simulator that let a solo dwarf open every fight with a stun, and the win rate went from 10%
-  to 59%.)
 - On its own key (Q). A held key never throws: only a fresh press does.
 - The numbers (reach, cooldown, slam damage) go in `game_config.toml`, not the code.
 
