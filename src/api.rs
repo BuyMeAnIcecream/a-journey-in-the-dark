@@ -313,8 +313,14 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
     }
 }
 
-pub async fn index() -> Html<&'static str> {
-    Html(page())
+/// The game's page. Its link preview says what the game is, or, for an invite link, that a
+/// friend is waiting (see `share`).
+pub async fn index(
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
+) -> Html<String> {
+    let invite = params.get("room").and_then(|r| normalize_room_code(r));
+    Html(crate::share::fill(page(), &crate::share::site_url(&headers), invite.as_deref()))
 }
 
 /// The page with the build written into its corner, so a player who meets a bug can say
@@ -751,6 +757,13 @@ mod tests {
         let page = page_with_version("v9.9.9 · abc1234");
         assert!(page.contains("v9.9.9 · abc1234"));
         assert!(!page.contains("{{VERSION}}"), "no placeholder is left on the page");
+    }
+
+    #[test]
+    fn every_share_tag_on_the_page_is_filled_in() {
+        let page = crate::share::fill(&page_with_version("v9.9.9"), "https://example.org", Some("K7MQX"));
+        assert!(!page.contains("{{"), "no placeholder is left on the page");
+        assert!(page.contains("content=\"https://example.org/client/share.png\""));
     }
 
     #[test]
