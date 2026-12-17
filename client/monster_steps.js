@@ -14,7 +14,7 @@
 //
 // A skill's moves come the same way, ahead of the monster phase (docs/design/skills.md):
 // someone tossed flies in one high arc, a slamming dwarf dashes low and fast, and the monster
-// it hits slides back as the blow lands. `lead()` lays those out first, and the monster phase
+// it hits slides on as the blow lands, the dwarf running right behind it (a ram). `lead()` lays those out first, and the monster phase
 // plays after them. A stunned monster's lost action is a step too: it stands still for it,
 // and `skippedTurn()` tells skills.js when, so the stars over its head can come off then.
 (function () {
@@ -28,6 +28,7 @@
         fly: { baseMs: 220, perSquareMs: 70, lift: squares => 10 + 3 * squares },
         dash: { baseMs: 60, perSquareMs: 45, lift: () => 0 },
         slide: { baseMs: 60, perSquareMs: 70, lift: () => 0 },
+        ram: { baseMs: 60, perSquareMs: 70, lift: () => 0 },  // in step with the slide it pushes
     };
 
     // entityId -> [{ kind, from, to, start, end, lift, heavy }], in the order they play
@@ -74,8 +75,9 @@
 
     // Lay out a skill's moves from `startAt`, replacing anything still playing: a toss's flight
     // or a slam's dash, then the slide of whatever it hit, starting `contactMs` after the dash
-    // ends (when the blow lands). Returns { hitAt, end }: when the skill's blows may start (as
-    // the flight or dash ends) and when its last move is over.
+    // ends (when the blow lands), with the dwarf's ram behind it at the same time. Returns
+    // { hitAt, end }: when the skill's blows may start (as the flight or dash ends) and when
+    // its last move is over.
     function lead(steps, contactMs, startAt = now()) {
         tracks = new Map();
         let hitAt = startAt;
@@ -85,10 +87,11 @@
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
             const squares = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
-            const start = step.kind === 'slide' ? hitAt + contactMs : end;
+            const pushed = step.kind === 'slide' || step.kind === 'ram';
+            const start = pushed ? hitAt + contactMs : end;
             const stop = start + shape.baseMs + shape.perSquareMs * squares;
             trackFor(step.entity_id).push({ kind: 'move', from, to, start, end: stop, lift: shape.lift(squares), heavy: false, step });
-            if (step.kind !== 'slide') hitAt = stop;
+            if (!pushed) hitAt = stop;
             end = Math.max(end, stop);
         }
         return { hitAt, end };

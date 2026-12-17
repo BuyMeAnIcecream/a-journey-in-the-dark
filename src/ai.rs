@@ -12,8 +12,10 @@ pub enum StepKind {
     Fly,
     /// A dwarf's shoulder slam: a straight run
     Dash,
-    /// Shoved back by a slam
+    /// Rammed along by a slam, in front of the dwarf
     Slide,
+    /// A slamming dwarf carrying on behind the monster they rammed, as it slides
+    Ram,
     /// The action a stunned monster lost: it stands there seeing stars
     Stunned,
 }

@@ -125,8 +125,8 @@ around them.
 
 ## Shoulder slam
 
-Pick a direction and charge. A monster in the way is shoved back and hurt; if it's shoved
-into something solid or into another dwarf, it's stunned.
+Pick a direction and charge. A monster in the way is hurt and rammed along in front of the
+dwarf; if it's rammed into something solid or into another dwarf, it's stunned.
 
 ### Agreed
 
@@ -136,10 +136,12 @@ into something solid or into another dwarf, it's stunned.
   player must be able to tell at a glance, and know how to cancel (see "On the screen").
 - **With no monster in the way, the dwarf just dashes** across the squares in that direction,
   up to the charge distance. It gets a dwarf out of a corner or across a room.
-- **A monster in the way is shoved back and takes damage.**
-- **It slides as far as the dwarf ran,** until it hits something. Charge 3 squares and an orc
-  slides up to 3. A long run-up pays, a stun gets likelier, and corridors become places to
-  fight: slam an orc down to the far end.
+- **A monster in the way takes damage and is rammed.** The dwarf doesn't stop at it: they
+  keep running for the rest of the charge with the monster in front of them, until it hits
+  something. Run 1 square to reach an orc and you ram it 3 more; slam one right next to you
+  and you ram it all 4. Corridors become places to fight: ram an orc down to the far end.
+  (It used to slide back as far as the dwarf had run and the dwarf stopped where it met it;
+  the user changed it to a ram, which read better than a shove.)
 - **A monster shoved into an object or another dwarf is stunned:** it loses its next action.
   An object is anything solid: a wall, a monument, a tree, a closed chest, a room feature.
   In co-op this is the hammer and the anvil: stand behind an orc and your friend slams it
@@ -160,7 +162,7 @@ Picked to have something to play, then tuned with the simulator. They go in
 |---|---|---|
 | Charge distance | 4 squares | the same reach as Toss |
 | Slam damage | 120% of the dwarf's attack (12 at level 1) | a little more than a swing, since it has a cooldown; it grows with levels |
-| Shove | as far as the dwarf ran, at least 1 square | agreed; a slam from right next to a monster still moves it |
+| Ram | the rest of the charge after reaching the monster | agreed; the dwarf ends right behind it |
 | Stun | the monster's next action | the same as Toss's landing |
 | Cooldown | 8 fight rounds | started at 4; the simulator found the stun far too strong at that (see the end) |
 
@@ -171,8 +173,8 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 **The charge**
 
 - A dash stops early at a wall or anything solid, on the last free square.
-- The first monster in the line is the one slammed. The dwarf stops on the square in front
-  of it, and it slides back as far as the dwarf ran (at least one square).
+- The first monster in the line is the one slammed. The dwarf rams it for the squares the
+  charge has left and ends right behind it; pinned against something, both stop there.
 - A dwarf can't charge through a friend: a dwarf in the line stops the charge like a wall,
   and nobody gets hurt.
 - A direction with a wall or anything solid right next to the dwarf does nothing and doesn't
@@ -201,7 +203,8 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
   open: "WASD or arrows: Shoulder slam that way. E, Esc: Cancel".
 - The arrows don't preview where the charge would end or who it would hit: that would have
   the client working out what is walkable, and the server decides that.
-- The slam plays as a quick dash, then the monster sliding back as the blow lands. A stunned
+- The slam plays as a quick dash, then, as the blow lands, the monster sliding on with the
+  dwarf running right behind it. A stunned
   monster has three little stars going round its head until its turn comes round: the server
   sends the lost action as a `stunned` step, the monster stands still for it while the others
   act, and the stars fly apart and fade, so you see the stun end. (Not built
@@ -218,7 +221,8 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 
 - `PlayerCommand::Slam { direction }`. Getting it ready and cancelling it happen only on the
   client, since neither changes the game; the command goes when a direction is picked.
-- The dash and the slide are `dash` and `slide` steps in the update's `monster_steps`.
+- The dash, the monster's slide and the dwarf's run behind it are `dash`, `slide` and `ram`
+  steps in the update's `monster_steps`; the slide and the ram play together.
 
 ## What the simulator says
 
@@ -239,6 +243,9 @@ it. The game itself is that sensitive: with no skills, one more point of attack 
 doubles the win rate, and two more triple it. A run is three depths in a row, so a small edge on
 each one multiplies. Any skill will count for about as much as a point or two of attack, and has
 to be paid for (tougher monsters, or the skill coming later) rather than tuned down to nothing.
+
+These numbers are from before the slam became a ram (a monster used to slide only as far as the
+dwarf had run); a ram moves monsters further, so it likely stuns more often.
 
 Solo, 2000 runs each, with the slam taken apart (a temporary switch, not in the code) and with
 small changes to the dwarf and no skills:

@@ -2891,7 +2891,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slammed_orc_slides_back_as_far_as_the_dwarf_ran() {
+    fn a_slammed_orc_is_rammed_along_for_the_rest_of_the_charge() {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 2, 2)]);
@@ -2899,21 +2899,36 @@ mod tests {
         g.entities.last_mut().unwrap().speed = 0;  // it stays where the slam left it
         teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
-        assert_eq!(pos(&g, "a"), (4, 2));
+        // Two squares to reach it, then the other two of the charge with it in front
         assert_eq!(pos(&g, "orc"), (7, 2));
+        assert_eq!(pos(&g, "a"), (6, 2), "the dwarf ends right behind it");
         assert!(entity(&g, "orc").is_hurt());
         assert!(!entity(&g, "orc").statuses.stunned, "nothing stopped it");
+    }
+
+    #[test]
+    fn an_orc_right_next_to_you_is_rammed_the_whole_charge() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 2, 2)]);
+        foe(&mut g, "orc", "orc", 3, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        let reach = g.skills.slam_reach as usize;
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((2 + reach, 2), (3 + reach, 2)));
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Ram), "the dwarf's run behind it is sent to be played");
     }
 
     #[test]
     fn an_orc_slammed_into_a_wall_loses_its_next_action() {
         let mut g = game();
         g.add_player("a".into());
-        hall(&mut g, &[("a", 33, 2)]);
-        foe(&mut g, "orc", "orc", 37, 2, 5);
+        hall(&mut g, &[("a", 34, 2)]);
+        foe(&mut g, "orc", "orc", 36, 2, 5);
         teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
-        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((36, 2), (38, 2)));
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((37, 2), (38, 2)), "rammed until the wall stopped them both");
         // Solo, the slam was the round: the orc's turn has come and gone
         assert_eq!(pos(&g, "orc"), (38, 2), "stunned, it didn't step up to the dwarf");
         assert_eq!(player(&g, "a").current_health, player(&g, "a").max_health);
@@ -2927,7 +2942,7 @@ mod tests {
         foe(&mut g, "orc", "orc", 4, 2, 0);
         teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
-        assert_eq!(pos(&g, "orc"), (4, 2));
+        assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((3, 2), (4, 2)));
         assert!(entity(&g, "orc").statuses.stunned);
         assert_eq!(player(&g, "b").current_health, player(&g, "b").max_health);
     }
@@ -2953,7 +2968,7 @@ mod tests {
         foe(&mut g, "troll", "troll", 5, 2, 0);
         teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
-        assert_eq!(pos(&g, "troll"), (5, 2));
+        assert_eq!((pos(&g, "a"), pos(&g, "troll")), ((4, 2), (5, 2)), "it stopped the dwarf dead");
         assert!(entity(&g, "troll").is_hurt() && entity(&g, "troll").statuses.stunned);
     }
 

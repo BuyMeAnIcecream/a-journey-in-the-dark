@@ -723,7 +723,7 @@ id = "slam"
 name = "Shoulder slam"
 object_type = "skill"
 walkable = false
-description = "Charge in a straight line. The first monster you meet is hurt and shoved back as far as you ran, and stunned if it hits something on the way. Nothing in the way? Then it's just a very confident jog."
+description = "Charge in a straight line. The first monster you meet is hurt and rammed along in front of you, and stunned if you pin it against something. Nothing in the way? Then it's just a very confident jog."
 sprite_sheet = "training.png"
 [[game_objects.sprites]]
 x = 2

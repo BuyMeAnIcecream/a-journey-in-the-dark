@@ -184,10 +184,10 @@ impl GameState {
     }
 
     /// The dwarf `player_id` charges up to the slam's reach in direction (dx, dy). The first
-    /// monster in the way takes a blow and is shoved back as far as the dwarf ran (at least a
-    /// square); if it hits something solid or anyone on the way, it's stunned. A heavy monster
-    /// is stunned where it stands. With nobody in the way it's a dash. A wall or a dwarf right
-    /// in front does nothing and doesn't use the turn.
+    /// monster in the way takes a blow and is rammed along in front of the dwarf for the rest
+    /// of the charge; if it hits something solid or anyone on the way, both stop and it's
+    /// stunned. A heavy monster stops the dwarf and is stunned where it stands. With nobody in
+    /// the way it's a dash. A wall or a dwarf right in front does nothing and doesn't use the turn.
     pub(super) fn slam(&mut self, player_id: &str, (dx, dy): (i32, i32)) -> Vec<GameMessage> {
         let Some((dwarf, fighting)) = self.ready_for_skill(player_id, Skill::Slam) else { return Vec::new() };
         let start = (self.entities[dwarf].x, self.entities[dwarf].y);
@@ -210,7 +210,22 @@ impl GameState {
         }
         let mut messages = Vec::new();
         if let Some(t) = target {
-            messages.extend(self.slam_into(dwarf, t, (dx, dy), ran.max(1)));
+            let met = (self.entities[t].x, self.entities[t].y);
+            messages.extend(self.slam_into(dwarf, t, (dx, dy), self.skills.slam_reach as usize - ran));
+            // The dwarf keeps running behind the monster, as far as it was rammed
+            let rammed = distance(met, (self.entities[t].x, self.entities[t].y));
+            if rammed > 0 && self.entities[dwarf].is_alive() {
+                let to = (0..rammed).fold(at, |square, _| step(square, (dx, dy)).unwrap_or(square));
+                (self.entities[dwarf].x, self.entities[dwarf].y) = to;
+                self.monster_steps.push(MonsterStep {
+                    entity_id: self.entities[dwarf].id.clone(),
+                    kind: StepKind::Ram,
+                    from: [at.0, at.1],
+                    to: [to.0, to.1],
+                    action_index: 0,
+                    speed: self.entities[dwarf].speed,
+                });
+            }
         }
         messages.extend(self.pick_up(dwarf));
         self.entities[dwarf].cooldowns.slam = self.skills.slam_cooldown;
@@ -246,7 +261,7 @@ impl GameState {
             return true;
         }
         let mut at = (self.entities[t].x, self.entities[t].y);
-        for _ in 0..ran.max(1) {
+        for _ in 0..self.skills.slam_reach as usize - ran {
             match step(at, direction).filter(|&(x, y)| self.dungeon.is_walkable(x, y) && !self.someone_on((x, y))) {
                 Some(next) => at = next,
                 None => return true,
@@ -255,7 +270,7 @@ impl GameState {
         false
     }
 
-    /// `dwarf` slams monster `t`: a blow, then a shove of up to `shove` squares in (dx, dy).
+    /// `dwarf` slams monster `t`: a blow, then a ram of up to `shove` squares in (dx, dy).
     /// Stopped by something solid or anyone standing there, it's stunned. Heavy, it doesn't
     /// budge and is stunned anyway.
     fn slam_into(&mut self, dwarf: usize, t: usize, direction: (i32, i32), shove: usize) -> Vec<GameMessage> {
