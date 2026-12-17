@@ -228,24 +228,29 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 
 The bot tosses when the landing would hit 2 or more monsters and slams whenever a monster in a
 straight line would be stunned (`use_skill` in `src/sim.rs`); `sim --no-skills` turns that off.
-Wins in 2000 runs, with the numbers as they are now (Toss every 6 rounds, Slam every 8,
-cooldowns carried from fight to fight):
+It learns a skill at a training dummy when it has none and the gold (alone, it swaps Toss for
+Slam), so many runs find a dummy late or never. Wins in 2000 runs, with the slam as a ram,
+Toss every 6 rounds, Slam every 8:
 
-| | Skills off | Skills on | Tosses a run | Slams a run |
-|---|---|---|---|---|
-| Solo | 11% | 42% | 0.3 | 9 |
-| Two dwarves | 8% | 73% | 5 | 24 |
+| | Skills off | Skills on | Skills learned a run | Tosses a run | Slams a run |
+|---|---|---|---|---|---|
+| Solo | 7.5% | 17% | 0.44 | 0 | 2.0 |
+| Two dwarves | 8.2% | 17% | 0.73 | 0.5 | 3.2 |
 
-The aim is about 10% solo (see balance.md), so the skills are much too strong. It isn't one
-part of the slam: a solo bot slams about 8 times a run, and each part alone (its damage, its
+The ram changed little: before it (a monster slid only as far as the dwarf had run) the same
+runs won 18% solo and 17% with two dwarves, with a few slams fewer. Skills still about double
+the win rate where the aim is about 10% solo.
+
+Before the training dummy, every dwarf started with both skills and won 42% solo and 73% with
+two; the numbers below are from then.
+
+With the aim about 10% solo (see balance.md), the skills were much too strong then, and it
+wasn't one part of the slam: a solo bot slammed about 8 times a run, and each part alone (its damage, its
 shove, its stun) roughly doubles the win rate, while a slam that does nothing but dash halves
 it. The game itself is that sensitive: with no skills, one more point of attack for every dwarf
 doubles the win rate, and two more triple it. A run is three depths in a row, so a small edge on
 each one multiplies. Any skill will count for about as much as a point or two of attack, and has
 to be paid for (tougher monsters, or the skill coming later) rather than tuned down to nothing.
-
-These numbers are from before the slam became a ram (a monster used to slide only as far as the
-dwarf had run); a ram moves monsters further, so it likely stuns more often.
 
 Solo, 2000 runs each, with the slam taken apart (a temporary switch, not in the code) and with
 small changes to the dwarf and no skills:
