@@ -202,7 +202,10 @@
         const top = above ? aboveTop : belowTop;
 
         dimAround(ctx, W, H, at, tile, me && mine);
-        drawPanel(ctx, left, top, width, height, centre, above);
+        // The point only reaches the feature when the menu sits right against it; with you in
+        // between, it would point at you
+        const againstFeature = above ? mine.y >= at.y : mine.y <= at.y;
+        drawPanel(ctx, left, top, width, height, againstFeature ? centre : null, above);
 
         ctx.textBaseline = 'top';
         ctx.textAlign = 'center';
@@ -266,17 +269,19 @@
     }
 
     // The menu's panel, like the side panels: violet stone with a teal rune line along the
-    // top, and a little point toward the feature it belongs to
+    // top, and a little point toward the feature it belongs to (`pointX` null: no point)
     function drawPanel(ctx, left, top, width, height, pointX, above) {
-        const x = Math.max(left + 6, Math.min(left + width - 6, pointX));
-        const tipY = above ? top + height + ARROW - 1 : top - ARROW + 1;
-        const baseY = above ? top + height : top;
-        ctx.fillStyle = EDGE;
-        ctx.beginPath();
-        ctx.moveTo(x - 4, baseY);
-        ctx.lineTo(x, tipY);
-        ctx.lineTo(x + 4, baseY);
-        ctx.fill();
+        if (pointX !== null) {
+            const x = Math.max(left + 6, Math.min(left + width - 6, pointX));
+            const tipY = above ? top + height + ARROW - 1 : top - ARROW + 1;
+            const baseY = above ? top + height : top;
+            ctx.fillStyle = EDGE;
+            ctx.beginPath();
+            ctx.moveTo(x - 4, baseY);
+            ctx.lineTo(x, tipY);
+            ctx.lineTo(x + 4, baseY);
+            ctx.fill();
+        }
 
         const gradient = ctx.createLinearGradient(0, top, 0, top + height);
         gradient.addColorStop(0, PANEL_TOP);
