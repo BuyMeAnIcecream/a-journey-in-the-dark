@@ -216,10 +216,31 @@ cooldowns carried from fight to fight):
 | Solo | 11% | 42% | 0.3 | 9 |
 | Two dwarves | 8% | 73% | 5 | 24 |
 
-The aim is about 10% solo (see balance.md), so the skills are much too strong. The stun is
-most of it: solo, a slam that pushes and hurts without stunning wins 23% of runs, against 59%
-with the stun. Toss hardly matters solo (a monster next to you and two more around one square is
-rare) and is a co-op skill, as meant.
+The aim is about 10% solo (see balance.md), so the skills are much too strong. It isn't one
+part of the slam: a solo bot slams about 8 times a run, and each part alone (its damage, its
+shove, its stun) roughly doubles the win rate, while a slam that does nothing but dash halves
+it. The game itself is that sensitive: with no skills, one more point of attack for every dwarf
+doubles the win rate, and two more triple it. A run is three depths in a row, so a small edge on
+each one multiplies. Any skill will count for about as much as a point or two of attack, and has
+to be paid for (tougher monsters, or the skill coming later) rather than tuned down to nothing.
+
+Solo, 2000 runs each, with the slam taken apart (a temporary switch, not in the code) and with
+small changes to the dwarf and no skills:
+
+| | Wins |
+|---|---|
+| Skills off | 9.5% |
+| Slam as built | 43% |
+| Slam without damage (shove and stun) | 19% |
+| Slam without stun | 20% |
+| Slam with damage only | 17% |
+| Slam that only dashes | 3.6% |
+| Skills off, attack 11 instead of 10 | 21% |
+| Skills off, attack 12 | 35% |
+| Skills off, health 115 instead of 100 | 18% |
+
+Toss hardly matters solo (a monster next to you and two more around one square is rare) and is
+a co-op skill, as meant.
 
 Other solo runs, 1000 each:
 
@@ -234,9 +255,9 @@ Other solo runs, 1000 each:
 | 20 | 100% (and Toss 10) | carried over | 23% |
 | 4 | 120%, no stun | carried over | 23% |
 
-Still to decide: how weak the stun should be (half a turn, or no stun on a monster that
-already lost a turn to one), whether skills come with levels instead of from the start, or
-whether the monsters get tougher to make room for them.
+Still to decide: how many skills a dwarf has (one, chosen at the start or learned at a level,
+perhaps switched between depths), and what pays for it: tougher monsters, or the skill coming
+later in the run.
 
 ## Ideas for later skills that need two dwarves
 
