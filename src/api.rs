@@ -314,7 +314,28 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
 }
 
 pub async fn index() -> Html<&'static str> {
-    Html(include_str!("../client/index.html"))
+    static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    Html(PAGE.get_or_init(|| page_with_version(&build_version())))
+}
+
+/// The page with the build written into its corner, so a player who meets a bug can say
+/// which version they met it in.
+fn page_with_version(version: &str) -> String {
+    include_str!("../client/index.html").replace("{{VERSION}}", version)
+}
+
+/// The crate's version and, when we can tell, the commit it was built from. Railway names
+/// the commit it deployed in `RAILWAY_GIT_COMMIT_SHA`; a server run from a checkout asks git.
+fn build_version() -> String {
+    let commit = std::env::var("RAILWAY_GIT_COMMIT_SHA").ok().or_else(|| {
+        let out = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    });
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    match commit.map(|c| c.trim().chars().take(7).collect::<String>()) {
+        Some(short) if !short.is_empty() => format!("{version} · {short}"),
+        _ => version,
+    }
 }
 
 pub async fn schema_endpoint() -> Json<schema::GameObjectSchema> {
@@ -706,6 +727,13 @@ mod tests {
             crate::game_object::GameObjectRegistry::load_from_config(&config),
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn the_page_shows_which_build_it_is() {
+        let page = page_with_version("v9.9.9 · abc1234");
+        assert!(page.contains("v9.9.9 · abc1234"));
+        assert!(!page.contains("{{VERSION}}"), "no placeholder is left on the page");
     }
 
     fn step(id: &str) -> crate::ai::MonsterStep {
