@@ -1,0 +1,11 @@
+Gemini app, chat "Roguelike Pixel Art", straight after art/skills-source.prompt.txt, with art/style-reference.png attached again. Round 2 for Toss: six ways to show a dwarf being launched.
+
+Good. Now six more icons for the skill "Toss", where one dwarf launches another at the monsters, in the same style and palette as the attached sprites and the icons you just drew: few big flat pixels, no outline, one flat colour with one solid shade per material, gold (#E8C547) and bone (#F2EEE2) accents. A grid of 3 columns and 2 rows, every cell exactly 16 by 16 art pixels, so the whole picture is 48 by 32 big pixels on flat magenta (#FF00FF), every art pixel drawn as the same large square block. This time each icon fills its whole cell, reaching to within one pixel of its edges, so it reads at a glance at small size. No wood: use steel (#5E5788, #9A93C4), pale stone and gold. Every dwarf is just a steel helmet and a big white beard, with a coloured cloak (orange #E8762E). No text, no labels, no shadows, no frames, no arrows, no speed lines, no dotted trails. In order:
+1. a big coiled steel spring standing upright, stretched tall, a dwarf shooting off its top with arms flung up.
+2. the same spring squashed flat under a small round steel plate, a dwarf crouched on the plate, about to go.
+3. a jack-in-the-box: a small square gold-trimmed box, its lid open, a dwarf popping out on a steel spring.
+4. a stubby dwarven stone mortar pointing up to the right, a dwarf's helmet and beard bursting out of its mouth with a puff of white smoke.
+5. a seesaw: a stone plank on a small block, an iron anvil landing on its left end, a dwarf flying up off its right end.
+6. a big steel gauntlet, open, palm up, a dwarf just thrown up out of it and tumbling above the fingers.
+
+Gemini drew it at 32 art pixels per cell, not 16 (96 by 64 on a 2496 by 1664 picture). art/toss-source.png is the picture as shown in the chat, captured from the screen (the "Edit" button in its top right corner); art/toss-32-source.png is it read back at 96 by 64, one sample from the middle of each art pixel, snapped to the palette, with the button cleared. Picked: 1, the stretched spring. Merged down to 16 a square its coils melt into a blob, and the coils are the whole idea, so it goes into the game at 32 (tools/draw_training.py).

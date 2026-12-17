@@ -35,7 +35,8 @@ pub struct GameMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_pos: Option<[usize; 2]>,
     /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
-    /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake"
+    /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake". On a blow, "landing"
+    /// (a toss's landing) or "ram" (a slam's charge) says it wasn't a swing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
     /// A short word to float over the tile instead of the number ("Spilled!", "SAVED")
@@ -210,12 +211,40 @@ pub enum PlayerCommand {
     /// Use room feature number `feature` (its index in the update's `features`), standing next
     /// to it: buy or trade for its item `slot`, pull the gambling machine, pray at the shrine
     UseFeature { feature: usize, #[serde(default)] slot: usize },
+    /// Throw whoever stands next to you (a dwarf before a monster) at the biggest crowd of
+    /// monsters in reach (see `GameState::toss`)
+    Toss,
+    /// Charge in `direction`, ramming the first monster in the way (see `GameState::slam`):
+    /// `{"action":"slam","direction":"left"}`
+    Slam { direction: Direction },
     /// Take the whole party down the stairs you stand on
     ConfirmStairs,
     /// After a win: start a new run
     PlayAgain,
     /// Send me the full state, map included (I'm missing the current map)
     Resync,
+}
+
+/// Which way a skill goes: the four ways a dwarf can step
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Direction {
+    /// The step it takes, as (dx, dy)
+    pub fn step(self) -> (i32, i32) {
+        match self {
+            Direction::Up => (0, -1),
+            Direction::Down => (0, 1),
+            Direction::Left => (-1, 0),
+            Direction::Right => (1, 0),
+        }
+    }
 }
 
 impl PlayerCommand {

@@ -105,19 +105,38 @@ pub fn melee(f: &mut Fight, attacker: usize, target: usize) {
     if attacker >= f.entities.len() || target >= f.entities.len() || attacker == target {
         return;
     }
-    let landed = blow(f, attacker, target);
+    let landed = blow(f, attacker, target, 100);
     if landed
         && f.entities[target].is_alive()
         && f.entities[attacker].is_alive()
         && items::proc(&f.entities[attacker], f.registry, Effect::ExtraSwing)
     {
-        blow(f, attacker, target);
+        blow(f, attacker, target, 100);
     }
 }
 
-/// One blow, with everything the attacker's and the target's items do about it.
-/// Returns true if it landed (a glass of milk didn't spill it).
-fn blow(f: &mut Fight, a: usize, t: usize) -> bool {
+/// A skill's blow: one blow from `attacker` at `power_percent` of a normal one, with all its
+/// items, but never a rage snack's second swing. Returns true if it landed.
+pub fn skill_blow(f: &mut Fight, attacker: usize, target: usize, power_percent: u32) -> bool {
+    if attacker >= f.entities.len() || target >= f.entities.len() || attacker == target || !f.entities[target].is_alive() {
+        return false;
+    }
+    blow(f, attacker, target, power_percent)
+}
+
+/// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`)
+pub fn stun(f: &mut Fight, t: usize) {
+    if !f.entities[t].is_alive() {
+        return;
+    }
+    f.entities[t].statuses.stunned = true;
+    let text = format!("{} is stunned", f.name(t));
+    f.effect("stun", text, t, None, Some("Stunned!"));
+}
+
+/// One blow, at `power_percent` of the attacker's attack, with everything the attacker's and
+/// the target's items do about it. Returns true if it landed (a glass of milk didn't spill it).
+fn blow(f: &mut Fight, a: usize, t: usize, power_percent: u32) -> bool {
     let reg = f.registry;
     let mut rng = rand::thread_rng();
 
@@ -148,7 +167,7 @@ fn blow(f: &mut Fight, a: usize, t: usize) -> bool {
             bonus += h.total();
         }
     }
-    base *= 1.0 + bonus / 100.0;
+    base *= (1.0 + bonus / 100.0) * power_percent as f32 / 100.0;
 
     // Crit: the attacker's own chance plus its items'
     let crit_chance = (attacker.crit_chance_percent + items::bonus_crit(attacker, reg)).min(100);
@@ -582,7 +601,7 @@ mod tests {
     fn registry(objects: Vec<GameObject>) -> GameObjectRegistry {
         let mut objects = objects;
         objects.push(GameObject { id: "gold".into(), name: "Gold".into(), object_type: "gold".into(), walkable: true, ..Default::default() });
-        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default(), lighting: Default::default() })
+        GameObjectRegistry::load_from_config(&GameConfig { game_objects: objects, levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default(), lighting: Default::default(), skills: Default::default() })
     }
 
     /// A dwarf: attack 10, no spread, no crits, 100 health, no defense

@@ -56,6 +56,7 @@
         heal: { color: '#7fe08a', plus: true },
         item: { color: '#ffd23f' },
         wake: { color: '#ffe680', big: true },
+        stun: { color: '#ffe680', big: true },
     };
 
     const LUNGE_PX = 8;
@@ -75,6 +76,8 @@
     // Called with (message, when it lands as a performance.now() time) for each blow queued,
     // so a sound can land with it
     let onBlow = null;
+    // Nothing new starts before this: a skill's blows wait for the dwarf to land (holdUntil)
+    let notBefore = 0;
 
     function now() {
         return performance.now();
@@ -87,7 +90,13 @@
     // When the next unscheduled blow may start: after any blows still playing, so a fast
     // exchange doesn't overlap
     function queueEnd() {
-        return Math.max(now(), ...blows.map(b => b.start + STAGGER_MS), ...effects.map(e => e.start + EFFECT_GAP_MS));
+        return Math.max(now(), notBefore, ...blows.map(b => b.start + STAGGER_MS), ...effects.map(e => e.start + EFFECT_GAP_MS));
+    }
+
+    // Start nothing queued from now on before `t`: a tossed dwarf's or a dashing one's blows
+    // land when they get there
+    function holdUntil(t) {
+        notBefore = t;
     }
 
     // Queue the blows in this update's messages. Returns true if there is anything to play.
@@ -97,14 +106,19 @@
         if (!messages) return false;
         const byId = new Map((entities || []).map(e => [e.id, e]));
         let start = queueEnd();
+        const landingAt = start;
         let added = false;
         for (const m of messages) {
             if (!m.attacker_id || !m.target_id || !m.target_pos) continue;
             const pos = { x: m.target_pos[0], y: m.target_pos[1] };
             const scheduled = scheduleFor(m);
+            // A toss's landing or a slam's ram: no swing, the hit lands the moment the body
+            // arrives (all of a landing's hits at once)
+            const landing = m.effect === 'landing' || m.effect === 'ram';
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
-            const dir = attacker ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
+            const dir = attacker && !landing ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             const blow = {
+                landing,
                 attackerId: m.attacker_id,
                 targetId: m.target_id,
                 dir,
@@ -114,14 +128,14 @@
                 died: m.target_died === true,
                 spilled: m.effect === 'spilled',
                 floatText: m.float_text || null,
-                start: scheduled ? scheduled.start : start,
+                start: scheduled ? scheduled.start : landing ? landingAt : start,
             };
             blows.push(blow);
             // When it lands, so what it set off can follow it (addEffects), and its sound with it
             m._contact = contactTime(blow);
             if (onBlow) onBlow(m, m._contact);
             added = true;
-            if (!scheduled) start += STAGGER_MS;
+            if (!scheduled && !landing) start += STAGGER_MS;
         }
         return added;
     }
@@ -129,7 +143,7 @@
     // Queue what items did, in message order: each right after the blow before it (or now),
     // a beat apart. Call after add() has scheduled those blows. Returns true if any.
     function addEffects(messages) {
-        let cursor = now();
+        let cursor = Math.max(now(), notBefore);
         let last = -Infinity;
         let added = false;
         for (const m of messages || []) {
@@ -138,6 +152,7 @@
                 continue;
             }
             if (!m.effect || !m.target_pos || m.attacker_id) continue;
+            if (m.float_text == null && m.damage == null) continue;  // only for the log (a toss)
             const style = EFFECT_STYLE[m.effect] || { color: '#ffffff' };
             const start = Math.max(cursor, last + EFFECT_GAP_MS);
             last = start;
@@ -195,7 +210,7 @@
     }
 
     function contactTime(b) {
-        return b.start + LUNGE_MS * CONTACT;
+        return b.landing ? b.start : b.start + LUNGE_MS * CONTACT;
     }
 
     function endTime(b) {
@@ -215,7 +230,7 @@
     function pose(entityId, t = now()) {
         const p = { dx: 0, dy: 0, angle: 0, flash: 0 };
         for (const b of blows) {
-            if (b.attackerId === entityId) {
+            if (b.attackerId === entityId && !b.landing) {
                 const u = (t - b.start) / LUNGE_MS;
                 if (u > 0 && u < 1) {
                     const out = Math.sin(Math.PI * u);  // 0 -> 1 -> 0
@@ -530,5 +545,5 @@
         onBlow = fn;
     }
 
-    window.HitEffects = { add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
+    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();

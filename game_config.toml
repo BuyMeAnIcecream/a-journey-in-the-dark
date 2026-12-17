@@ -544,6 +544,7 @@ crit_damage_percent = 200
 speed = 0.9
 xp = 10
 potion_drop_percent = 15
+heavy = true
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -592,6 +593,7 @@ gold_min = 4
 gold_max = 9
 xp = 6
 potion_drop_percent = 15
+heavy = true
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -687,6 +689,42 @@ object_type = "anvil"
 walkable = false
 monster = false
 sprite_sheet = "features.png"
+[[game_objects.sprites]]
+x = 2
+y = 0
+
+
+[[game_objects]]
+id = "training_dummy"
+name = "Training dummy"
+object_type = "dummy"
+walkable = false
+monster = false
+sprite_sheet = "training.png"
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
+id = "toss"
+name = "Toss"
+object_type = "skill"
+walkable = false
+description = "Throw whoever is next to you into a crowd of monsters. Dwarves are surprisingly aerodynamic if you hold them by the beard."
+sprite_sheet = "training.png"
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+
+[[game_objects]]
+id = "slam"
+name = "Shoulder slam"
+object_type = "skill"
+walkable = false
+description = "Charge and ram the first monster in your way. Nothing in the way? Then it's just a very confident jog."
+sprite_sheet = "training.png"
 [[game_objects.sprites]]
 x = 2
 y = 0
@@ -1247,6 +1285,8 @@ shop_weight = 2
 gamble_weight = 2
 shrine_weight = 1
 anvil_weight = 2
+dummy_weight = 2
+dummy_price = 20
 mimic_percent = 20
 shop_items = 3
 anvil_items = 1
@@ -1263,3 +1303,11 @@ base_light = "#B8C0E8"
 light_steps = 16
 edge_dark = 0.15
 void_color = "#1C1433"
+
+[skills]
+toss_reach = 4
+toss_damage_percent = 100
+toss_cooldown = 6
+slam_reach = 4
+slam_damage_percent = 120
+slam_cooldown = 8

@@ -168,6 +168,7 @@ async function loadGameConfig() {
         const response = await fetch('/api/config');
         gameConfig = await response.json();
         
+        window.Skills.setObjects(gameConfig.game_objects);
         // Build sprite lookup map
         if (gameConfig.game_objects) {
             for (const obj of gameConfig.game_objects) {
@@ -775,6 +776,8 @@ function drawUi() {
         };
     });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
+    const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
+    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, me && characterSquare(me));
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
@@ -960,7 +963,16 @@ function itemSlot(id, count, broken, about) {
 // Play what happened since the last update: first any blows the players struck, then the
 // monster phase step by step, each monster's blows landing in time with its moves.
 // Returns true if there is anything to animate.
-function playRound(messages, steps, entities) {
+function playRound(messages, allSteps, entities) {
+    // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
+    // as the dwarf gets there
+    const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
+    const steps = allSteps.filter(s => !window.MonsterSteps.isSkillMove(s));
+    if (lead.length > 0) {
+        const { hitAt } = window.MonsterSteps.lead(lead);
+        window.HitEffects.holdUntil(hitAt);
+    }
+
     // Pair each monster attack step with its blow message, in order
     const unpaired = messages.slice();
     const paired = new Map();  // message -> attack step
@@ -985,12 +997,12 @@ function playRound(messages, steps, entities) {
     const levelUpAt = window.HitEffects.queueEnd();
     if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
     playMessageSounds(messages, levelUpAt);
-    if (steps.length === 0) return playing;
+    if (steps.length === 0) return playing || lead.length > 0;
     // While nobody is fighting, the monsters get a round with each step someone takes, so
     // their hops have to fit between two steps or the next round cuts them off mid-air
     const exploring = !(gameState.players || []).some(p => p.is_alive && p.in_fight);
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd(),
-        exploring ? EXPLORING_HOPS_MS : null);
+        exploring ? EXPLORING_HOPS_MS : null, lead.length > 0);
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
@@ -1165,6 +1177,7 @@ async function handleGameStateUpdate(newGameState) {
     // Combat, level events and the like go to the log, and the blows and steps play out
     if (gameState.messages.length > 0) window.GameConsole.processMessages(gameState.messages);
     window.OwnSteps.update(gameState, myPlayerId);
+    window.Skills.update(gameState, myPlayerId);
     if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities) || window.OwnSteps.active()) {
         startAnimationLoop();
     }
@@ -1418,9 +1431,17 @@ function updateControlsHint() {
     if (!el) return;
     const key = k => `<kbd>${k}</kbd>`;
     const menu = window.FeatureMenu.hint(gameState, myPlayerId);
+    const aiming = window.Skills.isAiming();
+    const skills = window.Skills.hint(gameState, myPlayerId).map(part => {
+        const label = `${part.keys.map(key).join('')} ${part.label}`;
+        const note = part.note ? ` <span class="need">${part.note}</span>` : '';
+        return `<span class="group">${part.unavailable ? `<span class="unavailable">${label}</span>` : label}${note}</span>`;
+    }).join('');
     let html;
-    if (!menu) {
-        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>`;
+    if (aiming) {
+        html = skills;
+    } else if (!menu) {
+        html = `<span class="group">${key('W')}${key('A')}${key('S')}${key('D')} or arrows to move</span><span class="group">${key('Space')} Wait</span>${skills}`;
     } else {
         const note = menu.note ? ` <span class="need">${menu.note}</span>` : '';
         const use = menu.ok
@@ -1433,7 +1454,7 @@ function updateControlsHint() {
     if (el.dataset.html === html) return;  // redrawn 8 times a second; only touch the page on a change
     el.dataset.html = html;
     el.innerHTML = html;
-    el.classList.toggle('using-feature', !!menu);
+    el.classList.toggle('using-feature', !!menu || aiming);
 }
 
 // The index of the unspent room feature the move would bump into, or -1
@@ -1533,6 +1554,20 @@ function sendMovementCommand() {
     }
 }
 
+// Send a skill (a toss, or a slam with its direction). In a fight it's our move for the
+// round: it waits for the monsters on screen to finish their steps, like a move does.
+function useSkill(command) {
+    if (window.LevelFlow.busy()) return;
+    const send = () => {
+        if (!isMyTurn() || fightMoveOut()) return;
+        sendCommand(command);
+        if (inFight()) fightMoveSent = { turn: gameState.current_turn, at: performance.now() };
+    };
+    const wait = inFight() ? window.MonsterSteps.busyFor(isOnScreen) : 0;
+    if (wait > 0) setTimeout(send, wait);
+    else send();
+}
+
 function startMovementInterval() {
     if (movementInterval) return; // Already running
     
@@ -1589,6 +1624,15 @@ function setupInputHandlers() {
         const useFeature = (feature, slot) => sendCommand({ action: 'use_feature', feature, slot });
         if (window.FeatureMenu.handleKey(e, gameState, myPlayerId, useFeature)) {
             e.preventDefault();
+            render();
+            return;
+        }
+        // Q tosses; E gets a slam ready and takes the next direction key
+        if (window.Skills.handleKey(e, gameState, myPlayerId, isMyTurn(), useSkill)) {
+            e.preventDefault();
+            stopMovementInterval();
+            keysPressed.clear();
+            updateControlsHint();
             render();
             return;
         }

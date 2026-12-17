@@ -269,6 +269,26 @@
       "label": "Item drop chance % (0 if empty)"
     },
     {
+      "name": "heavy",
+      "field_type": "Option<bool>",
+      "optional": true,
+      "default": "false",
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Heavy (can't be tossed or shoved)"
+    },
+    {
+      "name": "description",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "skill"
+      ],
+      "label": "Description (what it does, then a joke)"
+    },
+    {
       "name": "healing_power",
       "field_type": "Option<u32>",
       "optional": true,

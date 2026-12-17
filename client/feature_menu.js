@@ -1,8 +1,9 @@
-// The menu of a room feature: bump into a vending machine, a gambling machine, a shrine or an
-// anvil and it opens above it. While it is open it takes over the keys and the game waits for
-// you:
+// The menu of a room feature: bump into a vending machine, a gambling machine, a shrine, an
+// anvil or a training dummy and it opens above it. A dummy's menu also shows the skill it
+// teaches: its name and what it does, beside its icon. While it is open it takes over the keys
+// and the game waits for you:
 //   A / D (or Left / Right)   move the selector (a vending machine's items)
-//   Space (or Enter)          buy / pull / pray / trade
+//   Space (or Enter)          buy / pull / pray / trade / learn
 //   Escape                    leave
 // What you can't do right now (too little gold, nothing to trade) is greyed out. Using a
 // feature doesn't use up your turn. With the menu closed, Space is Wait again (in a fight,
@@ -21,6 +22,11 @@
     const FRAME = '#5a5464';      // the edge of the squares you haven't picked
     const SQUARE = '#120f18';     // inside each square
     const DIM = 'rgba(0, 0, 0, 0.6)';  // over the rest of the game while the menu is open
+    const CARD_W = 150;           // the dummy's skill card: its name and what it does
+    const CARD_PAD = 5;
+    const NAME_ROW = 13;
+    const LINE = 10;
+    const TEXT = '#d8d4e0';
 
     let featureIndex = null;      // the open feature's index in state.features, or null
     let selected = 0;
@@ -67,6 +73,15 @@
                     ok: held.some(id => id !== item.object_id), why: 'no item to give',
                 }));
             }
+            case 'dummy':
+                return feature.items.map(item => {
+                    const known = !!me && me.skill === item.object_id;
+                    return {
+                        objectId: item.object_id, text: `${item.price}g`, colour: GOLD,
+                        ok: !known && gold >= item.price,
+                        why: known ? 'you know it already' : `need ${item.price - gold} more gold`,
+                    };
+                });
             case 'gamble':
                 return [{
                     text: `${feature.price}g`, colour: GOLD,
@@ -82,7 +97,7 @@
         }
     }
 
-    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade' };
+    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade', dummy: 'Learn' };
 
     // Called with every new game state: the menu closes once the feature is spent (by you or
     // anyone else), or if you died or are no longer next to it. Whatever we sent has been
@@ -142,18 +157,27 @@
         const me = findMe(state, myId);
         const options = choices(feature, me);
 
-        const width = PAD * 2 + options.length * SLOT + (options.length - 1) * GAP;
-        const height = PAD + SLOT + LABEL_ROW;
+        // A dummy's skill gets a card beside its icon: the skill's name, then what it does
+        const skill = feature.kind === 'dummy' && options[0] ? window.Skills.info(options[0].objectId) : null;
+        ctx.font = '8px monospace';
+        const lines = skill ? wrap(ctx, skill.description, CARD_W - CARD_PAD * 2) : [];
+        const cardHeight = skill ? CARD_PAD * 2 + NAME_ROW + lines.length * LINE : 0;
+
+        const width = PAD * 2 + options.length * SLOT + (options.length - 1) * GAP + (skill ? GAP + CARD_W : 0);
+        const height = PAD + Math.max(SLOT + LABEL_ROW, cardHeight);
         const at = toScreen(feature.x, feature.y);
         const centre = at.x + tile / 2;
         let left = Math.round(centre - width / 2);
         left = Math.max(2, Math.min(W - width - 2, left));
-        // Above the feature, unless you're standing above it (the menu would cover you) or
-        // there's no room; then below it
-        const fitsAbove = at.y - ARROW - height >= 2;
-        const fitsBelow = at.y + tile + ARROW + height <= H - 2;
+        // Above the feature, unless you're standing above it or there's no room; then below it.
+        // Either way it clears both the feature and you, so it never covers your dwarf.
+        const mine = me ? toScreen(me.x, me.y) : at;
+        const aboveTop = Math.min(at.y, mine.y) - ARROW - height;
+        const belowTop = Math.max(at.y, mine.y) + tile + ARROW;
+        const fitsAbove = aboveTop >= 2;
+        const fitsBelow = belowTop + height <= H - 2;
         const above = fitsAbove && !(me && me.y < feature.y && fitsBelow);
-        const top = above ? at.y - ARROW - height : at.y + tile + ARROW;
+        const top = above ? aboveTop : belowTop;
 
         ctx.save();
         ctx.imageSmoothingEnabled = false;
@@ -202,7 +226,41 @@
             ctx.fillText(choice.text, x + SLOT / 2, y + SLOT + 2);
         });
 
+        if (skill) drawCard(ctx, skill, lines, left + PAD + options.length * (SLOT + GAP), top + PAD, cardHeight);
+
         ctx.restore();
+    }
+
+    function drawCard(ctx, skill, lines, x, y, height) {
+        ctx.fillStyle = SQUARE;
+        ctx.fillRect(x, y, CARD_W, height);
+        ctx.strokeStyle = FRAME;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, CARD_W - 1, height - 1);
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = GOLD;
+        ctx.fillText(skill.name, x + CARD_PAD, y + CARD_PAD);
+        ctx.font = '8px monospace';
+        ctx.fillStyle = TEXT;
+        lines.forEach((line, i) => ctx.fillText(line, x + CARD_PAD, y + CARD_PAD + NAME_ROW + i * LINE));
+    }
+
+    // `text` broken into lines no wider than `width` at the context's font
+    function wrap(ctx, text, width) {
+        const lines = [];
+        let line = '';
+        for (const word of text.split(' ')) {
+            const next = line ? `${line} ${word}` : word;
+            if (line && ctx.measureText(next).width > width) {
+                lines.push(line);
+                line = word;
+            } else {
+                line = next;
+            }
+        }
+        if (line) lines.push(line);
+        return lines;
     }
 
     // What the key hint under the game should say: null while the menu is closed, otherwise
@@ -219,6 +277,7 @@
             gamble: `a chance of an item (${feature.prizes_left} left); the price doubles`,
             shrine: `give ${feature.price}% of your max health for a random blessing`,
             anvil: 'takes a random item of yours',
+            dummy: me && me.skill ? `in place of ${window.Skills.info(me.skill).name}` : 'your first skill',
         };
         return {
             verb: VERBS[feature.kind] || 'Use',

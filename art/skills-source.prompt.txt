@@ -1,0 +1,15 @@
+Gemini app, chat "Roguelike Pixel Art", with art/style-reference.png attached. A first round of ideas: three versions of each icon to pick from.
+
+Now two skill icons for the same game, three versions of each to choose from, in exactly the style and palette of the attached sprites: few big flat pixels, no outline, one flat colour with one solid shade per material, gold (#E8C547) and bone (#F2EEE2) accents because a player uses these. A grid of 3 columns and 2 rows, every cell exactly 16 by 16 art pixels, so the whole picture is 48 by 32 big pixels on flat magenta (#FF00FF), every art pixel drawn as the same large square block. Each icon fills most of its cell, centered. No text, no labels, no shadows, no frames, no arrows, no speed lines, no dotted trails.
+
+Row 1, the skill "Toss" (a dwarf throws a friend at the monsters), three catapults:
+1. a small wooden catapult, its arm swung up, a dwarf curled in the bucket at the top (only a steel helmet and a big white beard show).
+2. the same catapult a moment later: its arm has stopped upright and the dwarf has just left the bucket, flying above it, arms and legs flung out, beard streaming.
+3. a squat dwarven catapult of pale stone and dark steel with gold trim, cocked low, a dwarf sitting in its bucket ready to go.
+
+Row 2, the skill "Shoulder slam" (a dwarf charges shoulder first into a monster), a heavy shoulder plate dashing to the left:
+4. a big rounded steel shoulder plate with a gold rim, two fading copies of it trailing behind to the right, each paler and more see-through, like afterimages.
+5. the same shoulder plate with small puffs of dust kicked up behind it, low along the ground.
+6. the same shoulder plate hitting a broken stone block on the left, a few stone chips flying off, one fading afterimage behind it.
+
+Gemini drew it at 52 big pixels per art pixel (2496 by 1664). art/skills-source.png is that picture as shown in the chat, captured from the screen (the "Edit" button sits in its top right corner); art/skills-16-source.png is it read back at 48 by 32, one sample from the middle of each art pixel, snapped to the palette, with the button cleared. Picked: slam 4 (mirrored by tools/draw_training.py so the charge runs left to right). The catapults are still to choose.

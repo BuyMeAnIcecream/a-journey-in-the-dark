@@ -52,6 +52,16 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item_drop_percent: Option<u32>,  // Chance this monster leaves an item when killed (0 when missing)
+    /// Too big to throw or shove: Toss won't grab it and Shoulder slam stuns it without moving
+    /// it (trolls, the Warchief). See docs/design/skills.md. False when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heavy: Option<bool>,
+    /// What a skill does, shown at the training dummy that teaches it: plain words, then a
+    /// short joke, like an item's description
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one

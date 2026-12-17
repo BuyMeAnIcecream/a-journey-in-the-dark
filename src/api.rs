@@ -62,6 +62,17 @@ pub struct EntityData {
     /// A monster sleeping in an alcove (see `Entity::asleep`)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asleep: bool,
+    /// Knocked silly by a skill: it loses its next action
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned: bool,
+    /// The skill this dwarf has learned (left out until they learn one)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<crate::entity::Skill>,
+    /// Fight rounds before this dwarf can toss or slam again (left out when ready)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub toss_cooldown: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub slam_cooldown: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -204,6 +215,10 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 bleeding: entity.statuses.bleed.as_ref().map_or(0, |b| b.stacks),
                 chilled: entity.statuses.chill.is_some(),
                 asleep: entity.asleep,
+                stunned: entity.statuses.stunned,
+                skill: entity.skill,
+                toss_cooldown: entity.cooldowns.toss,
+                slam_cooldown: entity.cooldowns.slam,
             }
         })
         .collect();

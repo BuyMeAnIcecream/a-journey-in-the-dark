@@ -1,7 +1,7 @@
 # Rooms
 
-Status: implemented (December 2026): the vending machine, gambling machine, shrine, anvil
-and mimic.
+Status: implemented (December 2026): the vending machine, gambling machine, shrine, anvil,
+training dummy and mimic.
 
 Rooms used to hold only monsters, chests and, in half the dungeons, one vending machine.
 Now most rooms have a **feature**: something to use that turns gold or health into items or
@@ -12,9 +12,9 @@ copies, see [items.md](items.md)).
 ## Where they stand
 
 - **85% of rooms get one feature** (`percent` in `[room_features]`), its kind picked by weight:
-  vending machines, gambling machines and anvils 2 each, shrines 1 (`shop_weight`,
-  `gamble_weight`, `anvil_weight`, `shrine_weight`), so about one feature in seven is a shrine,
-  roughly one shrine every depth or two. A weight of 0 leaves a kind out. A room never has two. Chests are placed apart from this, so a room can
+  vending machines, gambling machines, anvils and training dummies 2 each, shrines 1
+  (`shop_weight`, `gamble_weight`, `anvil_weight`, `dummy_weight`, `shrine_weight`), so about
+  one feature in nine is a shrine, roughly one shrine every depth or two. A weight of 0 leaves a kind out. A room never has two. Chests are placed apart from this, so a room can
   have a feature and a chest.
 - A feature stands on open floor: all 8 squares around it are floor, with nothing solid on
   them, so it never blocks a corridor or doorway and there's always a side to use it from.
@@ -22,7 +22,8 @@ copies, see [items.md](items.md)).
   3 squares from where the party starts.
 - Features are solid: monsters walk around them. A vending machine's square opens up once it
   has sold its item (the item drops onto it).
-- Each kind is a GameObject whose `object_type` names it: `shop`, `gamble`, `shrine`, `anvil`.
+- Each kind is a GameObject whose `object_type` names it: `shop`, `gamble`, `shrine`, `anvil`,
+  `dummy`.
   A kind the config has no object for never turns up.
 
 ## Using one
@@ -40,6 +41,7 @@ update's `features`. The server checks you're next to it and can pay.
 | Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
 | Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
 | Anvil | Trade for its one item | one random item of yours | as often as you have items |
+| Training dummy | Learn its one skill, in place of yours | 20 gold (`dummy_price`) | never runs out |
 
 ### Gambling machine
 
@@ -71,6 +73,14 @@ shrine up for everyone; it stays in the room, dimmed.
 It offers one item (`anvil_items`). Trade and it takes one copy of a random item you carry,
 never a copy of the one it offers, and gives you its item. It never runs out, so you can feed
 it your odds and ends to grow that stack. With nothing else to give, the choice is greyed out.
+
+### Training dummy
+
+It teaches one skill, picked at random when the depth is made from the objects with
+`object_type = "skill"` (Toss and Shoulder slam). Its menu shows the skill's icon and price
+beside a card with its name and `description`. Learning it replaces the skill you had; a dwarf
+has one at a time. It won't sell you the skill you already have, and it never runs out, so
+your friend can learn from it too. The skills themselves are in [skills.md](skills.md).
 
 ## Mimics
 

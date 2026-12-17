@@ -6,6 +6,7 @@
 //!     cargo run --release -- sim --give glass_of_milk:5  # start every dwarf with 5 milks
 //!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
 //!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
+//!     cargo run --release -- sim --no-skills            # the bot never tosses or slams
 //!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
@@ -19,12 +20,12 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use crate::config::GameConfig;
-use crate::entity::EntityController;
+use crate::entity::{EntityController, Skill};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
 use crate::items;
-use crate::message::{GameMessage, PlayerCommand};
+use crate::message::{Direction, GameMessage, PlayerCommand};
 
 /// Give up on a run after this many bot actions in all (a bot stuck somewhere)
 const MAX_ACTIONS: u32 = 40_000;
@@ -42,6 +43,8 @@ pub struct Options {
     pub config: String,
     /// Feature kinds the bot never uses, to measure what each one is worth
     pub skip: Vec<FeatureKind>,
+    /// The bot never tosses or slams, to measure what the skills are worth
+    pub no_skills: bool,
 }
 
 impl Options {
@@ -54,6 +57,7 @@ impl Options {
             csv: None,
             config: "game_config.toml".into(),
             skip: Vec::new(),
+            no_skills: false,
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
@@ -64,10 +68,11 @@ impl Options {
                 "--threads" => o.threads = value()?.parse().map_err(|_| "--threads takes a number")?,
                 "--csv" => o.csv = Some(value()?),
                 "--config" => o.config = value()?,
+                "--no-skills" => o.no_skills = true,
                 "--skip" => {
                     for name in value()?.split(',') {
                         let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
-                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil"))?;
+                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil, dummy"))?;
                         o.skip.push(kind);
                     }
                 }
@@ -130,6 +135,9 @@ struct Run {
     kite_steps: u32,
     /// Steps out into open floor to be surrounded (see `seek_crowd`)
     crowd_steps: u32,
+    /// Skills the bot used (see `use_skill`)
+    tosses: u32,
+    slams: u32,
 }
 
 /// One bot move
@@ -139,6 +147,10 @@ enum Act {
     /// offers items
     Use(usize, usize),
     Stairs,
+    /// Throw whoever stands next to us at the biggest crowd in reach
+    Toss,
+    /// Shoulder slam in direction (dx, dy)
+    Slam(i32, i32),
 }
 
 pub fn main(args: &[String]) {
@@ -220,7 +232,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         let mut acted = false;
         for p in 0..opts.players {
             let id = format!("bot{p}");
-            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE, &opts.skip) else { continue };
+            let Some(act) = choose(&g, &id, on_depth >= DEPTH_PATIENCE, opts) else { continue };
             let depth_before = g.level;
             let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
@@ -229,6 +241,14 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
                 Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
                 Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
+                Act::Toss => {
+                    run.tosses += 1;
+                    g.handle_command(&PlayerCommand::Toss, &id)
+                }
+                Act::Slam(dx, dy) => {
+                    run.slams += 1;
+                    g.handle_command(&PlayerCommand::Slam { direction: direction(dx, dy) }, &id)
+                }
             };
             // A dwarf in a fight with nowhere to step (teammates all around) waits instead, so
             // the round can go on
@@ -299,6 +319,7 @@ fn use_feature(g: &mut GameState, run: &mut Run, id: &str, feature: usize, slot:
     let gold_paid = match kind {
         FeatureKind::Shop => f.items.get(slot).map_or(0, |i| i.price),
         FeatureKind::Gamble => f.price,
+        FeatureKind::Dummy => f.items.get(slot).map_or(0, |i| i.price),
         FeatureKind::Shrine | FeatureKind::Anvil => 0,
     };
     let held = |g: &GameState| players(g).find(|e| e.id == id).map_or(0, |e| e.items.values().sum::<u32>());
@@ -328,7 +349,14 @@ fn stuck_report(g: &GameState) -> String {
     let _ = writeln!(s, "  features {:?}", g.features.iter().map(|f| (f.kind, f.x, f.y, f.spent)).collect::<Vec<_>>());
     for id in g.entities.iter().filter(|e| e.controller == EntityController::Player && e.is_alive()).map(|e| e.id.clone()) {
         let _ = writeln!(s, "  {id}: in fight {}, acted {}, choice {}", g.in_fight(&id), g.players_acted_this_turn.contains(&id),
-            match choose(g, &id, true, &[]) { Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"), Some(Act::Use(f, i)) => format!("use {i} at {f}"), Some(Act::Stairs) => "stairs".into(), None => "none".into() });
+            match use_skill(g, &id).or_else(|| choose_with(g, &id, true, &[], false)) {
+                Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"),
+                Some(Act::Use(f, i)) => format!("use {i} at {f}"),
+                Some(Act::Stairs) => "stairs".into(),
+                Some(Act::Toss) => "toss".into(),
+                Some(Act::Slam(dx, dy)) => format!("slam {dx},{dy}"),
+                None => "none".into(),
+            });
     }
     s
 }
@@ -365,6 +393,15 @@ fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
     )
 }
 
+fn direction(dx: i32, dy: i32) -> Direction {
+    match (dx, dy) {
+        (0, -1) => Direction::Up,
+        (0, 1) => Direction::Down,
+        (-1, 0) => Direction::Left,
+        _ => Direction::Right,
+    }
+}
+
 fn step_command(dx: i32, dy: i32) -> PlayerCommand {
     match (dx, dy) {
         (0, -1) => PlayerCommand::MoveUp { exploring: false },
@@ -388,8 +425,8 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
             _ => {}
         }
         let Some(damage) = m.damage else { continue };
-        if m.attacker_id.is_some() && effect.is_none() {
-            // A blow
+        if m.attacker_id.is_some() && matches!(effect, None | Some("landing" | "ram")) {
+            // A blow (a toss's landing and a slam's ram are blows too)
             if is_player(&m.attacker_id) && !is_player(&m.target_id) {
                 let key = if m.is_crit == Some(true) { "crit" } else { "blow" };
                 *run.dealt.entry(key.into()).or_default() += damage as u64;
@@ -414,9 +451,14 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
 
 /// What `id` does next, or None if they're dead or can't do anything right now (they took
 /// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
-fn choose(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind]) -> Option<Act> {
+fn choose(g: &GameState, id: &str, hurry: bool, opts: &Options) -> Option<Act> {
+    if !opts.no_skills {
+        if let Some(skill) = use_skill(g, id) {
+            return Some(skill);
+        }
+    }
     // Walk around potions we don't need yet; if that leaves nothing to do, walk over them
-    choose_with(g, id, hurry, skip, true).or_else(|| choose_with(g, id, hurry, skip, false))
+    choose_with(g, id, hurry, &opts.skip, true).or_else(|| choose_with(g, id, hurry, &opts.skip, false))
 }
 
 fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_potions: bool) -> Option<Act> {
@@ -521,6 +563,25 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
     paths.toward(&monster_spots, usize::MAX).or_else(|| paths.toward(&chests, usize::MAX))
 }
 
+/// A skill worth using now, in a fight: a toss that lands among two or more monsters, or a
+/// slam that stuns one. Out of a fight the bot just walks.
+fn use_skill(g: &GameState, id: &str) -> Option<Act> {
+    if !g.in_fight(id) {
+        return None;
+    }
+    let idx = g.entities.iter().position(|e| e.id == id && e.is_alive())?;
+    let me = &g.entities[idx];
+    if me.skill == Some(Skill::Toss) && me.cooldowns.toss == 0 && g.toss_crowd(idx).is_some_and(|crowd| crowd >= 2) {
+        return Some(Act::Toss);
+    }
+    if me.skill == Some(Skill::Slam) && me.cooldowns.slam == 0 {
+        if let Some(&(dx, dy)) = DIRS.iter().find(|&&d| g.slam_would_stun(idx, d)) {
+            return Some(Act::Slam(dx, dy));
+        }
+    }
+    None
+}
+
 /// Pray only at this share of max health or more: the shrine takes 40% of current health
 const PRAY_ABOVE_PERCENT: u32 = 75;
 /// A copy in a stack is worth this much more than a lone one, to the bot
@@ -615,6 +676,8 @@ fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 /// - shrine: pray only when nearly healthy, since it costs a share of current health
 /// - anvil: trade only for an item clearly worth more than what the anvil may take (see
 ///   `worth`), counting the stacks it may break
+/// - training dummy: learn its skill with none yet; alone, swap Toss for Slam, since a toss
+///   needs a crowd next to you that a lone dwarf rarely has
 fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
     if f.spent {
         return None;
@@ -648,6 +711,17 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
             })
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(slot, _)| slot),
+        FeatureKind::Dummy => {
+            let offer = f.items.first()?;
+            let teaches = Skill::from_id(&offer.object_id)?;
+            let alone = players(g).count() == 1;
+            let wanted = match me.skill {
+                None => true,
+                Some(Skill::Toss) => alone && teaches == Skill::Slam,
+                Some(Skill::Slam) => false,
+            };
+            (wanted && offer.price <= me.gold).then_some(0)
+        }
     }
 }
 
@@ -837,9 +911,11 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     let _ = writeln!(out, "  blows {:.0}, {:.1}% of them with 2+ monsters around; kiting steps {:.1}, steps into the open {:.1}",
         per(&|r| r.blows as f64), pct(runs.iter().map(|r| r.crowd_blows as usize).sum(), blows as usize),
         per(&|r| r.kite_steps as f64), per(&|r| r.crowd_steps as f64));
+    let _ = writeln!(out, "  tosses {:.1}, slams {:.1}{}", per(&|r| r.tosses as f64), per(&|r| r.slams as f64),
+        if opts.no_skills { " (skills off)" } else { "" });
     let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
-    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}{}",
-        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"),
+    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}, skills learned {:.2}{}",
+        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"), used("dummy"),
         if opts.skip.is_empty() { String::new() } else {
             format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
         });
