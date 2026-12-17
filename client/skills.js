@@ -23,7 +23,6 @@
         w: 'up', s: 'down', a: 'left', d: 'right',
     };
     const ARROW_COLOR = '#ffd23f';
-    const SLOT_INSIDE = 60;  // the skill slot's width inside its border (index.html)
     const PULSE_MS = 700;
     const STAR_COLOR = '#ffe680';
     const STAR_MS = 1100;   // one turn of the stars round a stunned head
@@ -81,7 +80,8 @@
             about.textContent = 'Training dummies teach them, for a little gold.';
             return;
         }
-        showMenuIcon(el, skill, SLOT_INSIDE);
+        // Drawn half as big again as in the game, like the items
+        showSprite(el, getSpriteInfo(skill), MENU_ICON_ZOOM, 6, 6);
         const badge = document.createElement('kbd');
         badge.textContent = KEY_OF[skill];
         const name = document.createElement('b');

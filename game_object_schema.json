@@ -309,39 +309,6 @@
       "label": "Shop price (gold)"
     },
     {
-      "name": "menu_sprite_sheet",
-      "field_type": "Option<String>",
-      "optional": true,
-      "default": null,
-      "show_for_types": [
-        "item",
-        "skill"
-      ],
-      "label": "Menu icon sheet"
-    },
-    {
-      "name": "menu_sprite_x",
-      "field_type": "Option<u32>",
-      "optional": true,
-      "default": null,
-      "show_for_types": [
-        "item",
-        "skill"
-      ],
-      "label": "Menu icon X"
-    },
-    {
-      "name": "menu_sprite_y",
-      "field_type": "Option<u32>",
-      "optional": true,
-      "default": null,
-      "show_for_types": [
-        "item",
-        "skill"
-      ],
-      "label": "Menu icon Y"
-    },
-    {
       "name": "sprites",
       "field_type": "Vec<SpriteCoord>",
       "optional": false,
