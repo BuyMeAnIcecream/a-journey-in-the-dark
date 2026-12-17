@@ -247,14 +247,20 @@ the game mirrors a sprite to face right.
 
 ## Pixels
 
-- **16 art pixels per tile, everywhere.** Every sprite, tile, icon and piece of decor is drawn
-  at 16×16 per tile, and each art pixel shows as a 2×2 block on the game's 32-pixel grid. Mixed
-  pixel sizes made the old art look off, so nothing is drawn at 32, and nothing at 32 is shrunk
-  down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has to be
-  suggested rather than defined; at 32 every empty spot invites another buckle.
+- **16 art pixels per tile, for the world.** Characters, tiles, decor and room features are
+  drawn at 16×16 per tile, and each art pixel shows as a 2×2 block on the game's 32-pixel grid.
+  Mixed pixel sizes made the old art look off, so new world art is drawn at 16, and nothing at
+  32 is shrunk down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has
+  to be suggested rather than defined; at 32 every empty spot invites another buckle.
+- **Item icons, the Toss icon and the flames are drawn at 32.** The seventeen item icons
+  (`item_icons.png`), the Toss icon (`training.png`; the Shoulder slam icon beside it is at 16)
+  and the flames (`flames.png`) use the whole 32-pixel grid, one pixel of the sheet to each art
+  pixel. They are the finest art in the game: the side panels and the skill slot show the icons
+  at 1.5× (48 pixels), and the room menus at full size. An icon "finer than the game's" has to
+  beat 32, not 16; 24-pixel menu icons were tried and looked worse.
 - **Sizes, in art pixels:** a dwarf 14 tall, an orc squire 11 or 12, an orc warrior 14 to 16
-  (a warchief can overflow his tile), an item icon within 12×12 so it has a margin, big decor
-  2 to 4 tiles (32 to 64 art pixels).
+  (a warchief can overflow his tile), an item icon most of its 32×32 square (the slot's frame
+  is its margin), big decor 2 to 4 tiles (32 to 64 art pixels).
 - **No outlines.** Not on anything, characters included; shapes are separated by color
   and value.
 - **Flat areas, few shades.** Each material has a base color, one shadow, and a highlight
