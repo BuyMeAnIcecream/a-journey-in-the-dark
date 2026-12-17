@@ -252,6 +252,13 @@ the game mirrors a sprite to face right.
   pixel sizes made the old art look off, so nothing is drawn at 32, and nothing at 32 is shrunk
   down to 16 (shrinking leaves mushy pixels). 16 is small enough that a shape has to be
   suggested rather than defined; at 32 every empty spot invites another buckle.
+- **Menu art is the one exception: 32 art pixels a square.** The side panels, the skill slot
+  and the room menus show items, skills and your portrait bigger than the view does, so their
+  art is drawn at 32, one sheet pixel to each art pixel, and fills most of its square (the
+  slot's frame is its margin). Today that's the item icons (`item_icons.png`) and the Toss icon
+  (`training.png`). The item icons also stand in for the items on the floor for now; that use is
+  old-look art and gets a 16 redraw like the rest, while the menu keeps the 32 drawing. A
+  24-pixel version of the menu icons was tried and came out muddier than the 32.
 - **Sizes, in art pixels:** a dwarf 14 tall, an orc squire 11 or 12, an orc warrior 14 to 16
   (a warchief can overflow his tile), an item icon within 12×12 so it has a margin, big decor
   2 to 4 tiles (32 to 64 art pixels).
