@@ -12,6 +12,12 @@ Every merge into `main` deploys to Railway and ends the games people are playing
   `main`, opened only when the user asks for a release, and merged with a merge commit
   (`gh pr merge --merge`), never squash or rebase.
 - Don't deploy with `railway up`; Railway builds `main` on its own.
+- The version (`version` in `Cargo.toml`, shown in the page's corner) is bumped by hand, once
+  per release, never in a feature or fix PR. When the user asks for a release, first open a PR
+  into `dev` titled `chore: version X.Y.Z` that changes `Cargo.toml` and the `Cargo.lock` that
+  `cargo build` updates, then title the release PR `Release X.Y.Z`. While it's 0.x: the middle
+  number when players can see something new or different (a feature, content, a rule, balance),
+  the last number when the release only fixes things. Going to 1.0 is the user's call.
 - The README's "Branches and releases" section is the same process for people.
 
 ## Before you call a change done
