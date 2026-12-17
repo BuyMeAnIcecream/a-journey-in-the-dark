@@ -11,7 +11,8 @@
 // choices and sends the one you pick. It is drawn on its own canvas above the lighting, so the
 // dark never hides it.
 (function () {
-    const SLOT = 34;              // one choice's box, in canvas pixels
+    const SLOT = 28;              // one choice's box, in canvas pixels: a menu icon and its edge
+    const ICON = 24;              // a menu icon's size: one canvas pixel to each of its art pixels
     const GAP = 6;
     const PAD = 6;
     const HEADER = 14;            // the name of what's picked, over the choices
@@ -214,7 +215,7 @@
 
         const first = left + Math.round((width - slotsWidth) / 2);
         options.forEach((option, i) => {
-            drawChoice(ctx, option, i === selected, first + i * (SLOT + GAP), top + PAD + HEADER, tile, sprite, about);
+            drawChoice(ctx, option, i === selected, first + i * (SLOT + GAP), top + PAD + HEADER, sprite, about);
         });
         if (skill) drawCard(ctx, skill, lines, first + options.length * (SLOT + GAP), top + PAD + HEADER, cardHeight);
         ctx.restore();
@@ -297,7 +298,7 @@
 
     // One choice: its square (edged in the item's rarity, gold when picked), what's in it, and
     // its price under it. What you can't take is greyed.
-    function drawChoice(ctx, choice, chosen, x, y, tile, sprite, about) {
+    function drawChoice(ctx, choice, chosen, x, y, sprite, about) {
         const info = choice.objectId ? about(choice.objectId) : null;
         ctx.fillStyle = SQUARE;
         ctx.fillRect(x, y, SLOT, SLOT);
@@ -311,14 +312,15 @@
 
         const s = choice.objectId && sprite(choice.objectId);
         if (s && s.sheet && s.sheet.complete) {
+            const inset = (SLOT - ICON) / 2;
             ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
-            ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
+            ctx.drawImage(s.sheet, s.sx, s.sy, s.cell, s.cell, x + inset, y + inset, ICON, ICON);
             ctx.filter = 'none';
         } else if (!choice.objectId) {
             // A gamble or a blessing: you don't know what you'll get
             ctx.font = `bold 20px ${FONT}`;
             ctx.fillStyle = choice.ok ? choice.colour : MUTED;
-            ctx.fillText('?', x + SLOT / 2, y + 7);
+            ctx.fillText('?', x + SLOT / 2, y + (SLOT - 20) / 2);
         }
 
         ctx.font = `bold 10px ${FONT}`;
