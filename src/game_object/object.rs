@@ -100,6 +100,18 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,  // Squares tall a monument's picture is: what's above its depth rises over the squares behind (1 when missing)
+    /// An item's or skill's icon in the side panels and the skill slot: a finer drawing than the
+    /// one in the game (24 art pixels a square), in this sheet in assets/ at these squares.
+    /// Without one the menus show the game's own sprite.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_sprite_sheet: Option<String>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_sprite_x: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_sprite_y: Option<u32>,
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

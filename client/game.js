@@ -812,12 +812,29 @@ function fitView() {
 // Show a sprite as the picture of a page element (a portrait, an item slot): `zoom` page
 // pixels to each pixel of the sheet, shifted by `dx`, `dy`. Pixel art stays sharp
 // (`image-rendering: pixelated` on the element).
-function showSprite(el, info, zoom, dx = 0, dy = 0) {
+function showSprite(el, info, zoom, dx = 0, dy = 0, cell = SPRITE_SHEET_TILE_SIZE) {
     loadSpriteSheet(info.sprite_sheet).then(sheet => {
         el.style.backgroundImage = `url(${sheet.src})`;
         el.style.backgroundSize = `${sheet.naturalWidth * zoom}px ${sheet.naturalHeight * zoom}px`;
-        el.style.backgroundPosition = `${dx - info.sprite_x * SPRITE_SHEET_TILE_SIZE * zoom}px ${dy - info.sprite_y * SPRITE_SHEET_TILE_SIZE * zoom}px`;
+        el.style.backgroundPosition = `${dx - info.sprite_x * cell * zoom}px ${dy - info.sprite_y * cell * zoom}px`;
     }).catch(() => {});
+}
+
+// An item's or skill's icon in a page element `inside` page pixels across (inside its
+// border), centred. The menus have their own finer drawing, 24 art pixels a square shown at
+// exactly 2x so every art pixel is the same size; an object without one shows its game sprite.
+const MENU_ICON_CELL = 24;
+function showMenuIcon(el, objectId, inside) {
+    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === objectId);
+    if (obj && obj.menu_sprite_sheet) {
+        const at = (inside - MENU_ICON_CELL * 2) / 2;
+        const info = { sprite_sheet: obj.menu_sprite_sheet, sprite_x: obj.menu_sprite_x || 0, sprite_y: obj.menu_sprite_y || 0 };
+        showSprite(el, info, 2, at, at, MENU_ICON_CELL);
+        return;
+    }
+    const zoom = 1.5;
+    const at = (inside - SPRITE_SHEET_TILE_SIZE * zoom) / 2;
+    showSprite(el, getSpriteInfo(objectId), zoom, at, at);
 }
 
 // A dwarf's portrait: their own sprite, cloak colour and all, twice its size and cropped to
@@ -895,16 +912,14 @@ function updateItemBar(player) {
     for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
 }
 
-const MENU_ICON_ZOOM = 1.5;
+const ITEM_SLOT_INSIDE = 52;  // an item slot's width inside its border (index.html)
 
 // One icon in the item bar: `count` copies of item `id`, greyed out if they broke
 function itemSlot(id, count, broken, about) {
     const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
-    const sprite = getSpriteInfo(id);
     const slot = document.createElement('div');
     slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
-    // The menu shows an item bigger than the game does, half as big again, in the middle of its slot
-    showSprite(slot, sprite, MENU_ICON_ZOOM, 2, 2);
+    showMenuIcon(slot, id, ITEM_SLOT_INSIDE);
     if (count > 1) {
         const badge = document.createElement('span');
         badge.className = 'item-count';
