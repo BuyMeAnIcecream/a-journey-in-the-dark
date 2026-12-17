@@ -183,7 +183,7 @@ monster = false
 light_color = "#2FC4B2"
 light_radius = 1.0
 light_intensity = 0.5
-scatter_percent = 45
+scatter_percent = 20
 [[game_objects.sprites]]
 x = 4
 y = 1
@@ -1176,10 +1176,10 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
-tree_percent = 12
+tree_percent = 8
 giant_percent = 25
-bush_percent = 20
-fungus_percent = 25
+bush_percent = 12
+fungus_percent = 15
 pillar_percent = 70
 statue = true
 name = "The Upper Halls"
@@ -1196,10 +1196,10 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
 level_number = 2
-tree_percent = 14
+tree_percent = 9
 giant_percent = 30
-bush_percent = 24
-fungus_percent = 30
+bush_percent = 14
+fungus_percent = 18
 pillar_percent = 75
 statue = true
 name = "The Deep Mines"
@@ -1216,10 +1216,10 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
-tree_percent = 16
+tree_percent = 10
 giant_percent = 35
-bush_percent = 28
-fungus_percent = 35
+bush_percent = 16
+fungus_percent = 21
 pillar_percent = 80
 statue = true
 name = "The Warchief's Hall"
