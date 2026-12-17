@@ -763,6 +763,12 @@ function drawLighting() {
         lighting ? lighting.edge_dark : 0, lights);
 }
 
+// An object's name from the config ("Vending machine"), or its id before the config arrives
+function objectName(objectId) {
+    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === objectId);
+    return obj ? obj.name : objectId;
+}
+
 // '#RRGGBB' as [r, g, b], each from 0 to 1
 function hexToRgb(hex) {
     return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -779,7 +785,7 @@ function drawUi() {
             sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
             sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
         };
-    });
+    }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
     window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, me && characterSquare(me));
