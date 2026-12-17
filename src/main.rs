@@ -41,6 +41,7 @@ async fn main() {
     };
 
     api::set_startup_config(&config);
+    eprintln!("[Server] Build {}", api::version());
     // Each game (room) builds its own state from this config when it is first joined
     let app_state = api::AppState::new(config);
 
