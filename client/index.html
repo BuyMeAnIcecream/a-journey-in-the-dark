@@ -55,6 +55,16 @@
             align-items: flex-start;
             gap: var(--gap);
         }
+        /* A window too narrow for all three at the smallest view (two columns, the view, two gaps
+           and the page's padding) moves the right column under the others, then you as well,
+           rather than cutting the page off at its sides. Only then: wider pages are sized to fit
+           by fitView(), and a scrollbar that comes and goes must not wrap them. */
+        @media (max-width: 951px) {
+            #gameArea {
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+        }
 
         .frame {
             background: linear-gradient(var(--panel-top), var(--panel));
@@ -459,6 +469,7 @@
         }
         #controls .need {
             color: #8a8494;
+            white-space: normal;  /* a long note wraps under a small view instead of running off */
         }
 
         /* ---- The others and the log ---- */
