@@ -55,6 +55,13 @@
             align-items: flex-start;
             gap: var(--gap);
         }
+        /* A window too narrow for all three even at the smallest view: fitView() in game.js
+           moves the right column under the others, then you as well, rather than cutting the
+           page off at its sides */
+        #gameArea.stacked {
+            flex-wrap: wrap;
+            justify-content: center;
+        }
 
         .frame {
             background: linear-gradient(var(--panel-top), var(--panel));
@@ -459,6 +466,7 @@
         }
         #controls .need {
             color: #8a8494;
+            white-space: normal;  /* a long note wraps under a small view instead of running off */
         }
 
         /* ---- The others and the log ---- */

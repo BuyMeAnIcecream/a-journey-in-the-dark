@@ -779,11 +779,12 @@ function hexToRgb(hex) {
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
     window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
-        const info = getSpriteInfo(objectId);
+        const info = menuIconInfo(objectId);
         return {
-            sheet: getSpriteSheet(info.sprite_sheet),
-            sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
-            sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
+            sheet: spriteSheets[info.sprite_sheet] || null,
+            sx: info.sprite_x * info.cell,
+            sy: info.sprite_y * info.cell,
+            cell: info.cell,
         };
     }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
@@ -803,6 +804,9 @@ function fitView() {
         - parseFloat(page.paddingLeft) - parseFloat(page.paddingRight);
     const down = window.innerHeight - el('gameArea').offsetTop - el('underView').offsetHeight
         - parseFloat(getComputedStyle(el('underView')).marginTop) - parseFloat(page.paddingBottom);
+    // Measured from the window, not the page, so a scrollbar that comes and goes can't stack
+    // the columns and keep them stacked
+    el('gameArea').classList.toggle('stacked', across < VIEW_PX + 4);
     viewZoom = Math.max(1, Math.floor(Math.min(across, down) / (VIEW_PX + 4)));
     document.getElementById('viewWrap').style.zoom = viewZoom;
     document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);
@@ -820,21 +824,25 @@ function showSprite(el, info, zoom, dx = 0, dy = 0, cell = SPRITE_SHEET_TILE_SIZ
     }).catch(() => {});
 }
 
-// An item's or skill's icon in a page element `inside` page pixels across (inside its
-// border), centred. The menus have their own finer drawing, 24 art pixels a square shown at
-// exactly 2x so every art pixel is the same size; an object without one shows its game sprite.
+// Where an item's or skill's menu icon is: its own finer drawing, 24 art pixels a square, or
+// its game sprite if it has none. `cell` is the size of a square on that sheet.
 const MENU_ICON_CELL = 24;
-function showMenuIcon(el, objectId, inside) {
+function menuIconInfo(objectId) {
     const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === objectId);
     if (obj && obj.menu_sprite_sheet) {
-        const at = (inside - MENU_ICON_CELL * 2) / 2;
-        const info = { sprite_sheet: obj.menu_sprite_sheet, sprite_x: obj.menu_sprite_x || 0, sprite_y: obj.menu_sprite_y || 0 };
-        showSprite(el, info, 2, at, at, MENU_ICON_CELL);
-        return;
+        return { sprite_sheet: obj.menu_sprite_sheet, sprite_x: obj.menu_sprite_x || 0, sprite_y: obj.menu_sprite_y || 0, cell: MENU_ICON_CELL };
     }
-    const zoom = 1.5;
-    const at = (inside - SPRITE_SHEET_TILE_SIZE * zoom) / 2;
-    showSprite(el, getSpriteInfo(objectId), zoom, at, at);
+    return { ...getSpriteInfo(objectId), cell: SPRITE_SHEET_TILE_SIZE };
+}
+
+// An item's or skill's icon in a page element `inside` page pixels across (inside its
+// border), centred. A menu drawing shows at exactly 2x so every art pixel is the same size; a
+// game sprite at 1.5x.
+function showMenuIcon(el, objectId, inside) {
+    const info = menuIconInfo(objectId);
+    const zoom = info.cell === MENU_ICON_CELL ? 2 : 1.5;
+    const at = (inside - info.cell * zoom) / 2;
+    showSprite(el, info, zoom, at, at, info.cell);
 }
 
 // A dwarf's portrait: their own sprite, cloak colour and all, twice its size and cropped to
@@ -1130,7 +1138,7 @@ function spriteSheetsFor(state) {
     for (const c of state.chests) names.add(getSpriteInfo(c.object_id, c.is_open).sprite_sheet);
     for (const feature of state.features || []) {
         names.add(getSpriteInfo(feature.object_id).sprite_sheet);
-        for (const item of feature.items) names.add(getSpriteInfo(item.object_id).sprite_sheet);
+        for (const item of feature.items) names.add(menuIconInfo(item.object_id).sprite_sheet);
     }
     return names;
 }
