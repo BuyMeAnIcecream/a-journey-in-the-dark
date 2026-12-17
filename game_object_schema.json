@@ -325,6 +325,16 @@
       "label": "Sprite Sheet"
     },
     {
+      "name": "menu_sprite_sheet",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Portrait sheet (32 art pixels a square)"
+    },
+    {
       "name": "sprite_x",
       "field_type": "Option<u32>",
       "optional": true,
