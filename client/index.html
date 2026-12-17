@@ -11,100 +11,296 @@
             box-sizing: border-box;
         }
         
+        /* The halls' colours: violet dark, teal rune light, gold for what you can use */
+        :root {
+            --page: #110c1a;
+            --panel: #18121f;
+            --panel-top: #201828;
+            --edge: #3b3150;
+            --edge-hi: #5d4f78;
+            --text: #e8e2f0;
+            --muted: #8f88a3;
+            --teal: #5fe3cf;
+            --gold: #ffd23f;
+            --xp: #b9a3ff;
+            --side: 276px;   /* each column beside the view */
+            --gap: 18px;
+            --view: 644px;   /* the view and its border, set by fitView() in game.js */
+        }
+
         body {
-            background: #1a1a1a;
-            color: #fff;
-            font-family: 'Courier New', monospace;
+            background: var(--page);
+            color: var(--text);
+            font-family: ui-monospace, Menlo, 'Courier New', monospace;
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: flex-start;
             min-height: 100vh;
-            padding: 20px;
+            padding: 12px 20px 20px;
             overflow-x: hidden;
         }
-        
+
+        h1 {
+            font-size: 12px;
+            font-weight: normal;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            color: #c9b48a;
+            margin-bottom: 12px;
+        }
+
+        /* You on the left, the game in the middle, the others and the log on the right */
         #gameArea {
             display: flex;
-            flex-direction: row;
             align-items: flex-start;
-            gap: 20px;
+            gap: var(--gap);
+        }
+
+        .frame {
+            background: linear-gradient(var(--panel-top), var(--panel));
+            border: 2px solid var(--edge);
+            box-shadow: inset 0 0 0 1px #0c0812, inset 0 2px 0 0 #2c2340;
+            position: relative;
+            padding: 14px;
+        }
+        /* A carved rune line glowing teal along the top, like the runes in the halls */
+        .frame.rune::before {
+            content: '';
+            position: absolute;
+            left: 14px;
+            right: 14px;
+            top: -2px;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--teal) 30%, var(--teal) 70%, transparent);
+            opacity: 0.55;
+        }
+        .label {
+            font-size: 10px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--muted);
+        }
+
+        /* ---- You ---- */
+        #me {
+            width: var(--side);
+            min-height: var(--view);
             flex-shrink: 0;
         }
-        
-        #healthBar {
-            width: 200px;
-            background: #0a0a0a;
-            border: 2px solid #444;
-            padding: 15px;
+        .who {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .who-text {
+            flex: 1;
+            min-width: 0;
+        }
+        #myName {
+            font-weight: bold;
+            font-size: 13px;
+        }
+        .turn-tag {
+            margin-left: 6px;
+            font-size: 9px;
+            letter-spacing: 1px;
+            color: var(--gold);
+        }
+        .turn-tag.waiting {
+            color: var(--muted);
+        }
+        /* A dwarf's sprite, zoomed, on a dark stone tile. Gold when it's their move */
+        .portrait {
+            width: 56px;
+            height: 56px;
             flex-shrink: 0;
+            background-color: #0e0a14;
+            background-repeat: no-repeat;
+            border: 2px solid var(--edge);
+            image-rendering: pixelated;
         }
-        
-        #healthBar h2 {
-            font-size: 16px;
-            margin-bottom: 15px;
-            color: #fff;
-            text-align: center;
+        .portrait.small {
+            width: 40px;
+            height: 40px;
         }
-        
-        #healthBar .stat {
-            margin-bottom: 15px;
+        .portrait.turn {
+            border-color: var(--gold);
+            box-shadow: 0 0 10px rgba(255, 210, 63, 0.45);
         }
-        
-        #healthBar .stat-label {
-            font-size: 12px;
-            color: #888;
-            margin-bottom: 5px;
+        .portrait.fallen {
+            filter: grayscale(1) brightness(0.5);
         }
-        
-        #healthBar .stat-value {
-            font-size: 14px;
-            color: #fff;
+        #me .section {
+            margin-top: 16px;
         }
-        
-        #healthBar .health-container {
-            margin-top: 10px;
-        }
-        
-        #healthBar .health-bar {
-            width: 100%;
-            height: 20px;
-            background: #222;
-            border: 1px solid #444;
+
+        .bar {
+            height: 14px;
+            background: #0e0a14;
+            border: 1px solid #000;
+            box-shadow: 0 0 0 1px var(--edge);
             position: relative;
             overflow: hidden;
         }
-        
-        #healthBar .health-fill {
+        .bar .fill {
             height: 100%;
-            background: linear-gradient(to right, #ff0000, #ff4444);
             transition: width 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #fff;
+        }
+        .bar .bar-text {
+            position: absolute;
+            inset: 0;
+            text-align: center;
             font-size: 11px;
+            line-height: 17px;
+            color: #fff;
+            text-shadow: 1px 1px 0 #000;
+        }
+        .hp .fill {
+            background: linear-gradient(#ef6152, #b0302a);
+            box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.22);
+        }
+        /* Nearly dead: the bar throbs */
+        .hp .fill.critical {
+            animation: throb 0.9s ease-in-out infinite alternate;
+        }
+        @keyframes throb {
+            from { filter: brightness(0.8); }
+            to { filter: brightness(1.4); }
+        }
+        #me .hp {
+            height: 18px;
+            margin-top: 4px;
+        }
+        .xp {
+            height: 6px;
+            margin-top: 6px;
+        }
+        .xp .fill {
+            background: linear-gradient(90deg, #7a5cff, var(--xp));
+        }
+        .level-value {
+            color: var(--xp);
+            font-size: 12px;
+        }
+        .gold-row {
+            margin-top: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        #xpText {
+            font-size: 10px;
+            color: var(--muted);
+        }
+        #console .message.loot,
+        .gold-value {
+            color: var(--gold);
+        }
+        .gold-value {
             font-weight: bold;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
-        
-        #healthBar .health-fill.high {
-            background: linear-gradient(to right, #00ff00, #44ff44);
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px 14px;
         }
-        
-        #healthBar .health-fill.medium {
-            background: linear-gradient(to right, #ffff00, #ffff44);
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            border-bottom: 1px dotted #2e2639;
+            padding: 2px 0;
         }
-        
-        #healthBar .health-fill.low {
-            background: linear-gradient(to right, #ff8800, #ffaa44);
+        .stat .k {
+            color: var(--muted);
         }
-        
-        #healthBar .health-fill.critical {
-            background: linear-gradient(to right, #ff0000, #ff4444);
+
+        /* Items you carry: their menu icons with a count, the frame coloured by rarity */
+        #itemBar {
+            display: grid;
+            grid-template-columns: repeat(4, 56px);
+            gap: 8px;
+            margin-top: 8px;
         }
-        
+        .item-slot {
+            width: 56px;
+            height: 56px;
+            position: relative;
+            background-color: #0f0b15;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            border: 2px solid #4a4058;
+            cursor: default;
+        }
+        .item-slot.uncommon {
+            border-color: #5fbf6a;
+            box-shadow: inset 0 0 10px rgba(95, 191, 106, 0.18);
+        }
+        .item-slot.rare {
+            border-color: #e0533d;
+            box-shadow: inset 0 0 10px rgba(224, 83, 61, 0.2);
+        }
+        .item-slot.spent { opacity: 0.35; }
+        .item-slot:hover {
+            outline: 2px solid var(--gold);
+            outline-offset: 2px;
+        }
+        .item-count {
+            position: absolute;
+            right: 2px;
+            bottom: 0;
+            font: bold 11px ui-monospace, monospace;
+            color: #fff;
+            text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+        }
+        .item-empty { grid-column: 1 / -1; }
+        .item-empty, #itemAbout {
+            font-size: 11px;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+        #itemAbout {
+            margin-top: 12px;
+            min-height: 60px;
+        }
+        #itemAbout:not(:empty) {
+            background: rgba(15, 11, 21, 0.9);
+            border: 1px solid var(--edge-hi);
+            padding: 8px 10px;
+            color: #cfc8dc;
+        }
+        #itemAbout b { display: block; margin-bottom: 3px; font-size: 12px; }
+        #itemAbout b.common { color: #eee; }
+        #itemAbout b.uncommon { color: #7fdc8a; }
+        #itemAbout b.rare { color: #ff7a5c; }
+        .coin {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #fff3b0 0 20%, #ffd23f 21% 60%, #c08a16 61%);
+            box-shadow: 0 0 6px rgba(255, 210, 63, 0.6);
+            flex-shrink: 0;
+        }
+
+        /* ---- The view ---- */
+        #centre {
+            width: var(--view);
+            flex-shrink: 0;
+        }
+        /* Laid out at 320 game pixels and zoomed whole by fitView() in game.js, so the canvases,
+           the lighting and the cards over them all grow together */
+        #viewWrap {
+            position: relative;
+            width: 324px;
+            height: 324px;
+            flex-shrink: 0;
+        }
         #gameContainer {
-            border: 2px solid #444;
+            border: 2px solid var(--edge);
+            box-shadow: 0 0 0 1px #000, 0 0 40px rgba(95, 227, 207, 0.06);
             background: #000;
             image-rendering: pixelated;
             image-rendering: crisp-edges;
@@ -114,10 +310,8 @@
                screen's own resolution (see sharpContext in game.js) */
             width: 324px;
             height: 324px;
-            flex-shrink: 0;
             position: relative;
         }
-        
         #lightingOverlay, #lightLift {
             position: absolute;
             top: 2px;
@@ -128,17 +322,14 @@
             z-index: 10;
             image-rendering: pixelated;
         }
-
         /* The light up to full, multiplied over the view: it can only darken */
         #lightingOverlay {
             mix-blend-mode: multiply;
         }
-
         /* The light beyond full, colour-dodged over that: it lifts what it falls on */
         #lightLift {
             mix-blend-mode: color-dodge;
         }
-        
         /* The shop menu: above the lighting, under the death screen */
         #uiOverlay {
             position: absolute;
@@ -149,195 +340,228 @@
             pointer-events: none;
             z-index: 11;
         }
-        
-        #status {
-            margin-top: 20px;
-            text-align: center;
-            color: #888;
-            flex-shrink: 0;
-        }
 
+        /* ---- Under the view: your skill, the depth and whose move it is, the keys ---- */
+        #underView {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            margin-top: 12px;
+        }
+        .skill-slot {
+            width: 64px;
+            height: 64px;
+            flex-shrink: 0;
+            position: relative;
+            background: #140f1c;
+            border: 2px dashed #2e2639;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            color: #4d4560;
+            text-align: center;
+        }
+        /* A learned skill: its icon (set from game.js), its key in the corner */
+        .skill-slot.learned {
+            border: 2px solid rgba(95, 227, 207, 0.55);
+            background-color: #0f0b15;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            box-shadow: inset 0 0 12px rgba(95, 227, 207, 0.15);
+        }
+        .skill-slot.aiming {
+            border-color: var(--gold);
+            animation: aim 0.7s ease-in-out infinite alternate;
+        }
+        @keyframes aim {
+            to { box-shadow: 0 0 10px rgba(255, 210, 63, 0.6), inset 0 0 12px rgba(255, 210, 63, 0.3); }
+        }
+        .skill-slot kbd {
+            position: absolute;
+            left: -2px;
+            top: -2px;
+            image-rendering: auto;
+        }
+        /* Cooling down: the icon dims under the rounds left */
+        .skill-wait {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 6, 16, 0.68);
+            font: bold 22px ui-monospace, monospace;
+            color: #cfc8dc;
+        }
+        /* What the skill does, over the slot while the mouse is on it */
+        .skill-about {
+            display: none;
+            position: absolute;
+            left: -2px;
+            bottom: calc(100% + 8px);
+            width: 230px;
+            z-index: 20;
+            background: rgba(15, 11, 21, 0.95);
+            border: 1px solid var(--edge-hi);
+            padding: 8px 10px;
+            font-size: 11px;
+            line-height: 1.4;
+            color: #cfc8dc;
+            text-align: left;
+        }
+        .skill-about b { display: block; margin-bottom: 3px; font-size: 12px; color: var(--gold); }
+        .skill-slot:hover .skill-about { display: block; }
+        #status {
+            font-size: 12px;
+            color: #c9b48a;
+            letter-spacing: 1px;
+            padding-top: 6px;
+        }
         /* A monster is close: turns are on */
         #status.fighting {
             color: #e0603a;
         }
-
         #controls {
-            margin-top: 10px;
-            text-align: center;
-            color: #666;
-            font-size: 12px;
-            flex-shrink: 0;
+            margin-top: 8px;
+            color: #7a7390;
+            font-size: 11px;
             min-height: 20px;  /* the same height in both modes, so nothing below jumps */
         }
-        
         /* Keys drawn as keycaps, so the hint reads at a glance */
-        #controls kbd {
+        kbd {
             display: inline-block;
-            min-width: 14px;
-            padding: 1px 4px;
+            min-width: 16px;
+            padding: 0 4px;
             margin: 0 1px;
-            border: 1px solid #444;
+            border: 1px solid var(--edge-hi);
             border-bottom-width: 2px;
-            border-radius: 3px;
-            background: #1e1e1e;
-            color: #bbb;
-            font: 11px monospace;
+            border-radius: 2px;
+            background: #1e1828;
+            color: #d8d0e8;
+            font: 10px ui-monospace, monospace;
             text-align: center;
         }
-        
         #controls .group {
-            margin: 0 6px;
+            margin-right: 12px;
             white-space: nowrap;
         }
-        
         /* While a feature's menu is open the hint shows its keys, in the menu's gold */
         #controls.using-feature {
             color: #c9a63a;
         }
-        
         #controls.using-feature kbd {
             border-color: #7a6320;
-            color: #ffd23f;
+            color: var(--gold);
         }
-        
         #controls .unavailable {
             opacity: 0.35;
         }
-        
         #controls .need {
             color: #8a8494;
         }
-        
+
+        /* ---- The others and the log ---- */
+        #right {
+            width: var(--side);
+            height: var(--view);
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        #party {
+            display: none;  /* only in a game for more than one */
+        }
+        #party.shown {
+            display: block;
+        }
+        .party-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 10px;
+        }
+        .party-head .room {
+            font-size: 10px;
+            color: var(--muted);
+        }
+        .party-head .room b {
+            color: var(--text);
+            letter-spacing: 2px;
+        }
+        #playerList {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .member {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            font-size: 11px;
+        }
+        .member .who-text .bar {
+            height: 8px;
+            margin-top: 3px;
+        }
+        .member.fallen {
+            color: var(--muted);
+        }
+        .alone {
+            font-size: 12px;
+        }
+        .alone .hint {
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 6px;
+        }
+        #copyInvite {
+            margin-top: 12px;
+            padding: 4px 10px;
+            font: 11px ui-monospace, monospace;
+            color: var(--text);
+            background: #1e1828;
+            border: 1px solid var(--edge-hi);
+            border-bottom-width: 2px;
+            cursor: pointer;
+        }
+        #copyInvite:hover {
+            border-color: var(--gold);
+        }
+        #logPanel {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            padding: 12px 14px;
+        }
         #console {
-            margin-top: 20px;
-            width: 600px;
-            max-width: 100%;
-            background: #0a0a0a;
-            border: 2px solid #444;
-            padding: 10px;
-            height: 200px;
+            flex: 1;
+            margin-top: 8px;
             overflow-y: auto;
             overflow-x: hidden;
-            font-size: 12px;
-            color: #0f0;
-            flex-shrink: 0;
+            font-size: 11px;
+            line-height: 1.5;
+            color: #cfc8dc;
         }
-        
         #console .message {
-            margin: 2px 0;
-            padding: 2px 0;
+            margin: 1px 0;
         }
-        
         #console .message.combat {
-            color: #ff6b6b;
+            color: #ff8a7a;
         }
-        
         #console .message.death {
-            color: #ff0000;
+            color: #ff4a3a;
             font-weight: bold;
         }
-        
         #console .message.success {
-            color: #00ff00;
+            color: #7fdc8a;
             font-weight: bold;
         }
-        
         #console .message.levelup {
-            color: #b9a3ff;
+            color: var(--xp);
             font-weight: bold;
-        }
-
-        /* Your dwarf level and an XP bar toward the next one */
-        #healthBar .level-value {
-            color: #b9a3ff;
-            font-size: 16px;
-            font-weight: bold;
-        }
-        #healthBar .xp-bar {
-            margin-top: 6px;
-            height: 6px;
-            background: #222;
-            border: 1px solid #444;
-            overflow: hidden;
-        }
-        #healthBar .xp-fill {
-            height: 100%;
-            width: 0%;
-            background: linear-gradient(to right, #7a5cff, #b9a3ff);
-            transition: width 0.3s ease;
-        }
-        #healthBar .xp-text {
-            margin-top: 3px;
-            font-size: 11px;
-            color: #888;
-        }
-
-        #console .message.loot,
-        .gold-value {
-            color: #ffd23f;
-        }
-        
-        /* Your gold, right under your health: gold, bold and with a coin, so it stands out
-           from the other stats */
-        #healthBar .stat-value.gold-value {
-            color: #ffd23f;
-            font-size: 16px;
-            font-weight: bold;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        
-        /* Items you carry: sprite icons with a count, the frame coloured by rarity */
-        #itemBar {
-            display: grid;
-            grid-template-columns: repeat(4, 32px);
-            gap: 6px;
-            margin-top: 4px;
-        }
-        .item-slot {
-            width: 32px;
-            height: 32px;
-            position: relative;
-            background-repeat: no-repeat;
-            image-rendering: pixelated;
-            background-color: #151515;
-            outline: 1px solid #8a8478;
-            cursor: default;
-        }
-        .item-slot.uncommon { outline-color: #5fbf6a; }
-        .item-slot.rare { outline-color: #e0533d; }
-        .item-slot.spent { opacity: 0.35; }
-        .item-count {
-            position: absolute;
-            right: -3px;
-            bottom: -4px;
-            font: bold 10px monospace;
-            color: #fff;
-            text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
-        }
-        .item-empty { grid-column: 1 / -1; }
-        .item-empty, #itemAbout {
-            font-size: 11px;
-            color: #8a8478;
-            line-height: 1.35;
-        }
-        #itemAbout {
-            margin-top: 8px;
-            min-height: 44px;
-        }
-        #itemAbout b.common { color: #ddd; }
-        #itemAbout b.uncommon { color: #7fdc8a; }
-        #itemAbout b.rare { color: #ff7a5c; }
-
-        .coin {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: radial-gradient(circle at 35% 35%, #fff3b0 0 20%, #ffd23f 21% 60%, #c08a16 61%);
-            box-shadow: 0 0 6px rgba(255, 210, 63, 0.6);
-            flex-shrink: 0;
         }
         /* Start screen: play solo, play with a friend, or join with a code */
         #lobby {
@@ -421,33 +645,6 @@
             display: none;
             margin-bottom: 18px;
             color: #ff6b6b;
-        }
-
-        #roomBar {
-            display: none;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 14px;
-            font-size: 13px;
-            color: #aaa;
-        }
-
-        #roomBar b {
-            color: #fff;
-            letter-spacing: 2px;
-        }
-
-        #roomBar button {
-            padding: 4px 10px;
-            font-family: inherit;
-            background: #222;
-            color: #fff;
-            border: 1px solid #555;
-            cursor: pointer;
-        }
-
-        #roomHint {
-            color: #ffff66;
         }
 
         /* "You died": over the game view and its lighting, see-through so the live view of
@@ -762,11 +959,6 @@
 </head>
 <body>
     <h1>A Journey in the Dark</h1>
-    <div id="roomBar">
-        <span>Room <b id="roomCode"></b></span>
-        <button id="copyInvite">Copy invite link</button>
-        <span id="roomHint"></span>
-    </div>
     <div id="lobby">
         <div class="panel">
             <h2>A Journey in the Dark</h2>
@@ -786,89 +978,77 @@
         </div>
     </div>
     <div id="gameArea">
-        <div id="healthBar">
-            <h2>Status</h2>
-            <div class="stat">
-                <div class="stat-label">Health</div>
-                <div class="stat-value" id="healthText">- / -</div>
-                <div class="health-container">
-                    <div class="health-bar">
-                        <div class="health-fill" id="healthFill" style="width: 100%"></div>
-                    </div>
+        <aside id="me" class="frame rune">
+            <div class="who">
+                <div class="portrait" id="myPortrait"></div>
+                <div class="who-text">
+                    <div><span id="myName">-</span><span class="turn-tag" id="myTurn"></span></div>
+                    <div class="label" style="margin-top: 2px;">Level <span class="level-value" id="levelValue">-</span></div>
+                    <div class="bar xp"><div class="fill" id="xpFill" style="width: 0%"></div></div>
                 </div>
             </div>
-            <div class="stat">
-                <div class="stat-label">Level</div>
-                <div class="stat-value level-value" id="levelValue">-</div>
-                <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
-                <div class="xp-text" id="xpText"></div>
+            <div class="section label">Health</div>
+            <div class="bar hp"><div class="fill" id="healthFill" style="width: 100%"></div><span class="bar-text" id="healthText">- / -</span></div>
+            <div class="gold-row">
+                <span class="gold-value"><span class="coin"></span><span id="goldValue">0</span></span>
+                <span id="xpText"></span>
             </div>
-            <div class="stat">
-                <div class="stat-label">Gold</div>
-                <div class="stat-value gold-value"><span class="coin"></span><span id="goldValue">0</span></div>
+            <div class="section stats">
+                <div class="stat"><span class="k">Attack</span><span id="attackValue">-</span></div>
+                <div class="stat"><span class="k">Defense</span><span id="defenseValue">-</span></div>
+                <div class="stat"><span class="k">Speed</span><span id="speedValue">-</span></div>
+                <div class="stat"><span class="k">Crit</span><span id="critChanceValue">-</span></div>
+                <div class="stat"><span class="k">Crit dmg</span><span id="critDamageValue">-</span></div>
             </div>
-            <div class="stat">
-                <div class="stat-label">Attack</div>
-                <div class="stat-value" id="attackValue">-</div>
+            <div class="section label">Items</div>
+            <div id="itemBar"></div>
+            <div id="itemAbout"></div>
+        </aside>
+        <div id="centre">
+            <div id="viewWrap">
+                <canvas id="gameContainer"></canvas>
+                <canvas id="lightingOverlay"></canvas>
+                <canvas id="lightLift"></canvas>
+                <canvas id="uiOverlay"></canvas>
+                <div id="deathScreen">
+                    <div class="title">YOU DIED</div>
+                    <div id="deathCause"></div>
+                    <div id="deathStats"></div>
+                    <div id="deathNext"></div>
+                </div>
+                <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
+                <div id="stairsPrompt"><div class="where"></div><div class="keys"><kbd>Enter</kbd>Descend<span class="stay"><kbd>Esc</kbd>Stay</span></div></div>
+                <div id="victoryScreen">
+                    <div class="title">VICTORY</div>
+                    <div id="victoryQuote">Heavy is the head that wears the crown.</div>
+                    <div id="victoryCause"></div>
+                    <div id="victoryParty"></div>
+                    <div id="victoryStats"></div>
+                    <button id="playAgain">Play again</button>
+                    <div class="or">or press <kbd>Enter</kbd></div>
+                </div>
+                <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div></div>
             </div>
-            <div class="stat">
-                <div class="stat-label">Defense</div>
-                <div class="stat-value" id="defenseValue">-</div>
-            </div>
-            <div class="stat">
-                <div class="stat-label">Speed</div>
-                <div class="stat-value" id="speedValue">-</div>
-            </div>
-            <div class="stat">
-                <div class="stat-label">Crit Chance</div>
-                <div class="stat-value" id="critChanceValue">-</div>
-            </div>
-            <div class="stat">
-                <div class="stat-label">Crit Damage</div>
-                <div class="stat-value" id="critDamageValue">-</div>
-            </div>
-            <div class="stat">
-                <div class="stat-label">Skill</div>
-                <div id="skillValue"></div>
-            </div>
-            <div class="stat items">
-                <div class="stat-label">Items</div>
-                <div id="itemBar"></div>
-                <div id="itemAbout"></div>
-            </div>
-            <div class="stat" style="margin-top: 20px; border-top: 1px solid #444; padding-top: 15px;">
-                <div class="stat-label">Players</div>
-                <div id="playerList" style="font-size: 12px; margin-top: 5px;"></div>
+            <div id="underView">
+                <div class="skill-slot" id="skillSlot">No skill</div>
+                <div>
+                    <div id="status">Connecting...</div>
+                    <div id="controls"></div>
+                </div>
             </div>
         </div>
-        <div style="position: relative;">
-            <canvas id="gameContainer"></canvas>
-            <canvas id="lightingOverlay"></canvas>
-            <canvas id="lightLift"></canvas>
-            <canvas id="uiOverlay"></canvas>
-            <div id="deathScreen">
-                <div class="title">YOU DIED</div>
-                <div id="deathCause"></div>
-                <div id="deathStats"></div>
-                <div id="deathNext"></div>
+        <aside id="right">
+            <div id="party" class="frame rune">
+                <div class="party-head"><span class="label">With you</span><span class="room">Room <b id="roomCode"></b></span></div>
+                <div id="playerList"></div>
+                <button id="copyInvite">Copy invite link</button>
             </div>
-            <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
-            <div id="stairsPrompt"><div class="where"></div><div class="keys"><kbd>Enter</kbd>Descend<span class="stay"><kbd>Esc</kbd>Stay</span></div></div>
-            <div id="victoryScreen">
-                <div class="title">VICTORY</div>
-                <div id="victoryQuote">Heavy is the head that wears the crown.</div>
-                <div id="victoryCause"></div>
-                <div id="victoryParty"></div>
-                <div id="victoryStats"></div>
-                <button id="playAgain">Play again</button>
-                <div class="or">or press <kbd>Enter</kbd></div>
+            <div id="logPanel" class="frame">
+                <div class="label">Log</div>
+                <div id="console"></div>
             </div>
-            <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div></div>
-        </div>
+        </aside>
     </div>
-    <div id="status">Connecting...</div>
-    <div id="controls"></div>
-    <div id="console"></div>
     
     <script src="/client/gameconsole.js"></script>
     <script src="/client/webgl_lighting.js"></script>
@@ -883,6 +1063,7 @@
     <script src="/client/sleep_marks.js"></script>
     <script src="/client/decor.js"></script>
     <script src="/client/skills.js"></script>
+    <script src="/client/party.js"></script>
     <script src="/client/game.js"></script>
 </body>
 </html>
