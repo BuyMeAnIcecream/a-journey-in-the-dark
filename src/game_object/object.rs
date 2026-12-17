@@ -57,6 +57,11 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heavy: Option<bool>,
+    /// What a skill does, shown at the training dummy that teaches it: plain words, then a
+    /// short joke, like an item's description
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u32>,  // What a shop charges for this item, in gold. Shops only sell items that have one

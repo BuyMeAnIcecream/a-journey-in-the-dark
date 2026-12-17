@@ -59,9 +59,40 @@ pub struct Entity {
     /// gets hurt, and waking takes its turn, so a dwarf who creeps up gets the first blow.
     #[serde(default)]
     pub asleep: bool,
+    /// The one skill this dwarf has learned at a training dummy, if any
+    #[serde(default)]
+    pub skill: Option<Skill>,
     /// Fight rounds before this dwarf can use each skill again (0: ready)
     #[serde(default)]
     pub cooldowns: Cooldowns,
+}
+
+/// A skill a dwarf can learn at a training dummy. Its name in snake case is the id of its
+/// object in game_config.toml (object_type "skill"), which holds its name and description.
+/// See docs/design/skills.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skill {
+    Toss,
+    Slam,
+}
+
+impl Skill {
+    pub fn from_id(id: &str) -> Option<Skill> {
+        match id {
+            "toss" => Some(Skill::Toss),
+            "slam" => Some(Skill::Slam),
+            _ => None,
+        }
+    }
+
+    /// The id of its object in game_config.toml
+    pub fn id(self) -> &'static str {
+        match self {
+            Skill::Toss => "toss",
+            Skill::Slam => "slam",
+        }
+    }
 }
 
 /// Fight rounds left before each skill is ready again. See docs/design/skills.md.
@@ -138,6 +169,7 @@ impl Entity {
             broken_items: Default::default(),
             trophy_health: 0,
             asleep: false,
+            skill: None,
             cooldowns: Cooldowns::default(),
         }
     }

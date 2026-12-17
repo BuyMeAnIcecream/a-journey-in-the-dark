@@ -13,10 +13,12 @@ pub enum FeatureKind {
     Shrine,
     /// The anvil: pick one of its items, and it takes a random item of yours for it. Never runs out
     Anvil,
+    /// The training dummy: pay gold to learn its skill, in place of the one you had. Never runs out
+    Dummy,
 }
 
 impl FeatureKind {
-    pub const ALL: [FeatureKind; 4] = [FeatureKind::Shop, FeatureKind::Gamble, FeatureKind::Shrine, FeatureKind::Anvil];
+    pub const ALL: [FeatureKind; 5] = [FeatureKind::Shop, FeatureKind::Gamble, FeatureKind::Shrine, FeatureKind::Anvil, FeatureKind::Dummy];
 
     /// The `object_type` of this kind's GameObjects in game_config.toml
     pub fn object_type(self) -> &'static str {
@@ -25,17 +27,18 @@ impl FeatureKind {
             FeatureKind::Gamble => "gamble",
             FeatureKind::Shrine => "shrine",
             FeatureKind::Anvil => "anvil",
+            FeatureKind::Dummy => "dummy",
         }
     }
 
-    /// Whether it offers items to choose from
+    /// Whether it offers something to choose from: items, or the dummy's skill
     pub fn has_offer(self) -> bool {
-        matches!(self, FeatureKind::Shop | FeatureKind::Anvil)
+        matches!(self, FeatureKind::Shop | FeatureKind::Anvil | FeatureKind::Dummy)
     }
 }
 
-/// One thing on offer: an item (a GameObject) and what it costs (0 at the anvil, which takes an
-/// item instead of gold).
+/// One thing on offer: an item or a skill (a GameObject) and what it costs (0 at the anvil,
+/// which takes an item instead of gold).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct OfferItem {
     pub object_id: String,
@@ -43,7 +46,7 @@ pub struct OfferItem {
 }
 
 /// Something standing in a room that a dwarf uses by bumping into it: a vending machine, a
-/// gambling machine, a shrine or an anvil. It blocks its square, except a vending machine after
+/// gambling machine, a shrine, an anvil or a training dummy. It blocks its square, except a vending machine after
 /// its sale, when the item drops onto it the way a chest's does.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
@@ -52,7 +55,8 @@ pub struct Feature {
     pub y: usize,
     pub object_id: String,  // Its GameObject (its sprite)
     pub kind: FeatureKind,
-    /// What a vending machine or an anvil offers; empty for the others
+    /// What a vending machine or an anvil offers, or the skill a training dummy teaches; empty
+    /// for the others
     pub items: Vec<OfferItem>,
     /// What using it costs: gold for a gambling machine's next pull, the share of your max
     /// health (in percent) a shrine takes out of your current health; 0 for the others, whose items have their own price

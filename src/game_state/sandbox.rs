@@ -15,7 +15,8 @@ use crate::config::GameConfig;
 use crate::consumable::Consumable;
 use crate::dungeon::{Dungeon, Room};
 use crate::entity::{Entity, EntityController};
-use crate::feature::FeatureKind;
+use crate::entity::Skill;
+use crate::feature::{FeatureKind, OfferItem};
 use crate::game_object::GameObject;
 use crate::tile::Tile;
 
@@ -130,12 +131,22 @@ impl GameState {
         Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default() }
     }
 
-    /// Along the top: a vending machine, a gambling machine, a shrine, an anvil and a second
-    /// shrine (a shrine works once), then a chest, a mimic and an open chest.
+    /// Along the top: a vending machine, a gambling machine, a shrine, an anvil, a second
+    /// shrine (a shrine works once) and a training dummy for each skill, then a chest, a mimic
+    /// and an open chest.
     fn show_features_and_chests(&mut self) {
         use FeatureKind::*;
-        for (kind, x) in [(Shop, 6), (Gamble, 10), (Shrine, 14), (Anvil, 18), (Shrine, 22)] {
+        for (kind, x) in [(Shop, 5), (Gamble, 8), (Shrine, 11), (Anvil, 14), (Shrine, 17)] {
             self.add_feature(kind, x, FEATURE_ROW);
+        }
+        for (skill, x) in [(Skill::Toss, 20), (Skill::Slam, 23)] {
+            let price = self.room_features.dummy_price;
+            if self.object_registry.get_object(skill.id()).is_none() || self.add_feature(Dummy, x, FEATURE_ROW).is_none() {
+                continue;
+            }
+            if let Some(dummy) = self.features.last_mut() {
+                dummy.items = vec![OfferItem { object_id: skill.id().to_string(), price }];
+            }
         }
         let Some(object_id) = self.object_registry.random_of_type("chest").map(|o| o.id.clone()) else { return };
         for (i, (x, mimic, is_open)) in [(27, false, false), (30, true, false), (33, false, true)].into_iter().enumerate() {

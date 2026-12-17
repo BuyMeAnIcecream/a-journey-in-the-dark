@@ -168,6 +168,7 @@ async function loadGameConfig() {
         const response = await fetch('/api/config');
         gameConfig = await response.json();
         
+        window.Skills.setObjects(gameConfig.game_objects);
         // Build sprite lookup map
         if (gameConfig.game_objects) {
             for (const obj of gameConfig.game_objects) {

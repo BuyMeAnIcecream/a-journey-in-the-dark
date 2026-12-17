@@ -227,6 +227,14 @@ impl GameObjectSchema {
                 label: Some("Heavy (can't be tossed or shoved)".to_string()),
             },
             FieldSchema {
+                name: "description".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["skill".to_string()],
+                label: Some("Description (what it does, then a joke)".to_string()),
+            },
+            FieldSchema {
                 name: "healing_power".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

@@ -1,5 +1,8 @@
-// The dwarves' skills on the keyboard: Q tosses, E gets a shoulder slam ready and the next
-// direction key charges that way. See docs/design/skills.md.
+// The dwarves' skills on the keyboard: a dwarf has one skill at a time, learned at a training
+// dummy. Q tosses, E gets a shoulder slam ready and the next direction key charges that way;
+// each key does nothing for a dwarf who hasn't learned its skill. See docs/design/skills.md.
+//
+// The status panel's "Skill" row says which skill you have, and what it does.
 //
 // The server decides who flies, where they land and what a slam hits; the client only picks
 // the slam's direction. While a slam waits for one, four arrows pulse round our dwarf and
@@ -11,6 +14,7 @@
 (function () {
     const TOSS_KEY = 'q';
     const SLAM_KEY = 'e';
+    const KEY_OF = { toss: 'Q', slam: 'E' };
     const DIRECTIONS = {
         ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
         w: 'up', s: 'down', a: 'left', d: 'right',
@@ -21,14 +25,49 @@
     const STAR_MS = 1100;   // one turn of the stars round a stunned head
 
     let aiming = false;
+    const skills = new Map();  // skill id -> { name, description }, from game_config.toml
+
+    // The config's game objects: the skills among them give each skill its name and description
+    function setObjects(objects) {
+        for (const o of objects || []) {
+            if (o.object_type === 'skill') skills.set(o.id, { name: o.name, description: o.description || '' });
+        }
+    }
+
+    function info(id) {
+        return skills.get(id) || { name: id, description: '' };
+    }
 
     function me(gameState, myPlayerId) {
         return gameState && gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
     }
 
-    // A slam waiting for a direction is dropped once we've fallen or the depth changed
+    // A slam waiting for a direction is dropped once we've fallen, or the dwarf no longer has it
     function update(gameState, myPlayerId) {
-        if (aiming && !me(gameState, myPlayerId)) aiming = false;
+        const dwarf = me(gameState, myPlayerId);
+        if (aiming && (!dwarf || dwarf.skill !== 'slam')) aiming = false;
+        if (dwarf) updatePanel(dwarf);
+    }
+
+    // The status panel's "Skill" row. Rebuilt only when the skill changes.
+    function updatePanel(dwarf) {
+        const el = document.getElementById('skillValue');
+        if (!el) return;
+        const skill = dwarf.skill || '';
+        if (el.dataset.skill === skill) return;
+        el.dataset.skill = skill;
+        el.innerHTML = '';
+        const about = document.createElement('div');
+        about.className = 'item-empty';
+        if (!skill) {
+            about.textContent = 'None yet. Training dummies teach them.';
+            el.append(about);
+            return;
+        }
+        const name = document.createElement('div');
+        name.textContent = `${info(skill).name} (${KEY_OF[skill]})`;
+        about.textContent = info(skill).description;
+        el.append(name, about);
     }
 
     function isAiming() {
@@ -48,25 +87,22 @@
             } else if (direction && !e.repeat) {
                 aiming = false;
                 if (canAct) use({ action: 'slam', direction });
-            } else if (key === TOSS_KEY && !e.repeat) {
-                aiming = false;
-                return handleKey(e, gameState, myPlayerId, canAct, use);
             }
             return true;  // nothing else happens while the slam waits for a way to go
         }
-        if (key === TOSS_KEY) {
-            if (!e.repeat && dwarf && canAct && !dwarf.toss_cooldown) use({ action: 'toss' });
+        if (key === TOSS_KEY && dwarf && dwarf.skill === 'toss') {
+            if (!e.repeat && canAct && !dwarf.toss_cooldown) use({ action: 'toss' });
             return true;
         }
-        if (key === SLAM_KEY) {
-            if (!e.repeat && dwarf && canAct && !dwarf.slam_cooldown) aiming = true;
+        if (key === SLAM_KEY && dwarf && dwarf.skill === 'slam') {
+            if (!e.repeat && canAct && !dwarf.slam_cooldown) aiming = true;
             return true;
         }
         return false;
     }
 
-    // What the key hint says about the skills: while aiming, how to pick a way or cancel;
-    // otherwise each skill's key, greyed with the rounds left while it cools down.
+    // What the key hint says about the skill: while aiming, how to pick a way or cancel;
+    // otherwise our skill's key, greyed with the rounds left while it cools down.
     // Each part: { keys: [...], label, unavailable, note }
     function hint(gameState, myPlayerId) {
         if (aiming) {
@@ -76,17 +112,14 @@
             ];
         }
         const dwarf = me(gameState, myPlayerId);
-        if (!dwarf) return [];
-        const part = (key, label, cooldown) => ({
-            keys: [key],
-            label,
+        if (!dwarf || !dwarf.skill) return [];
+        const cooldown = (dwarf.skill === 'toss' ? dwarf.toss_cooldown : dwarf.slam_cooldown) || 0;
+        return [{
+            keys: [KEY_OF[dwarf.skill]],
+            label: info(dwarf.skill).name,
             unavailable: cooldown > 0,
             note: cooldown > 0 ? `in ${cooldown}` : null,
-        });
-        return [
-            part('Q', 'Toss', dwarf.toss_cooldown || 0),
-            part('E', 'Slam', dwarf.slam_cooldown || 0),
-        ];
+        }];
     }
 
     // The arrows round our dwarf at `square` while the slam waits, and the stars over every
@@ -143,5 +176,5 @@
         ctx.globalAlpha = 1;
     }
 
-    window.Skills = { update, handleKey, hint, draw, isAiming };
+    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming };
 })();

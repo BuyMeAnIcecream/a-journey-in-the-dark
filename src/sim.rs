@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use crate::config::GameConfig;
-use crate::entity::EntityController;
+use crate::entity::{EntityController, Skill};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
@@ -72,7 +72,7 @@ impl Options {
                 "--skip" => {
                     for name in value()?.split(',') {
                         let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
-                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil"))?;
+                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil, dummy"))?;
                         o.skip.push(kind);
                     }
                 }
@@ -319,6 +319,7 @@ fn use_feature(g: &mut GameState, run: &mut Run, id: &str, feature: usize, slot:
     let gold_paid = match kind {
         FeatureKind::Shop => f.items.get(slot).map_or(0, |i| i.price),
         FeatureKind::Gamble => f.price,
+        FeatureKind::Dummy => f.items.get(slot).map_or(0, |i| i.price),
         FeatureKind::Shrine | FeatureKind::Anvil => 0,
     };
     let held = |g: &GameState| players(g).find(|e| e.id == id).map_or(0, |e| e.items.values().sum::<u32>());
@@ -570,10 +571,10 @@ fn use_skill(g: &GameState, id: &str) -> Option<Act> {
     }
     let idx = g.entities.iter().position(|e| e.id == id && e.is_alive())?;
     let me = &g.entities[idx];
-    if me.cooldowns.toss == 0 && g.toss_crowd(idx).is_some_and(|crowd| crowd >= 2) {
+    if me.skill == Some(Skill::Toss) && me.cooldowns.toss == 0 && g.toss_crowd(idx).is_some_and(|crowd| crowd >= 2) {
         return Some(Act::Toss);
     }
-    if me.cooldowns.slam == 0 {
+    if me.skill == Some(Skill::Slam) && me.cooldowns.slam == 0 {
         if let Some(&(dx, dy)) = DIRS.iter().find(|&&d| g.slam_would_stun(idx, d)) {
             return Some(Act::Slam(dx, dy));
         }
@@ -675,6 +676,8 @@ fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 /// - shrine: pray only when nearly healthy, since it costs a share of current health
 /// - anvil: trade only for an item clearly worth more than what the anvil may take (see
 ///   `worth`), counting the stacks it may break
+/// - training dummy: learn its skill with none yet; alone, swap Toss for Slam, since a toss
+///   needs a crowd next to you that a lone dwarf rarely has
 fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
     if f.spent {
         return None;
@@ -708,6 +711,17 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
             })
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(slot, _)| slot),
+        FeatureKind::Dummy => {
+            let offer = f.items.first()?;
+            let teaches = Skill::from_id(&offer.object_id)?;
+            let alone = players(g).count() == 1;
+            let wanted = match me.skill {
+                None => true,
+                Some(Skill::Toss) => alone && teaches == Skill::Slam,
+                Some(Skill::Slam) => false,
+            };
+            (wanted && offer.price <= me.gold).then_some(0)
+        }
     }
 }
 
@@ -900,8 +914,8 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     let _ = writeln!(out, "  tosses {:.1}, slams {:.1}{}", per(&|r| r.tosses as f64), per(&|r| r.slams as f64),
         if opts.no_skills { " (skills off)" } else { "" });
     let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
-    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}{}",
-        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"),
+    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}, skills learned {:.2}{}",
+        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"), used("dummy"),
         if opts.skip.is_empty() { String::new() } else {
             format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
         });

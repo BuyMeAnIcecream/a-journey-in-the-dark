@@ -695,6 +695,42 @@ y = 0
 
 
 [[game_objects]]
+id = "training_dummy"
+name = "Training dummy"
+object_type = "dummy"
+walkable = false
+monster = false
+sprite_sheet = "training.png"
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
+id = "toss"
+name = "Toss"
+object_type = "skill"
+walkable = false
+description = "Throw whoever stands next to you, a friend before a monster, at the biggest crowd of monsters nearby. Everything they land beside is hurt and stunned. Dwarves are surprisingly aerodynamic if you hold them by the beard."
+sprite_sheet = "training.png"
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+
+[[game_objects]]
+id = "slam"
+name = "Shoulder slam"
+object_type = "skill"
+walkable = false
+description = "Charge in a straight line. The first monster you meet is hurt and shoved back as far as you ran, and stunned if it hits something on the way. Nothing in the way? Then it's just a very confident jog."
+sprite_sheet = "training.png"
+[[game_objects.sprites]]
+x = 2
+y = 0
+
+
+[[game_objects]]
 id = "mimic"
 name = "Mimic"
 object_type = "character"
@@ -1249,6 +1285,8 @@ shop_weight = 2
 gamble_weight = 2
 shrine_weight = 1
 anvil_weight = 2
+dummy_weight = 2
+dummy_price = 20
 mimic_percent = 20
 shop_items = 3
 anvil_items = 1

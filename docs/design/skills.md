@@ -7,6 +7,22 @@ Keys: **Q** tosses, **E** gets a shoulder slam ready. The numbers are the `[skil
 `game_config.toml`; a monster with `heavy = true` (the troll and the Warchief) can't be thrown or
 shoved.
 
+## Learning a skill (agreed)
+
+- **A dwarf starts a run with no skill.** You learn one at a **training dummy**, a room
+  feature like the anvil: bump it and its menu shows what it teaches.
+- **One skill at a time.** Learning another replaces the one you had. In co-op that means
+  "you toss, I slam".
+- **It costs gold.**
+- **Each dummy teaches one skill,** picked at random when the depth is made. For the other one,
+  find another dummy.
+- **Learning is a choice.** Esc walks away, as at any feature.
+
+Proposed, mine to tune: a dummy turns up as often as a vending machine or an anvil
+(`dummy_weight = 2`), costs 20 gold (`dummy_price`), never runs out, and learning doesn't use the
+turn, like every feature. The skill is kept down the stairs and when you fall, and lost when the
+whole party falls and the run starts over. A dummy won't sell you the skill you already have.
+
 **Cooldowns (agreed).** Each skill has a cooldown in fight rounds: Toss 6, Slam 8 to start
 with, numbers to tune. It counts fight rounds only, so walking about between fights doesn't
 bring a skill back any sooner. The key hint under the game shows the rounds left ("Q Toss in 3").
@@ -92,8 +108,6 @@ around them.
 
 ### Open questions
 
-- **How a dwarf gets Toss.** Everyone has it, or it's one of the skills you choose between
-  when you pick your dwarf at the start of a run.
 - **Being thrown without a say.** With a friend it's a funny story; with a stranger it can be
   grief. The no-damage landing and the free swing are meant to make it a good deal more
   often than not. If that isn't enough, a dwarf could turn off being grabbed.
@@ -255,9 +269,20 @@ Other solo runs, 1000 each:
 | 20 | 100% (and Toss 10) | carried over | 23% |
 | 4 | 120%, no stun | carried over | 23% |
 
-Still to decide: how many skills a dwarf has (one, chosen at the start or learned at a level,
-perhaps switched between depths), and what pays for it: tougher monsters, or the skill coming
-later in the run.
+Those runs were with every dwarf holding both skills from the start. Now a dwarf starts with
+none and buys one at a dummy. The bot learns one when it has none, and alone swaps Toss for
+Slam. 2000 runs each:
+
+| | Skills off | Skills from dummies | Skills learned a run | Tosses | Slams |
+|---|---|---|---|---|---|
+| Solo | 8% | 16% | 0.4 | 0 | 1.6 |
+| Two dwarves | 8% | 16% | 0.7 | 0.5 | 2.7 |
+
+"Skills off" is lower than the 11% before the dummies because dummies take the place of some
+vending machines, gambling machines and anvils, so there are fewer items about (the bot still
+buys a skill there, then never uses it). The bot uses room features only once a depth is clear,
+so it learns its skill late: under one skill a run. A player who goes looking for a dummy will
+have theirs sooner and win more than this.
 
 ## Ideas for later skills that need two dwarves
 

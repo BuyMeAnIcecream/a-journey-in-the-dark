@@ -164,8 +164,8 @@ impl Default for Lighting {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct RoomFeatures {
-    /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine
-    /// or an anvil, picked at random. Chests are placed apart from this.
+    /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine,
+    /// an anvil or a training dummy, picked at random. Chests are placed apart from this.
     pub percent: u32,
     /// How likely each kind is when a room gets a feature, against the others: a kind with
     /// weight 2 turns up twice as often as one with weight 1, and 0 leaves it out.
@@ -173,6 +173,9 @@ pub struct RoomFeatures {
     pub gamble_weight: u32,
     pub shrine_weight: u32,
     pub anvil_weight: u32,
+    pub dummy_weight: u32,
+    /// What learning a training dummy's skill costs, in gold
+    pub dummy_price: u32,
     /// How many items a vending machine offers to choose from
     pub shop_items: usize,
     /// How many items an anvil offers to choose from
@@ -203,6 +206,7 @@ impl RoomFeatures {
             FeatureKind::Gamble => self.gamble_weight,
             FeatureKind::Shrine => self.shrine_weight,
             FeatureKind::Anvil => self.anvil_weight,
+            FeatureKind::Dummy => self.dummy_weight,
         }
     }
 }
@@ -215,6 +219,8 @@ impl Default for RoomFeatures {
             gamble_weight: 2,
             shrine_weight: 1,
             anvil_weight: 2,
+            dummy_weight: 2,
+            dummy_price: 20,
             mimic_percent: 20,
             shop_items: 3,
             anvil_items: 1,

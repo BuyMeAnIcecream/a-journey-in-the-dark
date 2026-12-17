@@ -1004,6 +1004,7 @@ mod tests {
     use super::*;
     use crate::message::PlayerCommand;
     use crate::feature::{FeatureKind, OfferItem};
+    use crate::entity::Skill;
 
     #[test]
     fn a_run_has_one_kings_statue_on_one_of_its_depths() {
@@ -2090,6 +2091,67 @@ mod tests {
         assert!(!g.features[0].spent);
     }
 
+    /// `a` stands at a training dummy that teaches `skill`, with `gold` to spend
+    fn at_a_dummy(skill: Skill, gold: u32) -> GameState {
+        let (mut g, _) = at_a(FeatureKind::Dummy, gold);
+        g.features[0].items[0].object_id = skill.id().to_string();
+        g
+    }
+
+    #[test]
+    fn a_dwarf_starts_with_no_skill_and_the_skill_keys_do_nothing() {
+        let mut g = two_dwarves();
+        foe(&mut g, "top", "orc", 9, 1, 0);
+        foe(&mut g, "bottom", "orc", 9, 3, 0);
+        assert_eq!(player(&g, "a").skill, None);
+        g.handle_command(&cmd("toss"), "a");
+        g.handle_command(&slam("right"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "b")), ((5, 2), (4, 2)));
+        assert!(g.players_acted_this_turn.is_empty());
+    }
+
+    #[test]
+    fn a_training_dummy_teaches_its_skill_for_gold() {
+        let price = game().room_features.dummy_price;
+        let mut g = at_a_dummy(Skill::Slam, price + 5);
+        let messages = g.handle_command(&use_feature(0, 0), "a");
+        assert!(messages[0].text.contains("learned Shoulder slam"), "{}", messages[0].text);
+        assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
+        assert_eq!(player(&g, "a").gold, 5);
+        assert!(!g.features[0].spent, "it teaches anyone who pays");
+    }
+
+    #[test]
+    fn a_dwarf_short_of_gold_or_who_knows_the_skill_already_learns_nothing() {
+        let price = game().room_features.dummy_price;
+        let mut g = at_a_dummy(Skill::Toss, price - 1);
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
+        assert_eq!(player(&g, "a").skill, None);
+        player_mut(&mut g, "a").gold = price * 2;
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying twice");
+        assert_eq!(player(&g, "a").gold, price);
+    }
+
+    #[test]
+    fn learning_a_skill_replaces_the_one_you_had() {
+        let mut g = at_a_dummy(Skill::Toss, 100);
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(player(&g, "a").skill, Some(Skill::Toss));
+    }
+
+    #[test]
+    fn a_skill_goes_down_the_stairs_and_is_forgotten_when_the_run_starts_over() {
+        let mut g = game();
+        g.add_player("a".into());
+        teach(&mut g, "a", Skill::Slam);
+        g.descend(None);
+        assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
+        g.new_run();
+        assert_eq!(player(&g, "a").skill, None);
+    }
+
     #[test]
     fn opening_a_mimic_wakes_it_and_it_bites() {
         let mut g = game();
@@ -2703,6 +2765,11 @@ mod tests {
         serde_json::from_str(&format!(r#"{{"action":"slam","direction":"{direction}"}}"#)).unwrap()
     }
 
+    /// `id` has learned `skill`, as if from a training dummy
+    fn teach(g: &mut GameState, id: &str, skill: Skill) {
+        g.entities.iter_mut().find(|e| e.id == id).unwrap().skill = Some(skill);
+    }
+
     /// Two dwarves side by side in the hall, a at (5, 2) and b at (4, 2)
     fn two_dwarves() -> GameState {
         let mut g = game();
@@ -2718,6 +2785,7 @@ mod tests {
         foe(&mut g, "lone", "orc", 1, 1, 0);
         foe(&mut g, "top", "orc", 9, 1, 0);
         foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         // (8, 2) and (9, 2) both stand next to the pair; (8, 2) is nearer
         assert_eq!(pos(&g, "b"), (8, 2));
@@ -2736,6 +2804,7 @@ mod tests {
         foe(&mut g, "beside", "orc", 5, 1, 0);
         foe(&mut g, "top", "orc", 9, 1, 0);
         foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         assert_eq!(pos(&g, "beside"), (5, 1));
         assert_ne!(pos(&g, "b"), (4, 2), "the dwarf flew");
@@ -2749,6 +2818,7 @@ mod tests {
         foe(&mut g, "rat", "giant_rat", 6, 2, 0);
         foe(&mut g, "top", "orc", 9, 1, 0);
         foe(&mut g, "bottom", "orc", 9, 3, 0);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         assert_eq!(pos(&g, "rat"), (8, 2));
         for id in ["rat", "top", "bottom"] {
@@ -2765,6 +2835,7 @@ mod tests {
         foe(&mut g, "sleeper", "orc", 4, 2, 0);
         g.entities.last_mut().unwrap().asleep = true;
         foe(&mut g, "far", "orc", 9, 1, 0);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         assert_eq!((pos(&g, "troll"), pos(&g, "sleeper")), ((6, 2), (4, 2)));
         assert!(g.players_acted_this_turn.is_empty(), "nothing thrown, the turn isn't used");
@@ -2775,6 +2846,7 @@ mod tests {
     fn a_toss_with_no_monster_in_reach_does_not_use_the_turn() {
         let mut g = two_dwarves();
         foe(&mut g, "far", "orc", 11, 2, 0);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         assert_eq!(pos(&g, "b"), (4, 2));
         assert_eq!((g.free_moves, player(&g, "a").cooldowns.toss), (0, 0), "not even a step");
@@ -2785,6 +2857,7 @@ mod tests {
         let mut g = two_dwarves();
         foe(&mut g, "top", "orc", 8, 1, 5);
         foe(&mut g, "bottom", "orc", 8, 3, 5);
+        teach(&mut g, "a", Skill::Toss);
         g.handle_command(&cmd("toss"), "a");
         assert_eq!(pos(&g, "b"), (7, 2));
         assert!(!g.players_acted_this_turn.contains("b"), "the thrown dwarf still has their move");
@@ -2802,6 +2875,7 @@ mod tests {
         hall(&mut g, &[("a", 2, 2)]);
         foe(&mut g, "orc", "orc", 5, 2, 0);
         g.entities.last_mut().unwrap().speed = 0;  // it stays where the slam left it
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!(pos(&g, "a"), (4, 2));
         assert_eq!(pos(&g, "orc"), (7, 2));
@@ -2815,6 +2889,7 @@ mod tests {
         g.add_player("a".into());
         hall(&mut g, &[("a", 33, 2)]);
         foe(&mut g, "orc", "orc", 37, 2, 5);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!((pos(&g, "a"), pos(&g, "orc")), ((36, 2), (38, 2)));
         // Solo, the slam was the round: the orc's turn has come and gone
@@ -2828,6 +2903,7 @@ mod tests {
         let mut g = two_dwarves();
         hall(&mut g, &[("a", 2, 2), ("b", 5, 2)]);
         foe(&mut g, "orc", "orc", 4, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!(pos(&g, "orc"), (4, 2));
         assert!(entity(&g, "orc").statuses.stunned);
@@ -2841,6 +2917,7 @@ mod tests {
         hall(&mut g, &[("a", 2, 2), ("b", 2, 1)]);
         foe(&mut g, "front", "orc", 4, 2, 0);
         foe(&mut g, "back", "orc", 5, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!((pos(&g, "front"), pos(&g, "back")), ((4, 2), (5, 2)));
         assert!(entity(&g, "front").statuses.stunned);
@@ -2852,6 +2929,7 @@ mod tests {
         let mut g = two_dwarves();
         hall(&mut g, &[("a", 2, 2), ("b", 2, 1)]);
         foe(&mut g, "troll", "troll", 5, 2, 0);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!(pos(&g, "troll"), (5, 2));
         assert!(entity(&g, "troll").is_hurt() && entity(&g, "troll").statuses.stunned);
@@ -2862,6 +2940,7 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 2, 2)]);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");
         assert_eq!(pos(&g, "a"), (2 + g.skills.slam_reach as usize, 2));
     }
@@ -2872,6 +2951,7 @@ mod tests {
         g.add_player("a".into());
         hall(&mut g, &[("a", 1, 2)]);
         lurker(&mut g, 4, 3);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("left"), "a");
         assert_eq!(pos(&g, "a"), (1, 2));
         assert!(g.players_acted_this_turn.is_empty());
@@ -2884,6 +2964,7 @@ mod tests {
         g.add_player("a".into());
         hall(&mut g, &[("a", 2, 2)]);
         lurker(&mut g, 7, 3);
+        teach(&mut g, "a", Skill::Slam);
         g.handle_command(&slam("right"), "a");  // a dash to (6, 2), in the fight
         let after_use = player(&g, "a").cooldowns.slam;
         assert_eq!(after_use, g.skills.slam_cooldown - 1, "the round it was used in counts");

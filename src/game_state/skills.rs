@@ -9,7 +9,7 @@
 use super::GameState;
 use crate::ai::{MonsterStep, StepKind};
 use crate::combat::{self, Fight};
-use crate::entity::EntityController;
+use crate::entity::{EntityController, Skill};
 use crate::message::GameMessage;
 
 /// Squares apart, counting a diagonal as one
@@ -53,10 +53,7 @@ impl GameState {
     /// and every monster around the landing takes a blow and loses its next action. A thrown
     /// dwarf takes nothing and keeps their own move; a thrown monster takes the blow too.
     pub(super) fn toss(&mut self, player_id: &str) -> Vec<GameMessage> {
-        let Some((thrower, fighting)) = self.ready_for_skill(player_id) else { return Vec::new() };
-        if self.entities[thrower].cooldowns.toss > 0 {
-            return Vec::new();
-        }
+        let Some((thrower, fighting)) = self.ready_for_skill(player_id, Skill::Toss) else { return Vec::new() };
         let Some(thrown) = self.toss_grab(thrower) else { return Vec::new() };
         let Some((landing, _)) = self.toss_landing(thrower, thrown) else { return Vec::new() };
 
@@ -186,10 +183,7 @@ impl GameState {
     /// is stunned where it stands. With nobody in the way it's a dash. A wall or a dwarf right
     /// in front does nothing and doesn't use the turn.
     pub(super) fn slam(&mut self, player_id: &str, (dx, dy): (i32, i32)) -> Vec<GameMessage> {
-        let Some((dwarf, fighting)) = self.ready_for_skill(player_id) else { return Vec::new() };
-        if self.entities[dwarf].cooldowns.slam > 0 {
-            return Vec::new();
-        }
+        let Some((dwarf, fighting)) = self.ready_for_skill(player_id, Skill::Slam) else { return Vec::new() };
         let start = (self.entities[dwarf].x, self.entities[dwarf].y);
         let Some((at, ran, target)) = self.charge(dwarf, (dx, dy)) else { return Vec::new() };
 
@@ -288,14 +282,20 @@ impl GameState {
         messages
     }
 
-    /// `player_id`'s dwarf, if they may use a skill now, and whether they're in a fight: it's
-    /// the dwarves' phase, they're alive, and they haven't had their move this round
-    fn ready_for_skill(&self, player_id: &str) -> Option<(usize, bool)> {
+    /// `player_id`'s dwarf, if they may use `skill` now, and whether they're in a fight: it's
+    /// the dwarves' phase, they're alive, they haven't had their move this round, and it's the
+    /// skill they learned and it's off cooldown
+    fn ready_for_skill(&self, player_id: &str, skill: Skill) -> Option<(usize, bool)> {
         if self.turn_phase != super::TurnPhase::PlayerPhase || self.players_acted_this_turn.contains(player_id) {
             return None;
         }
         let idx = self.living_player(player_id)?;
-        Some((idx, self.in_fight(player_id)))
+        let dwarf = &self.entities[idx];
+        let cooldown = match skill {
+            Skill::Toss => dwarf.cooldowns.toss,
+            Skill::Slam => dwarf.cooldowns.slam,
+        };
+        (dwarf.skill == Some(skill) && cooldown == 0).then(|| (idx, self.in_fight(player_id)))
     }
 
     /// Too big to throw or shove (the `heavy` setting on its object)
