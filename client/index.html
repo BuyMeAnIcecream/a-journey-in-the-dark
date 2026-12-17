@@ -3,7 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>A Journey in the Dark</title>
+    <title>A Journey in the Dark · a co-op roguelike in your browser</title>
+    <!-- What a link to the game shows before it's opened; the server fills these in (share.rs) -->
+    <meta name="description" content="{{SHARE_DESCRIPTION}}">
+    <link rel="canonical" href="{{SITE_URL}}/">
+    <link rel="icon" type="image/png" href="/client/favicon.png">
+    <link rel="apple-touch-icon" href="/client/apple-touch-icon.png">
+    <meta name="theme-color" content="#110c1a">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="A Journey in the Dark">
+    <meta property="og:title" content="{{SHARE_TITLE}}">
+    <meta property="og:description" content="{{SHARE_DESCRIPTION}}">
+    <meta property="og:url" content="{{SHARE_URL}}">
+    <meta property="og:image" content="{{SITE_URL}}/client/share.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="A dwarf fighting an orc squire under a glowing pink tree, in a dungeon room lit by teal fungus">
+    <meta name="twitter:card" content="summary_large_image">
     <style>
         * {
             margin: 0;
@@ -615,14 +631,17 @@
             inset: 0;
             background: rgba(10, 10, 10, 0.94);
             display: none;
-            align-items: center;
-            justify-content: center;
+            /* A phone on its side is shorter than the panel: it scrolls, starting at the top,
+               rather than centring and cutting off the buttons. The bottom clears the credits */
+            overflow-y: auto;
+            padding: 20px 0 48px;
             z-index: 100;
         }
 
         #lobby .panel {
             width: 340px;
             max-width: 90vw;
+            margin: auto;
             text-align: center;
         }
 
@@ -685,6 +704,16 @@
             color: #fff;
             border: 1px solid #555;
             cursor: pointer;
+        }
+
+        /* What the game is, for a first-time player and for search engines, which can't
+           read a canvas */
+        #lobby .about {
+            margin-top: 28px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: var(--muted);
+            text-align: left;
         }
 
         #lobbyMessage {
@@ -1021,6 +1050,11 @@
                 <p id="replacedText" style="margin-bottom: 18px;"></p>
                 <button class="big" id="playHere">Play here</button>
             </div>
+            <p class="about">A turn-based roguelike for one dwarf or two. Go down three depths
+                of rooms dug fresh every run, past orcs, giant rats and trolls, through halls lit
+                only by glowing fungus, and settle things with the Orc Warchief at the bottom.
+                Send a friend the link and they join your party; the dungeon grows to fit you both.
+                Nothing moves until you do, so there's always time to think, if not always a way out.</p>
         </div>
     </div>
     <div id="gameArea">
