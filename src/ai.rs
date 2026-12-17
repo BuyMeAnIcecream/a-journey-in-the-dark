@@ -8,10 +8,18 @@ use serde::{Deserialize, Serialize};
 pub enum StepKind {
     Move,
     Attack,
+    /// Thrown by a toss, in one high arc to where it lands
+    Fly,
+    /// A dwarf's shoulder slam: a straight run
+    Dash,
+    /// Shoved back by a slam
+    Slide,
 }
 
 /// One monster action, as it happened, so clients can play a round step by step instead
 /// of snapping to where it ended. A blocked move or a monster with nothing to do records nothing.
+/// A skill's moves go out the same way, ahead of the monster phase that follows them: a dwarf
+/// or monster flying, a dwarf dashing, a monster sliding (see `GameState::toss`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MonsterStep {
     pub entity_id: String,
@@ -52,11 +60,17 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
             continue;
         }
         // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
-        let actions = f.entities[ai_idx].start_round();
+        let mut actions = f.entities[ai_idx].start_round();
         // Waking up is all a sleeping monster does this round, however quick or slow it is
         if f.entities[ai_idx].asleep {
             stir(f, ai_idx);
             continue;
+        }
+        // A stunned monster loses the next action it gets: a slow troll that gets none this
+        // round stays stunned until it does
+        if actions > 0 && f.entities[ai_idx].statuses.stunned {
+            f.entities[ai_idx].statuses.stunned = false;
+            actions -= 1;
         }
         for action_index in 0..actions {
             if !f.entities[ai_idx].is_alive() {
@@ -347,7 +361,7 @@ mod tests {
     }
 
     fn registry() -> GameObjectRegistry {
-        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default(), lighting: Default::default() })
+        GameObjectRegistry::load_from_config(&crate::config::GameConfig { game_objects: Vec::new(), levels: Vec::new(), progression: Default::default(), party: Default::default(), room_features: Default::default(), lighting: Default::default(), skills: Default::default() })
     }
 
     /// One monster phase on `d`

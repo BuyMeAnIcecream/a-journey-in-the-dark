@@ -91,6 +91,42 @@ pub struct GameConfig {
     pub room_features: RoomFeatures,
     #[serde(default)]
     pub lighting: Lighting,
+    #[serde(default)]
+    pub skills: Skills,
+}
+
+/// The numbers behind the dwarves' skills, Toss and Shoulder slam. The rules are in
+/// docs/design/skills.md. Cooldowns count fight rounds only, so they carry over from one fight
+/// to the next.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Skills {
+    /// How far a toss can throw, in squares (diagonals counting as one)
+    pub toss_reach: u32,
+    /// How hard the landing hits each monster around it, as a percent of a normal blow: the
+    /// thrown dwarf's, or the thrower's when a monster is thrown
+    pub toss_damage_percent: u32,
+    /// Rounds before a dwarf can toss again
+    pub toss_cooldown: u32,
+    /// How far a slam charges, in squares, in a straight line
+    pub slam_reach: u32,
+    /// How hard a slam hits, as a percent of a normal blow
+    pub slam_damage_percent: u32,
+    /// Rounds before a dwarf can slam again
+    pub slam_cooldown: u32,
+}
+
+impl Default for Skills {
+    fn default() -> Self {
+        Self {
+            toss_reach: 4,
+            toss_damage_percent: 100,
+            toss_cooldown: 6,
+            slam_reach: 4,
+            slam_damage_percent: 120,
+            slam_cooldown: 8,
+        }
+    }
 }
 
 /// The light everywhere, before any torch or fire. The dungeon is dim, not black: the base light

@@ -1,6 +1,11 @@
 # Skills
 
-Status: being designed (December 2026). Nothing is built yet.
+Status: built (December 2026), as written below. The "Proposed" parts were built as proposed
+and are still open to change. Balance isn't settled: see "What the simulator says" at the end.
+
+Keys: **Q** tosses, **E** gets a shoulder slam ready. The numbers are the `[skills]` section of
+`game_config.toml`; a monster with `heavy = true` (the troll and the Warchief) can't be thrown or
+shoved.
 
 Items are all passive: a dwarf in a fight can step, swing or wait, and the items do the rest.
 Skills are the other half, something a dwarf presses. The point of them is co-op: skills
@@ -76,10 +81,12 @@ around them.
 
 **Cooldown and key**
 
-- A cooldown of about 6 fight rounds, shown as pips, and ready at the start of every fight,
-  so walking around never feels like waiting on a timer.
-- On its own key (Q). Holding the key never throws twice, and a held key that arrives after
-  a fight has started is dropped, the same rule as held-key walking.
+- A cooldown of 6 fight rounds, shown in the key hint under the game ("Q Toss in 3").
+  It counts fight rounds only, so walking about between fights doesn't bring it back any
+  sooner. (The first version had every skill ready again at the start of each fight; in the
+  simulator that let a solo dwarf open every fight with a stun, and the win rate went from 10%
+  to 59%.)
+- On its own key (Q). A held key never throws: only a fresh press does.
 - The numbers (reach, cooldown, slam damage) go in `game_config.toml`, not the code.
 
 ### Open questions
@@ -89,20 +96,17 @@ around them.
 - **Being thrown without a say.** With a friend it's a funny story; with a stranger it can be
   grief. The no-damage landing and the free swing are meant to make it a good deal more
   often than not. If that isn't enough, a dwarf could turn off being grabbed.
-- **The bot.** The simulator's bot needs a rule for when to toss (say, whenever the landing
-  would hit 2 or more monsters), or `sim` stops measuring the game players play.
 
 ### Building it
 
 - A new `PlayerCommand::Toss` and a `sendCommand` on Q; the server works out who and where.
 - Everything that hurts goes through a `combat::Fight`, so items and kills work as anywhere
   else.
-- The update says who flew from where to where, and the client plays it as one high hop, like
-  a monster's step in `client/monster_steps.js`, then the slam.
-- Tests in `src/game_state.rs` named as what the player sees, starting with
-  `a_toss_lands_the_dwarf_next_to_the_biggest_crowd`,
-  `monsters_hit_by_a_landing_dwarf_lose_their_next_action` and
-  `a_toss_with_no_monster_in_reach_does_not_use_the_turn`.
+- The update says who flew from where to where (a `fly` step in `monster_steps`), and
+  `client/monster_steps.js` plays it as one high hop before anything else that round, the
+  landing's blows timed to the moment they land.
+- The rules are in `src/game_state/skills.rs`, the keys, arrows and stars in `client/skills.js`,
+  and the tests at the end of `src/game_state.rs`.
 
 ## Shoulder slam
 
@@ -143,7 +147,7 @@ Picked to have something to play, then tuned with the simulator. They go in
 | Slam damage | 120% of the dwarf's attack (12 at level 1) | a little more than a swing, since it has a cooldown; it grows with levels |
 | Shove | as far as the dwarf ran, at least 1 square | agreed; a slam from right next to a monster still moves it |
 | Stun | the monster's next action | the same as Toss's landing |
-| Cooldown | 4 fight rounds | shorter than Toss, since it hits one monster |
+| Cooldown | 8 fight rounds | started at 4; the simulator found the stun far too strong at that (see the end) |
 
 For scale: an orc squire has 20 health, an orc 40, a troll 60.
 
@@ -179,11 +183,12 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 - Four arrows round the dwarf, one on each side, on the `uiOverlay` canvas so the lighting
   doesn't dim them, pulsing while the slam is ready.
 - The key hint under the game changes to say so, the way it does while a feature's menu is
-  open: "Shoulder slam: pick a direction. Q again to cancel."
+  open: "WASD or arrows: Shoulder slam that way. E, Esc: Cancel".
 - The arrows don't preview where the charge would end or who it would hit: that would have
   the client working out what is walkable, and the server decides that.
-- The slam plays as a quick dash, the monster sliding back, and a shake when it hits
-  something solid. A stunned monster shows it until its turn is skipped.
+- The slam plays as a quick dash, then the monster sliding back as the blow lands. A stunned
+  monster has three little stars going round its head until its turn is skipped. (Not built
+  yet: a shake when it hits something solid, and a sound for the slam and the landing.)
 
 **Everything else**
 
@@ -194,13 +199,43 @@ For scale: an orc squire has 20 health, an orc 40, a troll 60.
 
 ### Building it
 
-- A new `PlayerCommand::Slam { direction }`. Getting it ready and cancelling it happen only
-  on the client, since neither changes the game; the command goes when a direction is picked.
-- Tests in `src/game_state.rs`, starting with
-  `a_slammed_orc_slides_back_as_far_as_the_dwarf_ran`,
-  `an_orc_slammed_into_a_wall_loses_its_next_action`,
-  `an_orc_slammed_into_a_dwarf_loses_its_next_action_and_the_dwarf_is_unhurt` and
-  `slamming_into_a_wall_next_to_you_does_not_use_the_turn`.
+- `PlayerCommand::Slam { direction }`. Getting it ready and cancelling it happen only on the
+  client, since neither changes the game; the command goes when a direction is picked.
+- The dash and the slide are `dash` and `slide` steps in the update's `monster_steps`.
+
+## What the simulator says
+
+The bot tosses when the landing would hit 2 or more monsters and slams whenever a monster in a
+straight line would be stunned (`use_skill` in `src/sim.rs`); `sim --no-skills` turns that off.
+Wins in 2000 runs, with the numbers as they are now (Toss every 6 rounds, Slam every 8,
+cooldowns carried from fight to fight):
+
+| | Skills off | Skills on | Tosses a run | Slams a run |
+|---|---|---|---|---|
+| Solo | 11% | 42% | 0.3 | 9 |
+| Two dwarves | 8% | 73% | 5 | 24 |
+
+The aim is about 10% solo (see balance.md), so the skills are much too strong. The stun is
+most of it: solo, a slam that pushes and hurts without stunning wins 23% of runs, against 59%
+with the stun. Toss hardly matters solo (a monster next to you and two more around one square is
+rare) and is a co-op skill, as meant.
+
+Other solo runs, 1000 each:
+
+| Slam cooldown | Slam damage | Cooldowns at each fight | Wins |
+|---|---|---|---|
+| 4 | 120% | ready again | 59% |
+| 8 | 120% | ready again | 49% |
+| 12 | 100% | ready again | 43% |
+| 4 | 120% | carried over | 59% |
+| 8 | 120% | carried over | 45% |
+| 12 | 120% | carried over | 36% |
+| 20 | 100% (and Toss 10) | carried over | 23% |
+| 4 | 120%, no stun | carried over | 23% |
+
+Still to decide: how weak the stun should be (half a turn, or no stun on a monster that
+already lost a turn to one), whether skills come with levels instead of from the start, or
+whether the monsters get tougher to make room for them.
 
 ## Ideas for later skills that need two dwarves
 

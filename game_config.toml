@@ -544,6 +544,7 @@ crit_damage_percent = 200
 speed = 0.9
 xp = 10
 potion_drop_percent = 15
+heavy = true
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -592,6 +593,7 @@ gold_min = 4
 gold_max = 9
 xp = 6
 potion_drop_percent = 15
+heavy = true
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -1263,3 +1265,11 @@ base_light = "#B8C0E8"
 light_steps = 16
 edge_dark = 0.15
 void_color = "#1C1433"
+
+[skills]
+toss_reach = 4
+toss_damage_percent = 100
+toss_cooldown = 6
+slam_reach = 4
+slam_damage_percent = 120
+slam_cooldown = 8

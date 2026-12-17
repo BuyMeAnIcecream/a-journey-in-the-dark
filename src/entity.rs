@@ -59,6 +59,24 @@ pub struct Entity {
     /// gets hurt, and waking takes its turn, so a dwarf who creeps up gets the first blow.
     #[serde(default)]
     pub asleep: bool,
+    /// Fight rounds before this dwarf can use each skill again (0: ready)
+    #[serde(default)]
+    pub cooldowns: Cooldowns,
+}
+
+/// Fight rounds left before each skill is ready again. See docs/design/skills.md.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cooldowns {
+    pub toss: u32,
+    pub slam: u32,
+}
+
+impl Cooldowns {
+    /// A fight round went by
+    pub fn tick(&mut self) {
+        self.toss = self.toss.saturating_sub(1);
+        self.slam = self.slam.saturating_sub(1);
+    }
 }
 
 fn first_level() -> u32 {
@@ -120,6 +138,7 @@ impl Entity {
             broken_items: Default::default(),
             trophy_health: 0,
             asleep: false,
+            cooldowns: Cooldowns::default(),
         }
     }
 

@@ -271,6 +271,10 @@ pub struct Statuses {
     pub bleed: Option<Bleed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chill: Option<Chill>,
+    /// Knocked silly by a skill (a toss's landing, a slam into something solid): the next
+    /// action it would take, it loses instead. See docs/design/skills.md.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned: bool,
 }
 
 /// Burning: `damage` a round for `rounds` more rounds. A new burn resets it; burns don't add up.

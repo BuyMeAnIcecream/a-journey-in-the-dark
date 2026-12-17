@@ -56,6 +56,7 @@
         heal: { color: '#7fe08a', plus: true },
         item: { color: '#ffd23f' },
         wake: { color: '#ffe680', big: true },
+        stun: { color: '#ffe680', big: true },
     };
 
     const LUNGE_PX = 8;
@@ -75,6 +76,8 @@
     // Called with (message, when it lands as a performance.now() time) for each blow queued,
     // so a sound can land with it
     let onBlow = null;
+    // Nothing new starts before this: a skill's blows wait for the dwarf to land (holdUntil)
+    let notBefore = 0;
 
     function now() {
         return performance.now();
@@ -87,7 +90,13 @@
     // When the next unscheduled blow may start: after any blows still playing, so a fast
     // exchange doesn't overlap
     function queueEnd() {
-        return Math.max(now(), ...blows.map(b => b.start + STAGGER_MS), ...effects.map(e => e.start + EFFECT_GAP_MS));
+        return Math.max(now(), notBefore, ...blows.map(b => b.start + STAGGER_MS), ...effects.map(e => e.start + EFFECT_GAP_MS));
+    }
+
+    // Start nothing queued from now on before `t`: a tossed dwarf's or a dashing one's blows
+    // land when they get there
+    function holdUntil(t) {
+        notBefore = t;
     }
 
     // Queue the blows in this update's messages. Returns true if there is anything to play.
@@ -129,7 +138,7 @@
     // Queue what items did, in message order: each right after the blow before it (or now),
     // a beat apart. Call after add() has scheduled those blows. Returns true if any.
     function addEffects(messages) {
-        let cursor = now();
+        let cursor = Math.max(now(), notBefore);
         let last = -Infinity;
         let added = false;
         for (const m of messages || []) {
@@ -138,6 +147,7 @@
                 continue;
             }
             if (!m.effect || !m.target_pos || m.attacker_id) continue;
+            if (m.float_text == null && m.damage == null) continue;  // only for the log (a toss)
             const style = EFFECT_STYLE[m.effect] || { color: '#ffffff' };
             const start = Math.max(cursor, last + EFFECT_GAP_MS);
             last = start;
@@ -530,5 +540,8 @@
         onBlow = fn;
     }
 
-    window.HitEffects = { add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
+    // How long after a blow starts it lands
+    const CONTACT_MS = LUNGE_MS * CONTACT;
+
+    window.HitEffects = { CONTACT_MS, holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();
