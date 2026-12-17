@@ -73,7 +73,7 @@
         return step.kind in SKILL_MOVES;
     }
 
-    // Lay out a skill's moves from `startAt`, replacing anything still playing: a toss's flight
+    // Lay out a skill's moves from `startAt`, after what's on the tracks already: a toss's flight
     // or a slam's dash, then the slide of whatever it hit the moment the dash arrives, with the
     // dwarf's ram behind it. Returns { hitAt, end }: when the skill's blows land (as the flight
     // or dash ends) and when its last move is over.
@@ -180,8 +180,9 @@
     // null once it's over or if it has none
     function skippedTurn(entityId, t = now()) {
         const track = tracks.get(entityId);
-        const s = track && track.find(s => s.kind === 'stunned');
-        return s && t < s.end ? { start: s.start, end: s.end } : null;
+        // A round that starts with a skill keeps the tracks before it, so skip stuns already over
+        const s = track && track.find(s => s.kind === 'stunned' && t < s.end);
+        return s ? { start: s.start, end: s.end } : null;
     }
 
     // True while any step is still to play (and drops the finished ones)

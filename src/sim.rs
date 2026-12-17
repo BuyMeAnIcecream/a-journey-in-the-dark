@@ -425,8 +425,8 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
             _ => {}
         }
         let Some(damage) = m.damage else { continue };
-        if m.attacker_id.is_some() && effect.is_none() {
-            // A blow
+        if m.attacker_id.is_some() && matches!(effect, None | Some("landing" | "ram")) {
+            // A blow (a toss's landing and a slam's ram are blows too)
             if is_player(&m.attacker_id) && !is_player(&m.target_id) {
                 let key = if m.is_crit == Some(true) { "crit" } else { "blow" };
                 *run.dealt.entry(key.into()).or_default() += damage as u64;

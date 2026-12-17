@@ -214,7 +214,7 @@ pub enum PlayerCommand {
     /// Throw whoever stands next to you (a dwarf before a monster) at the biggest crowd of
     /// monsters in reach (see `GameState::toss`)
     Toss,
-    /// Charge in `direction`, shoving the first monster in the way (see `GameState::slam`):
+    /// Charge in `direction`, ramming the first monster in the way (see `GameState::slam`):
     /// `{"action":"slam","direction":"left"}`
     Slam { direction: Direction },
     /// Take the whole party down the stairs you stand on
