@@ -824,13 +824,17 @@ function showSprite(el, info, zoom, dx = 0, dy = 0) {
 }
 
 // A dwarf's portrait: their own sprite, cloak colour and all, twice its size and cropped to
-// the helmet and beard
+// the helmet and beard. Drawn that big, the game's 16-pixel sprite looks coarse next to the
+// items, so it comes from the finer drawing on the character's menu sheet when it has one.
 function showPortrait(el, entity) {
     const key = `${entity.object_id}#${entity.variant || 0}`;
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     const inside = el.clientWidth;
-    showSprite(el, getVariantSpriteInfo(entity.object_id, entity.variant), 2, (inside - 64) / 2, -6);
+    const info = getVariantSpriteInfo(entity.object_id, entity.variant);
+    const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === entity.object_id);
+    const sheet = (obj && obj.menu_sprite_sheet) || info.sprite_sheet;
+    showSprite(el, { ...info, sprite_sheet: sheet }, 2, (inside - 64) / 2, -6);
 }
 
 // You, in the left column: portrait, health, level, gold, stats and items. Dead dwarves aren't

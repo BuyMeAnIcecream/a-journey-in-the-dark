@@ -430,6 +430,7 @@ name = "Player Character"
 object_type = "character"
 walkable = true
 sprite_sheet = "dwarves.png"
+menu_sprite_sheet = "dwarves_menu.png"
 light_color = "#FFB54A"
 light_radius = 3.0
 light_intensity = 1.0

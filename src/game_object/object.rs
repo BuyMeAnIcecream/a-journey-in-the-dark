@@ -120,6 +120,12 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sprite_sheet: Option<String>,  // Which sheet in assets/ to draw from (e.g., "dungeon.png", "orcs.png")
+    /// A character's portrait in the side panels: a finer drawing of its sprites (32 art pixels a
+    /// square), on this sheet in assets/ at the same squares as on `sprite_sheet`. Without one
+    /// the portrait is the game's own sprite.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_sprite_sheet: Option<String>,
     #[serde(default)]
     pub properties: std::collections::HashMap<String, String>,  // Additional custom properties
 }

@@ -274,6 +274,14 @@ impl GameObjectSchema {
                 show_for_types: vec![],
                 label: Some("Sprite Sheet".to_string()),
             },
+            FieldSchema {
+                name: "menu_sprite_sheet".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Portrait sheet (32 art pixels a square)".to_string()),
+            },
             // Legacy fields - hidden but supported
             FieldSchema {
                 name: "sprite_x".to_string(),
