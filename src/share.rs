@@ -4,8 +4,8 @@
 //! it lands on hasn't heard of the game yet and only knows a friend sent it.
 
 use axum::extract::{Host, RawQuery};
-use axum::http::{header, HeaderMap};
-use axum::response::{IntoResponse, Redirect};
+use axum::http::{header, HeaderMap, Uri};
+use axum::response::{IntoResponse, Redirect, Response};
 
 const TITLE: &str = "A Journey in the Dark";
 const DESCRIPTION: &str = "A turn-based co-op roguelike in your browser. Take a dwarf, or two, \
@@ -77,15 +77,98 @@ fn normalize_base_path(raw: &str) -> Option<String> {
     trimmed.split('/').all(plain_segment).then(|| format!("/{trimmed}"))
 }
 
-/// Where the game's page is, whole: `site_url` and then the game's folder.
+/// The game's one public address, from `PUBLIC_URL` (`https://starodub.me/games/journey/`).
+/// Railway answers on its own address too, and to a search engine two addresses with the same
+/// page are two pages fighting over one place in the results. With this set, every link on the
+/// page names this address whoever asked, and the page on any other host sends the visitor
+/// here. Left unset, the links follow the request's host, as on a laptop.
+#[derive(Debug, PartialEq)]
+pub struct PublicUrl {
+    /// `https://starodub.me`, no folder and no slash
+    origin: String,
+    /// `starodub.me`, with the port when it has one: what a request for it says its host is
+    host: String,
+}
+
+impl std::fmt::Display for PublicUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}{}/", self.origin, base_path())
+    }
+}
+
+pub fn public_url() -> Option<&'static PublicUrl> {
+    static PUBLIC: std::sync::OnceLock<Option<PublicUrl>> = std::sync::OnceLock::new();
+    PUBLIC.get_or_init(|| {
+        let raw = std::env::var("PUBLIC_URL").unwrap_or_default();
+        parse_public_url(&raw, base_path()).unwrap_or_else(|why| {
+            eprintln!("[CONFIG] PUBLIC_URL {raw:?}: {why}");
+            std::process::exit(1);
+        })
+    }).as_ref()
+}
+
+/// Empty means unset. Its folder has to be the one the server serves from (`BASE_PATH`),
+/// or every link on the page would lead somewhere the game isn't.
+fn parse_public_url(raw: &str, base: &str) -> Result<Option<PublicUrl>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let uri: Uri = raw.parse().map_err(|_| "isn't an address like https://starodub.me/games/journey/".to_string())?;
+    let scheme = uri.scheme_str().filter(|s| matches!(*s, "http" | "https")).ok_or("needs to start with https://")?;
+    let host = uri.authority().map(|a| without_default_port(&a.as_str().to_ascii_lowercase())).ok_or("has no domain in it")?;
+    if host.contains('@') || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')) {
+        return Err("has more than a domain before its folder".into());
+    }
+    if uri.query().is_some() {
+        return Err("can't have a ?query in it".into());
+    }
+    let folder = normalize_base_path(uri.path()).ok_or("has a folder that isn't plain")?;
+    if folder != base {
+        return Err(format!("is in the folder {folder:?} but the server serves from BASE_PATH {base:?}; make them the same"));
+    }
+    Ok(Some(PublicUrl { origin: format!("{scheme}://{host}"), host }))
+}
+
+/// Where the game's page is, whole: the public address when there is one, otherwise the
+/// address the request came in on; then the game's folder.
 pub fn game_url(host: Option<&str>, headers: &HeaderMap) -> String {
-    format!("{}{}", site_url(host, headers), base_path())
+    let site = match public_url() {
+        Some(public) => public.origin.clone(),
+        None => site_url(host, headers),
+    };
+    format!("{site}{}", base_path())
+}
+
+/// A request for a page on a host that isn't the public one goes there instead, to the same
+/// page with the same invite. Railway's health check is left alone: it calls on its own host,
+/// and a redirect would fail it and stop the deploy.
+pub fn send_to_public_address(host: Option<&Host>, uri: &Uri) -> Option<Response> {
+    let public = public_url()?;
+    let host = without_default_port(&host?.0.to_ascii_lowercase());
+    redirect_target(public, &host, uri).map(|to| Redirect::permanent(&to).into_response())
+}
+
+/// `starodub.me:443` and `starodub.me` are the same place. Comparing them as written would
+/// send the domain's own visitors back to it, round and round.
+fn without_default_port(host: &str) -> String {
+    host.strip_suffix(":443").or_else(|| host.strip_suffix(":80")).unwrap_or(host).to_string()
+}
+
+fn redirect_target(public: &PublicUrl, host: &str, uri: &Uri) -> Option<String> {
+    if host == public.host || host == "healthcheck.railway.app" {
+        return None;
+    }
+    let path = uri.path_and_query().map_or("/", |p| p.as_str());
+    Some(format!("{}{path}", public.origin))
 }
 
 /// `/games/journey` sends the player on to `/games/journey/`, invite and all: the page finds
 /// its scripts and the game next to itself, which only works from inside the folder.
 pub async fn into_game_folder(RawQuery(query): RawQuery) -> Redirect {
-    let folder = format!("{}/", base_path());
+    // Straight to the public address when there is one, rather than one hop here and another there
+    let origin = public_url().map_or("", |public| public.origin.as_str());
+    let folder = format!("{origin}{}/", base_path());
     match query {
         Some(q) => Redirect::permanent(&format!("{folder}?{q}")),
         None => Redirect::permanent(&folder),
@@ -106,14 +189,20 @@ fn sitemap(site: &str) -> String {
     )
 }
 
-pub async fn robots_txt(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
+pub async fn robots_txt(host: Option<Host>, uri: Uri, headers: HeaderMap) -> Response {
+    if let Some(elsewhere) = send_to_public_address(host.as_ref(), &uri) {
+        return elsewhere;
+    }
     let site = game_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site, base_path()))
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site, base_path())).into_response()
 }
 
-pub async fn sitemap_xml(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
+pub async fn sitemap_xml(host: Option<Host>, uri: Uri, headers: HeaderMap) -> Response {
+    if let Some(elsewhere) = send_to_public_address(host.as_ref(), &uri) {
+        return elsewhere;
+    }
     let site = game_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
-    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], sitemap(&site))
+    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], sitemap(&site)).into_response()
 }
 
 #[cfg(test)]
@@ -181,6 +270,54 @@ mod tests {
         assert!(robots.contains("Allow: /games/journey/api/config"));
         assert!(robots.contains("Disallow: /games/journey/api/"));
         assert!(robots.contains("Sitemap: https://example.org/games/journey/sitemap.xml"));
+    }
+
+    fn starodub() -> PublicUrl {
+        parse_public_url("https://starodub.me/games/journey/", "/games/journey").unwrap().unwrap()
+    }
+
+    #[test]
+    fn the_public_address_is_read_with_or_without_its_slash() {
+        assert_eq!(parse_public_url("https://starodub.me/games/journey", "/games/journey").unwrap(), Some(starodub()));
+        assert_eq!(starodub(), PublicUrl { origin: "https://starodub.me".into(), host: "starodub.me".into() });
+        assert_eq!(parse_public_url("  ", "/games/journey").unwrap(), None, "unset");
+        let at_root = parse_public_url("https://journeyinthedark.net/", "").unwrap().unwrap();
+        assert_eq!(at_root.origin, "https://journeyinthedark.net");
+    }
+
+    #[test]
+    fn a_public_address_that_would_lead_elsewhere_is_refused() {
+        for bad in [
+            "starodub.me/games/journey",                   // no https://
+            "ftp://starodub.me/games/journey",
+            "https://starodub.me/games/other",             // not the folder the server serves
+            "https://starodub.me/",                        // the root, but the game is in a folder
+            "https://starodub.me/games/journey/?ref=x",
+            "https://me@starodub.me/games/journey/",
+        ] {
+            assert!(parse_public_url(bad, "/games/journey").is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_railway_address_sends_visitors_to_the_public_one_invite_and_all() {
+        let uri: Uri = "/games/journey/?room=K7MQX".parse().unwrap();
+        assert_eq!(
+            redirect_target(&starodub(), "game-production-fab60a17.up.railway.app", &uri).as_deref(),
+            Some("https://starodub.me/games/journey/?room=K7MQX")
+        );
+        assert_eq!(redirect_target(&starodub(), "starodub.me", &uri), None, "already there");
+        assert_eq!(redirect_target(&starodub(), "healthcheck.railway.app", &uri), None, "deploys still pass their check");
+    }
+
+    #[test]
+    fn a_default_port_never_sends_the_domain_back_to_itself() {
+        let with_port = parse_public_url("https://starodub.me:443/games/journey/", "/games/journey").unwrap().unwrap();
+        assert_eq!(with_port, starodub(), "the port that goes without saying is dropped");
+        let uri: Uri = "/games/journey/".parse().unwrap();
+        assert_eq!(redirect_target(&starodub(), &without_default_port("starodub.me:443"), &uri), None);
+        let local = parse_public_url("http://localhost:3019/games/journey/", "/games/journey").unwrap().unwrap();
+        assert_eq!(local.origin, "http://localhost:3019", "any other port is part of the address");
     }
 
     #[test]
