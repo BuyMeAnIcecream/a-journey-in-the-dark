@@ -8,8 +8,8 @@ use axum::http::{header, HeaderMap, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 
 const TITLE: &str = "A Journey in the Dark";
-const DESCRIPTION: &str = "Grab a friend and a lantern and go bother some orcs. \
-A co-op roguelike you play right in your browser.";
+const DESCRIPTION: &str = "Explore freely until an orc spots you, then it's turns. \
+Throw your friend into the fight. A co-op roguelike you play in your browser.";
 
 const INVITE_TITLE: &str = "A dwarf wants you in their dungeon";
 const INVITE_DESCRIPTION: &str = "Your friend went down into the dark and saved you a spot. \
