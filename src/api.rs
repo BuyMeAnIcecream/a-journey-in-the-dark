@@ -319,12 +319,16 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
 pub async fn index(
     axum::extract::State(app): axum::extract::State<AppState>,
     host: Option<axum::extract::Host>,
+    uri: axum::http::Uri,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
-) -> Html<String> {
+) -> Response {
+    if let Some(elsewhere) = crate::share::send_to_public_address(host.as_ref(), &uri) {
+        return elsewhere;
+    }
     let invite = params.get("room").and_then(|r| normalize_room_code(r)).filter(|code| app.has_free_seat(code));
     let site = crate::share::game_url(host.as_ref().map(|h| h.0.as_str()), &headers);
-    Html(crate::share::fill(page(), &site, invite.as_deref()))
+    axum::response::IntoResponse::into_response(Html(crate::share::fill(page(), &site, invite.as_deref())))
 }
 
 /// The page with the build written into its corner, so a player who meets a bug can say
