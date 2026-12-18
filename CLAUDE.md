@@ -11,6 +11,9 @@ Every merge into `main` deploys to Railway and ends the games people are playing
 - Never push or merge into `main` yourself. A release is a pull request from `dev` into
   `main`, opened only when the user asks for a release, and merged with a merge commit
   (`gh pr merge --merge`), never squash or rebase.
+- Once a release is merged, fast-forward `dev` to `main` so the release's merge commit is on
+  both and `main` doesn't show as "ahead": `git fetch origin && git push origin origin/main:refs/heads/dev`.
+  Never add `--force`; if git refuses because `dev` moved on, open a PR from `main` into `dev` instead.
 - Don't deploy with `railway up`; Railway builds `main` on its own.
 - The version (`version` in `Cargo.toml`, shown in the page's corner) is bumped by hand, once
   per release, never in a feature or fix PR. When the user asks for a release, first open a PR
