@@ -272,6 +272,13 @@ mod tests {
         assert!(robots.contains("Sitemap: https://example.org/games/journey/sitemap.xml"));
     }
 
+    #[test]
+    fn served_at_the_domains_root_robots_closes_nothing_outside_the_game() {
+        let robots = robots("https://example.org/games/journey", "/games/journey");
+        let closed: Vec<&str> = robots.lines().filter_map(|l| l.strip_prefix("Disallow: ")).collect();
+        assert_eq!(closed, ["/games/journey/api/"], "the rest of the domain stays open to search engines");
+    }
+
     fn starodub() -> PublicUrl {
         parse_public_url("https://starodub.me/games/journey/", "/games/journey").unwrap().unwrap()
     }
