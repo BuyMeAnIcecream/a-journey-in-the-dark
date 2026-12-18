@@ -46,18 +46,27 @@ async fn main() {
     // Each game (room) builds its own state from this config when it is first joined
     let app_state = api::AppState::new(config);
 
-    let app = Router::new()
-        .route("/", get(api::index))
-        .route("/robots.txt", get(share::robots_txt))
-        .route("/sitemap.xml", get(share::sitemap_xml))
+    // With BASE_PATH set every address sits in that folder, and anything outside it is a 404:
+    // the rest of the domain belongs to other things (or, for now, to nothing).
+    let base = share::base_path();
+    let at = |path: &str| format!("{base}{path}");
+    let mut app = Router::new()
+        .route(&at("/"), get(api::index))
+        .route(&at("/robots.txt"), get(share::robots_txt))
+        .route(&at("/sitemap.xml"), get(share::sitemap_xml))
         // The same page by its file name, so nobody meets it with its blanks unfilled
-        .route("/client/index.html", get(api::index))
-        .route("/ws", get(api::websocket_handler))
-        .route("/api/map", get(api::generate_map_endpoint))
-        .route("/api/schema", get(api::schema_endpoint))
-        .route("/api/config", get(api::config_endpoint))
-        .nest_service("/assets", ServeDir::new("assets"))
-        .nest_service("/client", ServeDir::new("client"))
+        .route(&at("/client/index.html"), get(api::index))
+        .route(&at("/ws"), get(api::websocket_handler))
+        .route(&at("/api/map"), get(api::generate_map_endpoint))
+        .route(&at("/api/schema"), get(api::schema_endpoint))
+        .route(&at("/api/config"), get(api::config_endpoint))
+        .nest_service(&at("/assets"), ServeDir::new("assets"))
+        .nest_service(&at("/client"), ServeDir::new("client"));
+    if !base.is_empty() {
+        app = app.route(base, get(share::into_game_folder));
+        eprintln!("[Server] Serving the game under {base}/");
+    }
+    let app = app
         // Browsers must check for a newer file every time, so a reload always gets the
         // current game (unchanged files still come back as a quick "not modified")
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
@@ -82,6 +91,6 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    eprintln!("Server running at http://localhost:{}", port);
+    eprintln!("Server running at http://localhost:{}{}/", port, base);
     axum::serve(listener, app).await.unwrap();
 }

@@ -3,12 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- The game's folder (BASE_PATH, filled in by the server): every script, picture and
+         request below is relative to it, so the page works at / and at /games/journey/ alike,
+         and from /client/index.html too -->
+    <base href="{{BASE_PATH}}/">
     <title>A Journey in the Dark · a co-op roguelike in your browser</title>
     <!-- What a link to the game shows before it's opened; the server fills these in (share.rs) -->
     <meta name="description" content="{{SHARE_DESCRIPTION}}">
     <link rel="canonical" href="{{SITE_URL}}/">
-    <link rel="icon" type="image/png" href="/client/favicon.png">
-    <link rel="apple-touch-icon" href="/client/apple-touch-icon.png">
+    <link rel="icon" type="image/png" href="client/favicon.png">
+    <link rel="apple-touch-icon" href="client/apple-touch-icon.png">
     <meta name="theme-color" content="#110c1a">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="A Journey in the Dark">
@@ -1131,21 +1135,21 @@
     </div>
     <footer id="credits">{{VERSION}} · Dug out by Anton Starodub.<span class="aside"> Bugs, ideas, a dwarf stuck in a wall:</span> <a href="mailto:anton.starodub@protonmail.com">anton.starodub@protonmail.com</a></footer>
 
-    <script src="/client/gameconsole.js"></script>
-    <script src="/client/webgl_lighting.js"></script>
-    <script src="/client/session.js"></script>
-    <script src="/client/sound.js"></script>
-    <script src="/client/hit_effects.js"></script>
-    <script src="/client/monster_steps.js"></script>
-    <script src="/client/own_steps.js"></script>
-    <script src="/client/death_screen.js"></script>
-    <script src="/client/feature_menu.js"></script>
-    <script src="/client/level_flow.js"></script>
-    <script src="/client/sleep_marks.js"></script>
-    <script src="/client/decor.js"></script>
-    <script src="/client/skills.js"></script>
-    <script src="/client/party.js"></script>
-    <script src="/client/game.js"></script>
+    <script src="client/gameconsole.js"></script>
+    <script src="client/webgl_lighting.js"></script>
+    <script src="client/session.js"></script>
+    <script src="client/sound.js"></script>
+    <script src="client/hit_effects.js"></script>
+    <script src="client/monster_steps.js"></script>
+    <script src="client/own_steps.js"></script>
+    <script src="client/death_screen.js"></script>
+    <script src="client/feature_menu.js"></script>
+    <script src="client/level_flow.js"></script>
+    <script src="client/sleep_marks.js"></script>
+    <script src="client/decor.js"></script>
+    <script src="client/skills.js"></script>
+    <script src="client/party.js"></script>
+    <script src="client/game.js"></script>
 </body>
 </html>
 

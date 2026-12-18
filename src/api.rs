@@ -323,15 +323,20 @@ pub async fn index(
     headers: axum::http::HeaderMap,
 ) -> Html<String> {
     let invite = params.get("room").and_then(|r| normalize_room_code(r)).filter(|code| app.has_free_seat(code));
-    let site = crate::share::site_url(host.as_ref().map(|h| h.0.as_str()), &headers);
+    let site = crate::share::game_url(host.as_ref().map(|h| h.0.as_str()), &headers);
     Html(crate::share::fill(page(), &site, invite.as_deref()))
 }
 
 /// The page with the build written into its corner, so a player who meets a bug can say
-/// which version they met it in.
+/// which version they met it in, and the game's folder as the page's base, so its scripts,
+/// pictures and game are found next to it wherever the server put it.
 fn page() -> &'static str {
     static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    PAGE.get_or_init(|| page_with_version(version()))
+    PAGE.get_or_init(|| page_in_folder(&page_with_version(version()), crate::share::base_path()))
+}
+
+fn page_in_folder(page: &str, base: &str) -> String {
+    page.replace("{{BASE_PATH}}", base)
 }
 
 /// Which build this server is, as the page's corner shows it. Worked out once; `main` asks
@@ -774,9 +779,21 @@ mod tests {
 
     #[test]
     fn every_share_tag_on_the_page_is_filled_in() {
-        let page = crate::share::fill(&page_with_version("v9.9.9"), "https://example.org", Some("K7MQX"));
+        let page = page_in_folder(&page_with_version("v9.9.9"), "");
+        let page = crate::share::fill(&page, "https://example.org", Some("K7MQX"));
         assert!(!page.contains("{{"), "no placeholder is left on the page");
         assert!(page.contains("content=\"https://example.org/client/share.png\""));
+        assert!(page.contains("<base href=\"/\">"), "at the root the page's links start from /");
+    }
+
+    #[test]
+    fn in_a_folder_the_page_finds_everything_inside_it() {
+        let page = page_in_folder(&page_with_version("v9.9.9"), "/games/journey");
+        let page = crate::share::fill(&page, "https://example.org/games/journey", None);
+        assert!(page.contains("<base href=\"/games/journey/\">"));
+        assert!(page.contains("content=\"https://example.org/games/journey/client/share.png\""));
+        assert!(page.contains("href=\"https://example.org/games/journey/\""), "the canonical address is the folder");
+        assert!(!page.contains("src=\"/") && !page.contains("href=\"/client"), "no script or icon is looked for at the domain's root");
     }
 
     #[test]
