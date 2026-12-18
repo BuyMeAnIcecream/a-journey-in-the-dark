@@ -46,8 +46,8 @@ async fn main() {
     // Each game (room) builds its own state from this config when it is first joined
     let app_state = api::AppState::new(config);
 
-    // With BASE_PATH set every address sits in that folder, and anything outside it is a 404:
-    // the rest of the domain belongs to other things (or, for now, to nothing).
+    // With BASE_PATH set every address sits in that folder, and anything outside it is a 404
+    // but /robots.txt: the rest of the domain belongs to other things (or, for now, to nothing).
     let base = share::base_path();
     let at = |path: &str| format!("{base}{path}");
     let mut app = Router::new()
@@ -66,6 +66,9 @@ async fn main() {
         .nest_service(&at("/client"), ServeDir::new("client").append_index_html_on_directories(false));
     if !base.is_empty() {
         app = app.route(base, get(share::into_game_folder));
+        // Search engines only look for robots.txt at the domain's root, so the one in the folder
+        // would point them to the sitemap only if they were already there
+        app = app.route("/robots.txt", get(share::robots_txt));
         eprintln!("[Server] Serving the game under {base}/");
     }
     // Read now, so a PUBLIC_URL that doesn't match stops the server before anyone plays
