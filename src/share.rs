@@ -8,12 +8,12 @@ use axum::http::{header, HeaderMap, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 
 const TITLE: &str = "A Journey in the Dark";
-const DESCRIPTION: &str = "A turn-based co-op roguelike in your browser. Take a dwarf, or two, \
-down three depths of orcs, trolls and glowing fungus to the Orc Warchief.";
+const DESCRIPTION: &str = "Grab a friend and a lantern and go bother some orcs. \
+A co-op roguelike you play right in your browser.";
 
 const INVITE_TITLE: &str = "A dwarf wants you in their dungeon";
-const INVITE_DESCRIPTION: &str = "Your friend has kept you a seat in their party. Open the link \
-and you're in: a turn-based co-op roguelike in the browser, with plenty of orcs to share.";
+const INVITE_DESCRIPTION: &str = "Your friend went down into the dark and saved you a spot. \
+Open the link and you're in. They'd rather not face the orcs alone.";
 
 /// The page with its share tags filled in. Every address in them is whole (`https://...`),
 /// because a site making a link preview doesn't work them out from the page's own address.
