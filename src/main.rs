@@ -68,6 +68,10 @@ async fn main() {
         app = app.route(base, get(share::into_game_folder));
         eprintln!("[Server] Serving the game under {base}/");
     }
+    // Read now, so a PUBLIC_URL that doesn't match stops the server before anyone plays
+    if let Some(public) = share::public_url() {
+        eprintln!("[Server] Public address {public}; pages on other hosts send visitors there");
+    }
     let app = app
         // Browsers must check for a newer file every time, so a reload always gets the
         // current game (unchanged files still come back as a quick "not modified")
