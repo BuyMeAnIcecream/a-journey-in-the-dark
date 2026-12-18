@@ -3,9 +3,9 @@
 //! engines what to read. An invite link (`/?room=K7MQX`) gets its own words, since the person
 //! it lands on hasn't heard of the game yet and only knows a friend sent it.
 
-use axum::extract::Host;
+use axum::extract::{Host, RawQuery};
 use axum::http::{header, HeaderMap};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Redirect};
 
 const TITLE: &str = "A Journey in the Dark";
 const DESCRIPTION: &str = "A turn-based co-op roguelike in your browser. Take a dwarf, or two, \
@@ -47,10 +47,55 @@ pub fn site_url(host: Option<&str>, headers: &HeaderMap) -> String {
     format!("{scheme}://{host}")
 }
 
+/// The folder the game lives in on its domain, from `BASE_PATH`: `/games/journey` when it is
+/// one game among others on starodub.me, empty when it has the whole domain to itself (a
+/// laptop, Railway's own address). Every route sits under it and the page's links are
+/// relative to it, so the same build plays in either place.
+pub fn base_path() -> &'static str {
+    static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BASE.get_or_init(|| {
+        let raw = std::env::var("BASE_PATH").unwrap_or_default();
+        normalize_base_path(&raw).unwrap_or_else(|| {
+            eprintln!("[CONFIG] BASE_PATH {raw:?} isn't a folder like /games/journey; letters, digits, - _ . and / only.");
+            std::process::exit(1);
+        })
+    })
+}
+
+/// `/games/journey`, `games/journey/` and ` /games/journey ` all mean the same folder; empty or
+/// `/` means the root. Anything that isn't plain path segments is refused rather than guessed
+/// at, since it would end up in the routes and on the page.
+fn normalize_base_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Some(String::new());
+    }
+    let plain_segment = |s: &str| {
+        !s.is_empty() && s != "." && s != ".."
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    trimmed.split('/').all(plain_segment).then(|| format!("/{trimmed}"))
+}
+
+/// Where the game's page is, whole: `site_url` and then the game's folder.
+pub fn game_url(host: Option<&str>, headers: &HeaderMap) -> String {
+    format!("{}{}", site_url(host, headers), base_path())
+}
+
+/// `/games/journey` sends the player on to `/games/journey/`, invite and all: the page finds
+/// its scripts and the game next to itself, which only works from inside the folder.
+pub async fn into_game_folder(RawQuery(query): RawQuery) -> Redirect {
+    let folder = format!("{}/", base_path());
+    match query {
+        Some(q) => Redirect::permanent(&format!("{folder}?{q}")),
+        None => Redirect::permanent(&folder),
+    }
+}
+
 /// Search engines may read the game's page. The editor's JSON isn't worth their time, but the
 /// config is: the page fetches it as it loads, and a search engine draws the page to read it.
-fn robots(site: &str) -> String {
-    format!("User-agent: *\nAllow: /api/config\nDisallow: /api/\n\nSitemap: {site}/sitemap.xml\n")
+fn robots(site: &str, base: &str) -> String {
+    format!("User-agent: *\nAllow: {base}/api/config\nDisallow: {base}/api/\n\nSitemap: {site}/sitemap.xml\n")
 }
 
 /// The one page there is to find. Invite links come and go with their games, so they stay out.
@@ -62,12 +107,12 @@ fn sitemap(site: &str) -> String {
 }
 
 pub async fn robots_txt(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
-    let site = site_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site))
+    let site = game_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], robots(&site, base_path()))
 }
 
 pub async fn sitemap_xml(host: Option<Host>, headers: HeaderMap) -> impl IntoResponse {
-    let site = site_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
+    let site = game_url(host.as_ref().map(|Host(h)| h.as_str()), &headers);
     ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], sitemap(&site))
 }
 
@@ -124,9 +169,34 @@ mod tests {
 
     #[test]
     fn search_engines_are_pointed_at_the_sitemap_and_may_load_the_config() {
-        let robots = robots("https://example.org");
+        let robots = robots("https://example.org", "");
         assert!(robots.contains("Sitemap: https://example.org/sitemap.xml"));
         assert!(robots.find("Allow: /api/config") < robots.find("Disallow: /api/"), "the config stays readable");
         assert!(sitemap("https://example.org").contains("<loc>https://example.org/</loc>"));
+    }
+
+    #[test]
+    fn in_a_folder_robots_and_sitemap_name_the_folder() {
+        let robots = robots("https://example.org/games/journey", "/games/journey");
+        assert!(robots.contains("Allow: /games/journey/api/config"));
+        assert!(robots.contains("Disallow: /games/journey/api/"));
+        assert!(robots.contains("Sitemap: https://example.org/games/journey/sitemap.xml"));
+    }
+
+    #[test]
+    fn base_path_is_read_the_same_however_it_is_written() {
+        for root in ["", "/", "  ", "//"] {
+            assert_eq!(normalize_base_path(root).as_deref(), Some(""), "{root:?} is the root");
+        }
+        for folder in ["/games/journey", "games/journey", "/games/journey/", " /games/journey "] {
+            assert_eq!(normalize_base_path(folder).as_deref(), Some("/games/journey"), "{folder:?}");
+        }
+    }
+
+    #[test]
+    fn a_base_path_that_isnt_a_plain_folder_is_refused() {
+        for bad in ["/games//journey", "/games/../etc", "/games/{room}", "/a b", "/games?x=1", "/\"<x>"] {
+            assert_eq!(normalize_base_path(bad), None, "{bad:?}");
+        }
     }
 }
