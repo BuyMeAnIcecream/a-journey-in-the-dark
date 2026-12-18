@@ -99,7 +99,7 @@
         session.room = room;
         session.players = players;
         session.token = await claimToken(room);
-        history.replaceState(null, '', `?room=${room}`);
+        history.replaceState(null, '', `${location.pathname}?room=${room}`);
         hideLobby();
     }
 

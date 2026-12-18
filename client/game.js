@@ -154,7 +154,7 @@ function loadSpriteSheet(name) {
             console.error(`Failed to load sprite sheet "${name}":`, e);
             reject(e);
         };
-        img.src = `/assets/${name}`;
+        img.src = `assets/${name}`;
     });
 }
 
@@ -170,7 +170,7 @@ function getSpriteSheet(name) {
 // Load game config for sprite lookups
 async function loadGameConfig() {
     try {
-        const response = await fetch('/api/config');
+        const response = await fetch('api/config');
         gameConfig = await response.json();
         
         window.Skills.setObjects(gameConfig.game_objects);
@@ -1202,11 +1202,12 @@ function connect() {
     const s = window.Session.session;
     reconnectEnabled = true;
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
     if (s.players) params.set('players', String(s.players));
-    const wsUrl = `${protocol}//${window.location.host}/ws?${params}`;
+    // Next to the page, like its scripts: at the root or in the game's folder on a shared domain
+    const wsUrl = new URL(`ws?${params}`, document.baseURI);
+    wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
     // The server's welcome message tells us which player we are
     myPlayerId = null;
     const socket = new WebSocket(wsUrl);
