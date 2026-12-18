@@ -61,7 +61,9 @@ async fn main() {
         .route(&at("/api/schema"), get(api::schema_endpoint))
         .route(&at("/api/config"), get(api::config_endpoint))
         .nest_service(&at("/assets"), ServeDir::new("assets"))
-        .nest_service(&at("/client"), ServeDir::new("client"));
+        // Not the page for the folder itself: served raw, its <base> would be left unfilled
+        // and none of its scripts would load
+        .nest_service(&at("/client"), ServeDir::new("client").append_index_html_on_directories(false));
     if !base.is_empty() {
         app = app.route(base, get(share::into_game_folder));
         eprintln!("[Server] Serving the game under {base}/");
