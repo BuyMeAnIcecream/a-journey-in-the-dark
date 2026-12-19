@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <!-- Added to a phone's home screen, the game opens full screen, without the browser's bars
+         or its swipe-back gesture -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Journey">
     <!-- The game's folder (BASE_PATH, filled in by the server): every script, picture and
          request below is relative to it, so the page works at / and at /games/journey/ alike,
          and from /client/index.html too -->
@@ -43,6 +48,7 @@
             --teal: #5fe3cf;
             --gold: #ffd23f;
             --xp: #b9a3ff;
+            --fight: #e0603a;  /* a monster is close and it isn't your move */
             --side: 276px;   /* each column beside the view */
             --gap: 18px;
             --view: 644px;   /* the view and its border, set by fitView() in game.js */
@@ -447,7 +453,7 @@
         }
         /* A monster is close: turns are on */
         #status.fighting {
-            color: #e0603a;
+            color: var(--fight);
         }
         #controls {
             margin-top: 8px;
@@ -833,11 +839,14 @@
             text-align: center;
             pointer-events: none;
             opacity: 0;
-            transition: opacity 0.2s ease, transform 0.2s ease;
+            visibility: hidden;
+            transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
         }
         #stairsPrompt.shown {
             opacity: 1;
+            visibility: visible;
             transform: translate(-50%, 0);
+            transition: opacity 0.2s ease, transform 0.2s ease;
         }
         #stairsPrompt .where {
             font-size: 11px;
@@ -859,6 +868,17 @@
             color: #ffd23f;
             font: inherit;
             font-size: 11px;
+        }
+        /* The keys are buttons too, for a mouse or a finger */
+        #stairsPrompt.shown {
+            pointer-events: auto;
+        }
+        #stairsPrompt button {
+            font: inherit;
+            color: inherit;
+            background: none;
+            border: none;
+            cursor: pointer;
         }
         #stairsPrompt .stay {
             color: #8a8478;
@@ -1059,6 +1079,484 @@
             font-size: 11px;
             color: #8a8478;
         }
+
+        /* ---- Touch screens ---- */
+        /* A swipe on the page never pulls it down to reload, a long press never selects text or
+           offers to save the picture, and a double tap never zooms. The view takes every touch
+           itself (touch_controls.js) */
+        html, body {
+            overscroll-behavior: none;
+        }
+        body.touch {
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body.touch #viewWrap {
+            touch-action: none;
+        }
+        body.touch button {
+            touch-action: manipulation;
+        }
+        /* No keys to press on a touch screen: the prompts are buttons, so their keycaps go */
+        body.touch #stairsPrompt kbd, body.touch #victoryScreen .or {
+            display: none;
+        }
+        body.touch #stairsPrompt button {
+            padding: 6px 10px;
+            border: 1px solid #5a4a2a;
+            color: #ffd23f;
+        }
+        body.touch #stairsPrompt .stay {
+            color: #a89f8c;
+        }
+
+        /* The thumb bar: Wait, your skill, your sheet (touch_controls.js). Under the view on a
+           touch screen, and in the phone layout whatever points at it */
+        #thumbBar {
+            display: none;
+            flex-basis: 100%;
+            gap: 8px;
+            grid-template-columns: minmax(0, 1fr) 52px;
+        }
+        body.touch #thumbBar, body.phone #thumbBar {
+            display: grid;
+        }
+        /* The bag opens the phone's sheet; the desktop layout shows all of it already */
+        body:not(.phone) #touchSheet {
+            display: none;
+        }
+        body:not(.phone) #thumbBar {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        #thumbActs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        #thumbBar button, #thumbBar .note {
+            height: 52px;
+            font: 13px ui-monospace, Menlo, monospace;
+            color: var(--text);
+            background: linear-gradient(var(--panel-top), var(--panel));
+            border: 2px solid var(--edge);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            line-height: 1.25;
+            cursor: pointer;
+        }
+        #thumbBar button small, #thumbBar .note small {
+            font-size: 10px;
+            color: var(--muted);
+        }
+        #thumbBar .note {
+            color: var(--muted);
+            font-size: 12px;
+            text-align: center;
+            padding: 0 8px;
+            cursor: default;
+        }
+        #thumbBar .note.wide {
+            grid-column: span 2;
+        }
+        /* Can't be done right now (cooling down, too little gold): dimmed, and says why */
+        #thumbBar button.off {
+            color: var(--muted);
+        }
+        /* The turn's colour: gold while it's your move in a fight, orange while you wait */
+        #thumbBar[data-turn="mine"] button.act {
+            border-color: var(--gold);
+        }
+        #thumbBar[data-turn="waiting"] .note {
+            border-color: var(--fight);
+        }
+        #thumbBar button.aiming {
+            border-color: var(--gold);
+            color: var(--gold);
+        }
+        /* Something in your sheet changed (a new item, a stat went up): the bag glows once */
+        #touchSheet.nudge {
+            animation: nudge 1.2s ease-out;
+        }
+        @keyframes nudge {
+            0%, 40% { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 12px rgba(255, 210, 63, 0.5); }
+        }
+
+        /* ---- The phone layout (phone_layout.js): one column, the view as wide as it fits ---- */
+        #phoneStrip, #logTicker, #sheet, #sheetShade, #partyChips {
+            display: none;
+        }
+        body.phone {
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+                calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+            align-items: stretch;
+        }
+        body.phone h1, body.phone #right, body.phone #skillSlot, body.phone #controls {
+            display: none;
+        }
+        /* The corner note only on the start screen and under the open sheet, never over the
+           thumb bar */
+        body.phone #credits {
+            display: none;
+        }
+        body.phone.sheet-open #credits, body.phone:has(#lobby[style*="flex"]) #credits {
+            display: block;
+            bottom: env(safe-area-inset-bottom);
+        }
+        body.phone #gameArea {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            max-width: 560px;
+            margin: 0 auto;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+
+        /* You, across the top: portrait, health, XP, level and gold, the others at the right */
+        body.phone #me {
+            width: auto;
+            min-height: 0;
+            padding: 6px 8px;
+            display: grid;
+            grid-template-columns: 40px minmax(0, 1fr) auto auto;
+            grid-template-areas:
+                "portrait hp hp chips"
+                "portrait xp xp chips"
+                "portrait level gold chips";
+            column-gap: 8px;
+            row-gap: 3px;
+            align-items: center;
+        }
+        body.phone #me .who, body.phone #me .who-text {
+            display: contents;
+        }
+        body.phone #myPortrait {
+            grid-area: portrait;
+            width: 40px;
+            height: 40px;
+        }
+        body.phone #me .who-text > div:first-child, body.phone #me .section.label,
+        body.phone #me > .label, body.phone #itemAbout, body.phone #xpText {
+            display: none;
+        }
+        body.phone #me .hp {
+            grid-area: hp;
+            height: 14px;
+            margin: 0;
+        }
+        body.phone #me .bar-text {
+            font-size: 10px;
+            line-height: 13px;
+        }
+        body.phone #me .xp {
+            grid-area: xp;
+            height: 4px;
+            margin: 0;
+        }
+        body.phone #me .who-text > .label {
+            grid-area: level;
+            margin: 0 !important;
+        }
+        body.phone #me .gold-row {
+            grid-area: gold;
+            margin: 0;
+            font-size: 12px;
+        }
+        body.phone #partyChips {
+            grid-area: chips;
+            display: flex;
+            gap: 6px;
+        }
+        body.phone #partyChips:empty {
+            display: none;
+        }
+        .chip {
+            width: 30px;
+            padding: 0;
+            background: none;
+            border: none;
+            cursor: pointer;
+        }
+        .chip .portrait {
+            width: 30px;
+            height: 30px;
+        }
+        body.phone #partyChips .chip .bar {
+            height: 4px;
+            margin-top: 3px;
+        }
+
+        /* The view, then under it: whose move it is, your items, the log's last lines, the thumb bar */
+        body.phone #centre {
+            width: auto;
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        body.phone #underView {
+            flex: 1;
+            width: 100%;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 6px;
+            margin-top: 6px;
+        }
+        body.phone #status {
+            padding: 0;
+            text-align: center;
+        }
+        body.phone #phoneStrip {
+            display: block;
+        }
+        body.phone #itemBar {
+            display: flex;
+            gap: 6px;
+            margin: 0;
+            overflow-x: auto;
+            touch-action: pan-x;
+            scrollbar-width: none;
+        }
+        /* The desktop's icons at two thirds, so each art pixel is one screen pixel again */
+        body.phone #itemBar .item-slot {
+            flex-shrink: 0;
+            zoom: 0.6667;
+            cursor: pointer;
+        }
+        body.phone #itemBar .item-count {
+            font-size: 15px;
+        }
+        body.phone #itemBar .item-empty {
+            font-size: 11px;
+        }
+        /* The log takes whatever height the view leaves, at least two lines, newest at the bottom */
+        body.phone #logTicker {
+            flex: 1;
+            min-height: 38px;
+            display: flex;
+            flex-direction: column;
+            border-top: 1px solid #2a2136;
+            padding-top: 4px;
+            cursor: pointer;
+        }
+        body.phone #logTicker #console {
+            flex: 1;
+            min-height: 0;
+            margin: 0;
+            overflow: hidden;
+        }
+        body.phone #logTicker #console .message {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        body.phone #thumbBar {
+            flex-basis: auto;
+        }
+
+        /* The turn's colour round the view: gold while it's your move in a fight, orange while
+           you wait for the others or the monsters, a red glow when you're nearly dead */
+        body.phone #gameContainer {
+            transition: border-color 0.2s ease, box-shadow 0.3s ease;
+        }
+        body.phone[data-turn="mine"] #gameContainer {
+            border-color: var(--gold);
+            box-shadow: 0 0 0 1px #000, 0 0 14px rgba(255, 210, 63, 0.35);
+        }
+        body.phone[data-turn="waiting"] #gameContainer {
+            border-color: var(--fight);
+        }
+        body.phone.low-health #gameContainer {
+            box-shadow: 0 0 0 1px #000, 0 0 18px rgba(230, 40, 30, 0.6);
+        }
+
+        /* A phone on its side: the view on the left at full height, the rest on the right */
+        body.phone.sideways #gameArea {
+            max-width: none;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            grid-template-rows: auto minmax(0, 1fr);
+            grid-template-areas: "view me" "view under";
+            column-gap: 12px;
+            row-gap: 6px;
+        }
+        body.phone.sideways #centre {
+            display: contents;
+        }
+        body.phone.sideways #viewWrap {
+            grid-area: view;
+            align-self: center;
+        }
+        body.phone.sideways #me {
+            grid-area: me;
+        }
+        body.phone.sideways #underView {
+            grid-area: under;
+            margin: 0;
+            min-height: 0;
+        }
+
+        /* The sheet: slides up over the lower part of the screen; the view stays in sight above.
+           Its top edge takes the turn's colour, so it shows when your move comes round */
+        body.phone #sheet {
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 64vh;
+            height: 64dvh;
+            max-width: 560px;
+            margin: 0 auto;
+            z-index: 50;
+            padding: 0 14px calc(30px + env(safe-area-inset-bottom));
+            border-radius: 14px 14px 0 0;
+            transform: translateY(105%);
+            transition: transform 0.22s ease, border-color 0.2s ease;
+        }
+        body.phone #sheet.open {
+            transform: none;
+        }
+        body.phone[data-turn="mine"] #sheet {
+            border-top-color: var(--gold);
+        }
+        body.phone[data-turn="waiting"] #sheet {
+            border-top-color: var(--fight);
+        }
+        body.phone.sideways #sheet {
+            height: 88dvh;
+        }
+        body.phone.sheet-open #sheetShade {
+            display: block;
+            position: fixed;
+            inset: 0;
+            z-index: 49;
+            background: rgba(5, 3, 8, 0.35);
+        }
+        #sheetHead {
+            padding-top: 8px;
+            touch-action: none;
+        }
+        #sheetHead .grab {
+            width: 40px;
+            height: 4px;
+            margin: 0 auto 8px;
+            background: var(--edge-hi);
+            border-radius: 2px;
+        }
+        #sheetHead .tabs {
+            display: flex;
+            gap: 4px;
+            border-bottom: 1px solid #2a2136;
+        }
+        #sheetHead .tabs button {
+            padding: 8px 10px 6px;
+            font: 12px ui-monospace, Menlo, monospace;
+            letter-spacing: 1px;
+            color: var(--muted);
+            background: none;
+            border: none;
+            border-bottom: 2px solid transparent;
+            cursor: pointer;
+        }
+        #sheetHead .tabs button.chosen {
+            color: var(--gold);
+            border-bottom-color: var(--gold);
+        }
+        /* A solo game has no party to show */
+        body:not(:has(#party.shown)) #sheetHead [data-tab="party"] {
+            display: none;
+        }
+        .sheet-body {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 12px 0;
+        }
+        .sheet-tab {
+            display: none;
+        }
+        .sheet-tab.chosen {
+            display: block;
+        }
+        #sheetStats .stats {
+            margin: 0 0 16px;
+        }
+        #sheetDwarf > .label {
+            margin-bottom: 8px;
+        }
+        .item-row {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+            margin-bottom: 10px;
+            font-size: 12px;
+            line-height: 1.4;
+            color: #cfc8dc;
+        }
+        .item-row .item-slot {
+            flex-shrink: 0;
+            zoom: 0.6667;
+        }
+        .item-row b {
+            display: block;
+            color: #eee;
+        }
+        .item-row b.uncommon { color: #7fdc8a; }
+        .item-row b.rare { color: #ff7a5c; }
+        .item-row.picked {
+            animation: picked 1.4s ease-out;
+        }
+        @keyframes picked {
+            0%, 30% { background: rgba(255, 210, 63, 0.12); }
+        }
+        #sheetLog #console {
+            margin: 0;
+            overflow: visible;
+            font-size: 12px;
+        }
+        #sheetParty #party {
+            background: none;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+        }
+        #sheetParty #party::before {
+            display: none;
+        }
+        #sheetButtons {
+            display: flex;
+            gap: 8px;
+            padding-top: 10px;
+            border-top: 1px solid #2a2136;
+        }
+        #sheetButtons #gameButtons {
+            display: contents;
+        }
+        #sheetButtons button, #sheetParty #copyInvite {
+            flex: 1;
+            min-height: 40px;
+            font: 12px ui-monospace, Menlo, monospace;
+            color: var(--text);
+            background: #1e1828;
+            border: 1px solid var(--edge-hi);
+            border-bottom-width: 2px;
+            cursor: pointer;
+        }
+        #sheetButtons button.confirm {
+            color: var(--gold);
+            border-color: var(--gold);
+        }
     </style>
 </head>
 <body>
@@ -1113,6 +1611,7 @@
             <div class="section label">Items</div>
             <div id="itemBar"></div>
             <div id="itemAbout"></div>
+            <div id="partyChips"></div>
         </aside>
         <div id="centre">
             <div id="viewWrap">
@@ -1127,7 +1626,7 @@
                     <div id="deathNext"></div>
                 </div>
                 <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
-                <div id="stairsPrompt"><div class="where"></div><div class="keys"><kbd>Enter</kbd>Descend<span class="stay"><kbd>Esc</kbd>Stay</span></div></div>
+                <div id="stairsPrompt"><div class="where"></div><div class="keys"><button class="go"><kbd>Enter</kbd>Descend</button><button class="stay"><kbd>Esc</kbd>Stay</button></div></div>
                 <div id="victoryScreen">
                     <div class="title">VICTORY</div>
                     <div id="victoryQuote">Heavy is the head that wears the crown.</div>
@@ -1144,6 +1643,12 @@
                 <div>
                     <div id="status">Connecting...</div>
                     <div id="controls"></div>
+                </div>
+                <div id="phoneStrip"></div>
+                <div id="logTicker"></div>
+                <div id="thumbBar">
+                    <div id="thumbActs"></div>
+                    <button id="touchSheet" aria-label="Your dwarf: stats, items and log"><svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path d="M7 5V4a3 3 0 0 1 6 0v1M4 8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM7 11h6v3H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
                 </div>
             </div>
         </div>
@@ -1163,6 +1668,21 @@
             </div>
         </aside>
     </div>
+    <!-- On a phone: your stats and items, the whole log and the party, in a sheet that slides
+         up from the bottom (phone_layout.js) -->
+    <div id="sheetShade"></div>
+    <div id="sheet" class="frame rune">
+        <div id="sheetHead">
+            <div class="grab"></div>
+            <div class="tabs"><button data-tab="dwarf">Dwarf</button><button data-tab="log">Log</button><button data-tab="party">Party</button></div>
+        </div>
+        <div class="sheet-body">
+            <div id="sheetDwarf" class="sheet-tab"><div id="sheetStats"></div><div class="label">Items</div><div id="itemList"></div></div>
+            <div id="sheetLog" class="sheet-tab"></div>
+            <div id="sheetParty" class="sheet-tab"></div>
+        </div>
+        <div id="sheetButtons"><button id="soundButton"></button></div>
+    </div>
     <footer id="credits"><span id="recordingNote"></span> <button id="recordingToggle"></button> · {{VERSION}} · Dug out by Anton Starodub.<span class="aside"> Bugs, ideas, a dwarf stuck in a wall:</span> <a href="mailto:anton.starodub@protonmail.com">anton.starodub@protonmail.com</a></footer>
 
     <script src="client/gameconsole.js"></script>
@@ -1179,6 +1699,8 @@
     <script src="client/decor.js"></script>
     <script src="client/skills.js"></script>
     <script src="client/party.js"></script>
+    <script src="client/phone_layout.js"></script>
+    <script src="client/touch_controls.js"></script>
     <script src="client/recording.js"></script>
     <script src="client/game.js"></script>
 </body>

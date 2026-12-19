@@ -8,7 +8,8 @@
 // What you can't do right now (too little gold, nothing to trade) is greyed out. Using a
 // feature doesn't use up your turn. With the menu closed, Space is Wait again (in a fight,
 // your action for the round). The server decides what happens; the menu only shows the
-// choices and sends the one you pick. It is drawn on its own canvas above the lighting, so the
+// choices and sends the one you pick. On a touch screen, touch a choice to pick it and again
+// to use it (touch_controls.js). It is drawn on its own canvas above the lighting, so the
 // dark never hides it.
 (function () {
     const SLOT = 34;              // one choice's box, in canvas pixels
@@ -43,6 +44,7 @@
     let featureIndex = null;      // the open feature's index in state.features, or null
     let selected = 0;
     let pending = false;          // a choice sent, waiting for the server's next update
+    let drawn = null;             // where the open menu was last drawn: { panel, choices }, in game pixels
 
     function isOpen() {
         return featureIndex !== null;
@@ -57,6 +59,7 @@
     function close() {
         featureIndex = null;
         pending = false;
+        drawn = null;
     }
 
     function findFeature(state) {
@@ -142,17 +145,41 @@
             selected = (selected + 1) % count;
             window.Sound.play('blip');
         } else if (key === ' ' || key === 'Enter') {
-            const choice = options[selected];
-            if (!pending && choice && choice.ok) {
-                pending = true;
-                send(featureIndex, selected);  // the server's answer brings the sound
-            } else if (!pending && choice) {
-                window.Sound.play('deny');
-            }
+            useSelected(options, send);
         } else if (key === 'Escape') {
             close();
         }
         // Every other key is swallowed too: the menu has the controls while it's open
+        return true;
+    }
+
+    // Use the picked choice, or say no if it can't be taken
+    function useSelected(options, send) {
+        const choice = options[selected];
+        if (!pending && choice && choice.ok) {
+            pending = true;
+            send(featureIndex, selected);  // the server's answer brings the sound
+        } else if (!pending && choice) {
+            window.Sound.play('deny');
+        }
+    }
+
+    // A touch on the view at (x, y), in game pixels, while the menu is open: on a choice it
+    // picks it, or uses it if it was already picked. Returns false if the touch missed the
+    // menu altogether (the player is done with it).
+    function tap(x, y, state, myId, send) {
+        const feature = findFeature(state);
+        if (!feature || !drawn) return false;
+        const inside = r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        const options = choices(feature, findMe(state, myId));
+        const i = drawn.choices.findIndex(inside);
+        if (i < 0) return inside(drawn.panel);
+        if (i === selected) {
+            useSelected(options, send);
+        } else {
+            selected = i;
+            window.Sound.play('blip');
+        }
         return true;
     }
 
@@ -213,6 +240,10 @@
         ctx.fillText(title.name, left + width / 2, top + PAD);
 
         const first = left + Math.round((width - slotsWidth) / 2);
+        drawn = {
+            panel: { x: left, y: top, w: width, h: height },
+            choices: options.map((option, i) => ({ x: first + i * (SLOT + GAP), y: top + PAD + HEADER, w: SLOT, h: SLOT + LABEL_ROW })),
+        };
         options.forEach((option, i) => {
             drawChoice(ctx, option, i === selected, first + i * (SLOT + GAP), top + PAD + HEADER, tile, sprite, about);
         });
@@ -351,5 +382,5 @@
         };
     }
 
-    window.FeatureMenu = { isOpen, open, close, update, handleKey, draw, hint };
+    window.FeatureMenu = { isOpen, open, close, update, handleKey, tap, draw, hint };
 })();

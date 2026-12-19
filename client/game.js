@@ -792,10 +792,23 @@ function drawUi() {
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
-// Zoom the view by the biggest whole number that fits the window beside the two columns and
-// between the title and the skill bar (at least 1). The canvases pick the new size up on the
-// next frame, through sharpContext.
+// Lay the page out for the window (the phone layout or the desktop's three columns, see
+// phone_layout.js) and zoom the view to fit it. The canvases pick the new size up on the next
+// frame, through sharpContext.
 function fitView() {
+    viewZoom = window.PhoneLayout.apply() ? phoneZoom() : desktopZoom();
+    document.getElementById('viewWrap').style.zoom = viewZoom;
+    document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);
+    if (!gameState) return;
+    // The portraits are cropped for their size, which the layout may have changed
+    updateHealthBar();
+    window.Party.update(gameState, myPlayerId);
+    render();
+}
+
+// The biggest whole number that fits the window beside the two columns and between the title
+// and the skill bar (at least 1)
+function desktopZoom() {
     const el = id => document.getElementById(id);
     const page = getComputedStyle(document.body);
     const gap = parseFloat(getComputedStyle(el('gameArea')).columnGap) || 0;
@@ -806,10 +819,49 @@ function fitView() {
     // Measured from the window, not the page, so a scrollbar that comes and goes can't stack
     // the columns and keep them stacked
     el('gameArea').classList.toggle('stacked', across < VIEW_PX + 4);
-    viewZoom = Math.max(1, Math.floor(Math.min(across, down) / (VIEW_PX + 4)));
-    document.getElementById('viewWrap').style.zoom = viewZoom;
-    document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);
-    if (gameState) render();
+    return Math.max(1, Math.floor(Math.min(across, down) / (VIEW_PX + 4)));
+}
+
+// How much room the right-hand column needs beside the view on a phone on its side
+const SIDEWAYS_COLUMN_PX = 250;
+
+// A sprite's art pixel is 2 game pixels (16-pixel art on 32-pixel squares)
+const ART_PIXEL = 2;
+
+// On a phone the view gets what the column leaves it: upright, the width, and the height less
+// you on top and the strip, log and thumb bar under it; on its side, the height, beside the
+// right-hand column. A phone's screen is too small for whole-number zooms, so it's the biggest
+// zoom that still puts each art pixel on a whole number of the screen's own pixels (1 on most
+// phones, a little more on the big ones), or on a tiny screen whatever fits.
+function phoneZoom() {
+    const el = id => document.getElementById(id);
+    const area = el('gameArea');
+    area.classList.remove('stacked');
+    const style = getComputedStyle(area);
+    let across = area.clientWidth;
+    let down = area.clientHeight;
+    if (document.body.classList.contains('sideways')) {
+        across -= SIDEWAYS_COLUMN_PX + (parseFloat(style.columnGap) || 0);
+    } else {
+        const under = el('underView');
+        down -= el('me').offsetHeight + (parseFloat(style.rowGap) || 0)
+            + naturalHeight(under) + parseFloat(getComputedStyle(under).marginTop);
+    }
+    const space = Math.min(across, down);
+    const steps = ART_PIXEL * (window.devicePixelRatio || 1);  // zoom steps of one screen pixel per art pixel
+    const sharp = Math.floor(space * steps / (VIEW_PX + 4)) / steps;
+    return sharp >= 1 ? sharp : Math.max(0.5, space / (VIEW_PX + 4));
+}
+
+// The height a column of boxes needs, before it's stretched to fill the space it's given. A
+// box that grows into what's left (the log) counts at its smallest.
+function naturalHeight(box) {
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
+    const shown = [...box.children].filter(child => child.offsetHeight > 0);
+    const height = child => getComputedStyle(child).flexGrow > 0
+        ? parseFloat(getComputedStyle(child).minHeight) || 0
+        : child.offsetHeight;
+    return shown.reduce((sum, child) => sum + height(child), 0) + gap * Math.max(0, shown.length - 1);
 }
 
 // Show a sprite as the picture of a page element (a portrait, an item slot): `zoom` page
@@ -827,10 +879,11 @@ function showSprite(el, info, zoom, dx = 0, dy = 0) {
 // the helmet and beard. Drawn that big, the game's 16-pixel sprite looks coarse next to the
 // items, so it comes from the finer drawing on the character's menu sheet when it has one.
 function showPortrait(el, entity) {
-    const key = `${entity.object_id}#${entity.variant || 0}`;
+    // The phone layout draws the portrait smaller, so its size is part of what it shows
+    const inside = el.clientWidth;
+    const key = `${entity.object_id}#${entity.variant || 0}#${inside}`;
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    const inside = el.clientWidth;
     const info = getVariantSpriteInfo(entity.object_id, entity.variant);
     const obj = gameConfig && (gameConfig.game_objects || []).find(o => o.id === entity.object_id);
     const sheet = (obj && obj.menu_sprite_sheet) || info.sprite_sheet;
@@ -853,6 +906,7 @@ function updateHealthBar() {
     if (!player) {
         el('healthText').textContent = me ? 'Fallen' : '- / -';
         el('healthFill').style.width = '0%';
+        document.body.classList.remove('low-health');
         return;
     }
     showPortrait(el('myPortrait'), player);
@@ -861,6 +915,8 @@ function updateHealthBar() {
     el('healthText').textContent = `${player.current_health} / ${player.max_health}`;
     el('healthFill').style.width = `${health * 100}%`;
     el('healthFill').classList.toggle('critical', health <= 0.25);
+    // On a phone your eyes are on the view, so the view glows red too (index.html)
+    document.body.classList.toggle('low-health', health <= 0.25);
 
     if (player.level) {
         const need = player.xp_next || 1;
@@ -881,10 +937,12 @@ function updateHealthBar() {
 }
 
 // The items you carry, as icons with a count, under your stats, then the ones that broke (a
-// canary that saved you), greyed out. Hovering one says what it does. Rebuilt only when what
+// canary that saved you), greyed out. Hovering one says what it does; on a phone, tapping one
+// opens the sheet at it, where every item is listed with what it does. Rebuilt only when what
 // you carry changes. Dead players aren't sent, so a fallen dwarf's bar stays as it was.
 function updateItemBar(player) {
     const bar = document.getElementById('itemBar');
+    const list = document.getElementById('itemList');
     if (!bar) return;
     const items = Object.entries(player.items || {});
     const broken = Object.entries(player.broken_items || {});
@@ -892,24 +950,54 @@ function updateItemBar(player) {
     if (bar.dataset.key === key) return;
     bar.dataset.key = key;
     bar.innerHTML = '';
+    list.innerHTML = '';
     const about = document.getElementById('itemAbout');
     if (about) about.textContent = items.length || broken.length ? 'Hover an item to see what it does.' : '';
     if (items.length === 0 && broken.length === 0) {
-        bar.innerHTML = '<div class="item-empty">None yet. Chests, machines and anvils have them.</div>';
+        bar.innerHTML = list.innerHTML = '<div class="item-empty">None yet. Chests, machines and anvils have them.</div>';
         return;
     }
-    for (const [id, count] of items) bar.appendChild(itemSlot(id, count, false, about));
-    for (const [id, count] of broken) bar.appendChild(itemSlot(id, count, true, about));
+    const all = [...items.map(([id, count]) => [id, count, false]), ...broken.map(([id, count]) => [id, count, true])];
+    for (const [id, count, spent] of all) {
+        bar.appendChild(itemSlot(id, count, spent, about));
+        list.appendChild(itemRow(id, count, spent));
+    }
 }
 
 const MENU_ICON_ZOOM = 1.5;
 
+// An item's name, with the count when there's more than one, and what it does
+function itemText(id, count, broken) {
+    const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
+    const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
+    return {
+        rarity: info.rarity,
+        title: count > 1 ? `${name} x${count}` : name,
+        text: broken ? info.brokenDescription : info.description,
+    };
+}
+
+// One item in the phone sheet's list: its icon, then its name and what it does
+function itemRow(id, count, broken) {
+    const { rarity, title, text } = itemText(id, count, broken);
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.dataset.item = id;
+    const words = document.createElement('div');
+    const label = document.createElement('b');
+    label.className = rarity;
+    label.textContent = title;
+    words.append(label, text);
+    row.append(itemSlot(id, count, broken, null), words);
+    return row;
+}
+
 // One icon in the item bar: `count` copies of item `id`, greyed out if they broke
 function itemSlot(id, count, broken, about) {
-    const info = itemInfo.get(id) || { name: id, description: '', brokenDescription: '', rarity: 'common' };
+    const { rarity, title, text } = itemText(id, count, broken);
     const sprite = getSpriteInfo(id);
     const slot = document.createElement('div');
-    slot.className = `item-slot ${info.rarity}${broken ? ' spent' : ''}`;
+    slot.className = `item-slot ${rarity}${broken ? ' spent' : ''}`;
     // The menu shows an item bigger than the game does, half as big again, in the middle of its slot
     showSprite(slot, sprite, MENU_ICON_ZOOM, 2, 2);
     if (count > 1) {
@@ -918,15 +1006,13 @@ function itemSlot(id, count, broken, about) {
         badge.textContent = `x${count}`;
         slot.appendChild(badge);
     }
-    const name = broken ? `Broken ${info.name.toLowerCase()}` : info.name;
-    const title = count > 1 ? `${name} x${count}` : name;
-    const text = broken ? info.brokenDescription : info.description;
     slot.setAttribute('aria-label', `${title}. ${text}`);
+    slot.addEventListener('click', () => window.PhoneLayout.showItem(id));
     slot.addEventListener('mouseenter', () => {
         if (!about) return;
         about.innerHTML = '';
         const label = document.createElement('b');
-        label.className = info.rarity;
+        label.className = rarity;
         label.textContent = title;
         about.append(label, text);
     });
@@ -1048,31 +1134,37 @@ function inFight() {
     return !!me && me.is_alive && me.in_fight;
 }
 
+// Where we stand: { kind, waitingFor }. `kind` is 'exploring', 'mine' (a fight, and our move),
+// 'waiting' (a fight, and someone else's move: the dwarves in `waitingFor`, or the monsters if
+// it's empty) or 'none' (fallen, the run won, or no game yet).
+function turnState() {
+    const me = myPlayerInfo();
+    if (!gameState || gameState.victory || !me || !me.is_alive) return { kind: 'none', waitingFor: [] };
+    if (!me.in_fight) return { kind: 'exploring', waitingFor: [] };
+    if (isMyTurn()) return { kind: 'mine', waitingFor: [] };
+    const waitingFor = gameState.players
+        .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && p.in_fight && !p.has_acted_this_turn)
+        .map(p => p.name);
+    return { kind: 'waiting', waitingFor };
+}
+
 // The line under the game: which level, and whether we're exploring or fighting and, in a
-// fight, whose move it is
+// fight, whose move it is. The page takes the turn's kind too, for its colours (index.html).
 function updateStatus() {
     if (!statusDiv || !gameState) return;
     const level = `Depth ${gameState.level}/${gameState.final_level}`;
-    const me = myPlayerInfo();
-    let text;
-    if (gameState.victory) {
-        text = `${level} · Victory!`;
-    } else if (!me || !me.is_alive) {
-        text = level;
-    } else if (!me.in_fight) {
-        text = `${level} · Exploring`;
-    } else if (isMyTurn()) {
-        text = `${level} · Fight! Your move`;
-    } else {
-        const waiting = gameState.players
-            .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && p.in_fight && !p.has_acted_this_turn)
-            .map(p => p.name);
-        text = waiting.length
-            ? `${level} · Fight - waiting for ${waiting.join(', ')}`
-            : `${level} · Fight - monsters' move`;
-    }
-    statusDiv.textContent = text;
-    statusDiv.classList.toggle('fighting', !!me && me.is_alive && me.in_fight && !gameState.victory);
+    const turn = turnState();
+    const texts = {
+        none: gameState.victory ? `${level} · Victory!` : level,
+        exploring: `${level} · Exploring`,
+        mine: `${level} · Fight! Your move`,
+        waiting: turn.waitingFor.length
+            ? `${level} · Fight - waiting for ${turn.waitingFor.join(', ')}`
+            : `${level} · Fight - monsters' move`,
+    };
+    statusDiv.textContent = texts[turn.kind];
+    statusDiv.classList.toggle('fighting', turn.kind === 'mine' || turn.kind === 'waiting');
+    document.body.dataset.turn = turn.kind;
 }
 
 // Handle game state updates
@@ -1141,6 +1233,7 @@ async function handleGameStateUpdate(newGameState) {
 
     updateHealthBar();
     window.Party.update(gameState, myPlayerId);
+    window.PhoneLayout.update(gameState, myPlayerId);
     updateStatus();
     if (!isMyTurn()) {
         stopMovementInterval();
@@ -1303,6 +1396,23 @@ function connect() {
     };
 }
 
+// A phone that was locked or switched to another app often comes back with its connection
+// gone and the close not yet heard of: reconnect at once rather than wait for it
+function reconnectIfDropped() {
+    if (document.visibilityState !== 'visible' || !reconnectEnabled || !ws) return;
+    if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) connect();
+}
+
+// Where our dwarf's middle is in the view, in game pixels (touch steers from there), or null
+function ownCentre() {
+    if (!gameState || !lastViewport) return null;
+    const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
+    if (!me) return null;
+    const square = characterSquare(me);
+    const at = toScreen(square.x, square.y);
+    return { x: at.x + TILE_SIZE / 2, y: at.y + TILE_SIZE / 2 };
+}
+
 // Handle keyboard input with continuous movement
 // The square each move goes to, from where you stand
 const STEPS = { move_up: [0, -1], move_down: [0, 1], move_left: [-1, 0], move_right: [1, 0] };
@@ -1413,8 +1523,10 @@ function isBlockedMove(action) {
 }
 
 // The key hint under the game: how to move, or, while a feature's menu is open, how to
-// choose, use it and leave. Kept outside the game view so it never covers anything.
+// choose, use it and leave. Kept outside the game view so it never covers anything. The thumb
+// bar, the touch screen's version of it, is redrawn with it.
 function updateControlsHint() {
+    window.TouchControls.update(gameState, myPlayerId);
     const el = document.getElementById('controls');
     if (!el) return;
     const key = k => `<kbd>${k}</kbd>`;
@@ -1657,8 +1769,11 @@ function init() {
     statusDiv = document.getElementById('status');
     
     window.GameConsole.init();
+    window.PhoneLayout.init();
+    window.TouchControls.init(ownCentre, (feature, slot) => sendCommand({ action: 'use_feature', feature, slot }));
     fitView();
     window.addEventListener('resize', fitView);
+    document.addEventListener('visibilitychange', reconnectIfDropped);
     // Each blow's sound lands with it
     window.HitEffects.setOnBlow((m, at) => window.Sound.play(blowSound(m), at));
     // A little under the beat a held key sends at, so a backlog after a slow answer drains

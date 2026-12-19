@@ -213,5 +213,5 @@
         ctx.globalAlpha = 1;
     }
 
-    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming };
+    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming, cooldownOf };
 })();
