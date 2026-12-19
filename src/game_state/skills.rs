@@ -161,7 +161,9 @@ impl GameState {
         }
         let power = self.skills.toss_damage_percent;
         let dropped_from = self.consumables.len();
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         if !dwarf_thrown {
             combat::stepped_onto(&mut fight, thrown);
         }
@@ -275,7 +277,9 @@ impl GameState {
         let power = self.skills.slam_damage_percent;
         let from = (self.entities[t].x, self.entities[t].y);
         let dropped_from = self.consumables.len();
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         combat::skill_blow(&mut fight, dwarf, t, power);
         if fight.entities[t].is_alive() {
             let stopped = heavy || shove_back(&mut fight, t, direction, shove);

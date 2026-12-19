@@ -116,7 +116,7 @@ impl MapGenerator {
         let mut consumables = Vec::new();
         if let Some(depth) = level_config {
             let ends = dungeon.carve_alcoves(depth.alcoves as usize);
-            Self::fill_alcoves(&ends, object_registry, &depth.alcove_contents, &mut monsters, &mut consumables);
+            Self::fill_alcoves(&ends, object_registry, depth, &mut monsters, &mut consumables);
         }
 
         // Chests: at most one per room, in as many rooms as the level asks for
@@ -184,20 +184,20 @@ impl MapGenerator {
     fn fill_alcoves(
         ends: &[(usize, usize)],
         registry: &GameObjectRegistry,
-        contents: &[String],
+        depth: &LevelConfig,
         monsters: &mut Vec<Entity>,
         consumables: &mut Vec<Consumable>,
     ) {
         let mut rng = rand::thread_rng();
         for (i, &(x, y)) in ends.iter().enumerate() {
-            let Some(object) = contents.choose(&mut rng).and_then(|id| registry.get_object(id)) else { continue };
+            let Some(object) = depth.alcove_contents.choose(&mut rng).and_then(|id| registry.get_object(id)) else { continue };
             match object.object_type.as_str() {
                 "character" => {
                     let mut sleeper = Entity::from_object(object, format!("sleeper_{i}"), x, y, EntityController::AI);
                     sleeper.asleep = true;
                     monsters.push(sleeper);
                 }
-                "gold" => consumables.extend(crate::combat::drop_gold(registry, &object.id, x, y)),
+                "gold" => consumables.extend(crate::combat::drop_gold(registry, &object.id, x, y, depth.gold_percent)),
                 _ => consumables.push(Consumable::new(x, y, object.id.clone())),
             }
         }

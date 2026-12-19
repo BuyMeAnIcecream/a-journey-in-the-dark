@@ -62,6 +62,15 @@ pub struct LevelConfig {
     /// left out.
     #[serde(default)]
     pub statue: bool,
+    /// How rich this depth is, in percent: every monster's gold and every pile in an alcove
+    /// is this share of its object's `gold_min`..`gold_max`. Lets a depth with many monsters
+    /// hold as much gold as one with few. 100 if left out.
+    #[serde(default = "default_gold_percent")]
+    pub gold_percent: u32,
+}
+
+fn default_gold_percent() -> u32 {
+    100
 }
 
 fn default_extra_corridors() -> u32 {
@@ -246,11 +255,14 @@ pub struct PartyScaling {
     pub extra_health_percent: u32,
     /// More chests on each depth, so the loot isn't spread thinner
     pub extra_chests_percent: u32,
+    /// More vending machines on each depth, in rooms that have no feature, so a bigger party's
+    /// gold has a little more to buy
+    pub extra_shops_percent: u32,
 }
 
 impl Default for PartyScaling {
     fn default() -> Self {
-        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75 }
+        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75, extra_shops_percent: 50 }
     }
 }
 
@@ -263,6 +275,11 @@ impl PartyScaling {
     /// How many chests a depth with `solo` for one dwarf has for `party` dwarves
     pub fn chests(&self, solo: usize, party: u32) -> usize {
         grow(solo, self.extra_chests_percent, party)
+    }
+
+    /// How many vending machines a depth with `solo` for one dwarf has for `party` dwarves
+    pub fn shops(&self, solo: usize, party: u32) -> usize {
+        grow(solo, self.extra_shops_percent, party)
     }
 
     /// A monster's health for `party` dwarves, as a percent of its own
