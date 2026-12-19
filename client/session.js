@@ -11,7 +11,7 @@
     // No 0/O, 1/I/L: codes are easy to read out loud
     const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-    const session = { room: null, token: null, players: null, capacity: null };
+    const session = { room: null, token: null, players: null };
 
     function newRoomCode() {
         const bytes = crypto.getRandomValues(new Uint8Array(5));
@@ -118,7 +118,6 @@
     // ---- Messages from the server about the session ----
 
     function onWelcome(msg) {
-        session.capacity = msg.capacity;
         el('roomCode').textContent = msg.room;
     }
 
@@ -140,19 +139,56 @@
         el('playHere').onclick = () => { hideLobby(); reconnect(); };
     }
 
-    function setupInvite() {
-        el('copyInvite').onclick = async () => {
-            const link = inviteLink();
-            try {
-                await navigator.clipboard.writeText(link);
-                el('copyInvite').textContent = 'Link copied!';
-            } catch {
-                // No clipboard access (plain http): show the link so it can be copied by hand
-                window.prompt('Copy this link and send it to your friend:', link);
-            }
-            setTimeout(() => { el('copyInvite').textContent = 'Copy invite link'; }, 2000);
+    // The "Link copied!" shows on the party panel's button, which a solo game's invite also opens
+    async function copyInvite() {
+        const link = inviteLink();
+        try {
+            await navigator.clipboard.writeText(link);
+            el('copyInvite').textContent = 'Link copied!';
+        } catch {
+            // No clipboard access (plain http): show the link so it can be copied by hand
+            window.prompt('Copy this link and send it to your friend:', link);
+        }
+        setTimeout(() => { el('copyInvite').textContent = 'Copy invite link'; }, 2000);
+    }
+
+    // Leaving takes two clicks, so a stray one doesn't end a solo run
+    function confirmLeave(button, leaveGame) {
+        const label = button.textContent;
+        let armed = null;
+        button.onclick = () => {
+            if (armed) { clearTimeout(armed); leaveGame(); return; }
+            button.textContent = 'Really leave?';
+            button.classList.add('confirm');
+            armed = setTimeout(() => {
+                armed = null;
+                button.textContent = label;
+                button.classList.remove('confirm');
+            }, 3000);
         };
     }
 
-    window.Session = { session, begin, onWelcome, onError, onReplaced, setupInvite };
+    // Copy invite link, Invite a friend (a solo game becomes one for two) and Leave game
+    function setupButtons(send, leaveGame) {
+        el('copyInvite').onclick = copyInvite;
+        el('inviteFriend').onclick = () => {
+            send({ action: 'invite_friend' });
+            copyInvite();
+        };
+        confirmLeave(el('leaveGame'), leaveGame);
+        // A clicked button keeps the keyboard's focus; Enter or Space would press it again
+        for (const id of ['copyInvite', 'inviteFriend', 'leaveGame']) {
+            el(id).addEventListener('click', e => e.currentTarget.blur());
+        }
+    }
+
+    // Back to the start screen. This room's token is forgotten: the dwarf it belonged to is gone.
+    function leave() {
+        const key = `ajitd:token:${session.room}`;
+        sessionStorage.removeItem(key);
+        localStorage.removeItem(key);
+        location.href = location.pathname;
+    }
+
+    window.Session = { session, begin, onWelcome, onError, onReplaced, setupButtons, leave };
 })();

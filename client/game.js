@@ -1140,7 +1140,7 @@ async function handleGameStateUpdate(newGameState) {
     noticeMovesArrived(previousState);
 
     updateHealthBar();
-    window.Party.update(gameState, myPlayerId, window.Session.session.capacity || 1);
+    window.Party.update(gameState, myPlayerId);
     updateStatus();
     if (!isMyTurn()) {
         stopMovementInterval();
@@ -1189,6 +1189,20 @@ function noticeMovesArrived(previousState) {
 // Send a command to the server, if we're connected: { action: 'move_up' }, { action: 'use_feature', feature: 2, slot: 1 }
 function sendCommand(command) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command));
+}
+
+// Leave this game for the start screen. The server frees the seat when it reads the command
+// and then closes the connection; the page starts over once it has (or after a second, if
+// the connection was already gone).
+function leaveGame() {
+    reconnectEnabled = false;
+    let gone = false;
+    const toStart = () => { if (!gone) { gone = true; window.Session.leave(); } };
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.addEventListener('close', toStart);
+        sendCommand({ action: 'leave' });
+    }
+    setTimeout(toStart, 1000);
 }
 
 // Initialize WebSocket connection to this page's game (room)
@@ -1667,7 +1681,7 @@ function init() {
     // Load default sprite sheet and start connection
     loadDefaultSpriteSheet();
     setupInputHandlers();
-    window.Session.setupInvite();
+    window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);

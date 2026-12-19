@@ -172,6 +172,8 @@ pub struct GameUpdate {
     pub run: crate::game_state::RunStats,
     /// Everyone fell; the run starts over after RESTART_DELAY
     pub all_players_dead: bool,
+    /// Most players this game takes. 1 is a solo game, until its player invites a friend.
+    pub capacity: usize,
     /// "player" or "ai". Each client works out whether it is its own turn from `players`.
     pub turn_phase: TurnPhase,
     pub current_turn: u32,
@@ -307,6 +309,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         victory: game.victory,
         run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
+        capacity: game.capacity,
         turn_phase: game.turn_phase,
         current_turn: game.current_turn,
         monster_steps: Vec::new(),
@@ -626,7 +629,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     let _ = old.send(());
                 }
                 let welcome = control_json("welcome", serde_json::json!({
-                    "room": code, "capacity": game.capacity, "player_id": player_id, "rejoined": rejoined,
+                    "room": code, "player_id": player_id, "rejoined": rejoined,
                     "server": server_id(),
                 }));
                 let initial = full_state_json(&game).unwrap_or_default();
@@ -728,6 +731,10 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     // Anything that isn't a command is ignored
                     let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) else { continue };
                     let mut game = state_for_recv.lock().unwrap();
+                    // A tab that another one just took over must not take the dwarf away with it
+                    if cmd == PlayerCommand::Leave && !game.is_current_connection(&player_id_clone, epoch) {
+                        continue;
+                    }
                     match cmd {
                         // The client is missing the current map: send it the full state
                         PlayerCommand::Resync => {
@@ -742,6 +749,9 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                             schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
                         }
                     }
+                    if cmd == PlayerCommand::Leave {
+                        return true;
+                    }
                 }
                 Some(Ok(Message::Close(_))) | None => break,
                 Some(Err(e)) => {
@@ -751,14 +761,21 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 Some(Ok(_)) => {} // Ping, Pong, Binary: just proof the client is alive
             }
         }
+        false
     });
 
-    // Whichever side ends first, stop the other; the player goes "away" unless replaced
-    tokio::select! {
-        _ = (&mut send_task) => recv_task.abort(),
-        _ = (&mut recv_task) => send_task.abort(),
+    // Whichever side ends first, stop the other. A player who left is gone already; anyone
+    // else goes "away" (unless replaced) and can come back.
+    let left = tokio::select! {
+        _ = (&mut send_task) => { recv_task.abort(); false }
+        left = (&mut recv_task) => { send_task.abort(); left.unwrap_or(false) }
     };
-    connection_closed(&app, &code, &room, &player_id, epoch);
+    if left {
+        eprintln!("[WS] {} left room {}", player_id, code);
+        app.drop_room_if_empty(&code);
+    } else {
+        connection_closed(&app, &code, &room, &player_id, epoch);
+    }
 }
 
 #[cfg(test)]

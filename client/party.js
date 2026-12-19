@@ -1,16 +1,18 @@
 // The other dwarves, top right: each one's portrait, health and whether they've made their
 // move this round. You aren't listed here; you have the whole left column. In a game for more
 // than one with a seat still free, it asks you to send the invite link. A solo game has no
-// party panel at all.
+// party panel at all, only the "Invite a friend" button that turns it into a game for two.
 //
 // Dead dwarves aren't sent, so each one's cloak is remembered from when they were last seen
 // standing, and a fallen dwarf keeps their portrait, greyed.
 (function () {
     const seen = new Map();  // player id -> their entity when last alive
 
-    function update(gameState, myPlayerId, capacity) {
+    function update(gameState, myPlayerId) {
+        const capacity = gameState.capacity;
         const panel = document.getElementById('party');
         panel.classList.toggle('shown', capacity > 1);
+        document.getElementById('inviteFriend').style.display = capacity > 1 ? 'none' : '';
         if (capacity < 2) return;
 
         for (const e of gameState.entities) {

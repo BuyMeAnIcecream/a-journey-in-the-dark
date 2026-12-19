@@ -223,6 +223,10 @@ pub enum PlayerCommand {
     PlayAgain,
     /// Send me the full state, map included (I'm missing the current map)
     Resync,
+    /// Leave this game for the start screen: your dwarf goes and the seat is free at once
+    Leave,
+    /// Make a solo game one for two, so a friend can join this run with the link
+    InviteFriend,
 }
 
 /// Which way a skill goes: the four ways a dwarf can step
