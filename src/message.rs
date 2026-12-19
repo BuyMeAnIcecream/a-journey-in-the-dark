@@ -36,7 +36,7 @@ pub struct GameMessage {
     pub target_pos: Option<[usize; 2]>,
     /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
     /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake", "aggro" (a monster pulled a
-    /// dwarf into a fight). On a blow, "landing"
+    /// dwarf into a fight), or "crumble" (a wall punched through, at the wall). On a blow, "landing"
     /// (a toss's landing) or "ram" (a slam's charge) says it wasn't a swing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,

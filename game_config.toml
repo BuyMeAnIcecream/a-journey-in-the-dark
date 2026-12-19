@@ -88,6 +88,44 @@ sprite_sheet = "halls.png"
 x = 6
 y = 2
 
+[[game_objects]]
+id = "crack_face"
+name = "Cracked wall, face"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "halls.png"
+[[game_objects.sprites]]
+x = 4
+y = 3
+
+[[game_objects.sprites]]
+x = 5
+y = 3
+
+[[game_objects.sprites]]
+x = 6
+y = 3
+
+[[game_objects]]
+id = "crack_top"
+name = "Cracked wall, top"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "halls.png"
+[[game_objects.sprites]]
+x = 4
+y = 4
+
+[[game_objects.sprites]]
+x = 5
+y = 4
+
+[[game_objects.sprites]]
+x = 6
+y = 4
+
 
 [[game_objects]]
 id = "floor_stone"
@@ -1231,7 +1269,7 @@ chest_count = 3
 extra_corridors = 2
 wide_corridor_percent = 33
 alcoves = 3
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
 allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
@@ -1252,7 +1290,7 @@ chest_count = 3
 extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
 allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
@@ -1273,7 +1311,7 @@ chest_count = 4
 extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
 allowed_monsters = [ "orc", "giant_rat", "troll",]
 boss = "orc_warchief"
 

@@ -133,6 +133,8 @@
         buy:     [.8, 0, 1200, 0, .04, .2, 1, 1.8, 0, 0, -400, .05, .1],
         // A chest opens: a low creak sliding up, then a bright glint
         chest:   [.6, .05, 90, .02, .12, .2, 2, 2, 1.5, 0, 500, .14, 0, .4, 0, .08],
+        // A wall punched through: a low rumble of falling stone
+        crumble: [1.1, .3, 90, 0, .08, .45, 4, 1, -1, 0, 0, 0, 0, 1, 0, .2, 0, .6, .05, 0, -900],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
         // Your dwarf's footsteps, two layers at once:

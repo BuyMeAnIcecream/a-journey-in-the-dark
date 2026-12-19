@@ -41,6 +41,7 @@
     const BLAST_MS = 380;
     const BOLT_MS = 220;
     const FROST_MS = 500;
+    const RUBBLE_MS = 600;
     // How each effect's words look. `plus`: a heal, shown as +N. `big`: a bigger word.
     const EFFECT_STYLE = {
         burn: { color: '#ff9a3c' },
@@ -58,6 +59,7 @@
         wake: { color: '#ffe680', big: true },
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
+        crumble: { color: '#e6bdb4', big: true },
     };
 
     const LUNGE_PX = 8;
@@ -322,7 +324,7 @@
     }
 
     // The pictures that go with item effects: a blast's ring, a lightning bolt, a ring of frost,
-    // canary feathers, and dust where item damage killed
+    // canary feathers, rubble from a wall punched through, and dust where item damage killed
     function drawEffects(ctx, toScreen, tile, t) {
         for (const e of effects) {
             const u0 = t - e.start;
@@ -374,6 +376,22 @@
                     const r = 6 + u * tile * 1.3;
                     ctx.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r) - 1, 2, 2);
                 }
+            } else if (e.kind === 'crumble' && u0 < RUBBLE_MS) {
+                // Chips of stone flying out of the broken wall and falling, with a cloud of grit
+                const u = u0 / RUBBLE_MS;
+                ctx.globalAlpha = 1 - u;
+                for (let i = 0; i < 10; i++) {
+                    const a = (i / 10) * Math.PI * 2 + 0.3;
+                    const r = 3 + u * tile * 0.7;
+                    ctx.fillStyle = i % 3 ? '#a6667e' : '#e6bdb4';
+                    const s = i % 2 ? 3 : 2;
+                    ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
+                }
+                ctx.globalAlpha = 0.5 * (1 - u);
+                ctx.fillStyle = '#b8b0a0';
+                ctx.beginPath();
+                ctx.arc(cx, cy, 5 + u * tile * 0.5, 0, Math.PI * 2);
+                ctx.fill();
             } else if (e.kind === 'canary' && u0 < LEVEL_MS) {
                 // Yellow feathers drifting down
                 const u = u0 / LEVEL_MS;

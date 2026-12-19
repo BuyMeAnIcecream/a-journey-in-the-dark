@@ -1,7 +1,8 @@
 //! A test room for trying the room features by hand and for seeing every sprite in the game
 //! in place. Start the server with `SANDBOX=1` and every new game opens in one hall with every
 //! kind of feature and chest, every monster, consumable, item and piece of decor in the config,
-//! and each dwarf arrives with gold and items to spend. The monsters stand still to be looked at.
+//! a passage with a sealed alcove off each side of it, and each dwarf arrives with gold and
+//! items to spend. The monsters stand still to be looked at.
 //! The stairs lead on to the real depth 2.
 //!
 //! Everything shown comes from `game_config.toml`, in its order, so a new monster, item or
@@ -25,9 +26,10 @@ use crate::tile::Tile;
 const SANDBOX_GOLD: u32 = 500;
 const SANDBOX_ITEMS: [&str; 3] = ["match_box", "loaded_die", "porcupine_vest"];
 
-/// The hall: walls round a room from (2, 2) to (37, 24). The dwarves start in its top left
-/// corner (the first floor square, see `Dungeon::start`), clear of everything on show.
-const WIDTH: usize = 40;
+/// The hall: walls round a room from (2, 2) to (37, 24), with rock east of it for the passage.
+/// The dwarves start in its top left corner (the first floor square, see `Dungeon::start`),
+/// clear of everything on show.
+const WIDTH: usize = 76;
 const HEIGHT: usize = 27;
 const ROOM: Room = Room { x: 2, y: 2, width: 36, height: 23 };
 /// Where each row of things on show starts; they run left to right with a square between them
@@ -45,6 +47,17 @@ const DECOR_ROW: usize = 24;
 const DECOR_FIRST_X: usize = 22;
 const DECOR_STEP: usize = 3;
 const STAIRS: (usize, usize) = (35, 21);
+/// A passage out of the hall's east wall along row 12, then up and down column 66, with a
+/// sealed alcove off it on every side: from the square and toward the side given. Each holds
+/// the next of what depth 1's alcoves can hold.
+const PASSAGE_ROW: usize = 12;
+const PASSAGE_X: usize = 66;
+const ALCOVES: [((usize, usize), (i64, i64)); 4] = [
+    ((45, PASSAGE_ROW), (0, -1)),
+    ((55, PASSAGE_ROW), (0, 1)),
+    ((PASSAGE_X, 5), (-1, 0)),
+    ((PASSAGE_X, 20), (1, 0)),
+];
 /// One of each gold object at these amounts shows its coin, small stack and big stack
 const GOLD_AMOUNTS: [u32; 3] = [1, 3, 5];
 /// The monster that only ever appears out of a chest: it's on show as the mimic chest
@@ -78,6 +91,7 @@ impl GameState {
         self.scaled_for_party = 1;
 
         self.show_features_and_chests();
+        self.seal_passage_alcoves();
         let of_type = |t: &'static str| objects.iter().filter(move |o| o.object_type == t);
 
         let monsters = objects.iter().filter(|o| o.object_type == "character" && o.monster == Some(true) && o.id != MIMIC_ID);
@@ -117,7 +131,9 @@ impl GameState {
             .unwrap_or_else(|| self.tile_registry.get_wall_dirt_top());
         let floors = self.tile_registry.get_walkable_tiles();
         let mut rng = rand::thread_rng();
-        let inside = |x: usize, y: usize| (ROOM.x..ROOM.x + ROOM.width).contains(&x) && (ROOM.y..ROOM.y + ROOM.height).contains(&y);
+        let inside = |x: usize, y: usize| ROOM.contains(x, y)
+            || (y == PASSAGE_ROW && (ROOM.x..=PASSAGE_X).contains(&x))
+            || (x == PASSAGE_X && (ROOM.y..ROOM.y + ROOM.height).contains(&y));
         let tiles = (0..HEIGHT)
             .map(|y| (0..WIDTH).map(|x| match floors.choose(&mut rng) {
                 Some(floor) if inside(x, y) => {
@@ -128,7 +144,7 @@ impl GameState {
                 _ => wall.clone(),
             }).collect())
             .collect();
-        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default() }
+        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default(), secrets: Vec::new() }
     }
 
     /// Along the top: a vending machine, a gambling machine, a shrine, an anvil, a second
@@ -153,6 +169,17 @@ impl GameState {
             self.chests.push(Chest { id: format!("sandbox_chest_{i}"), x, y: FEATURE_ROW, object_id: object_id.clone(), is_open, mimic });
             if !is_open {
                 self.dungeon.blocked.insert((x, FEATURE_ROW));
+            }
+        }
+    }
+
+    /// The passage's alcoves, sealed behind their cracked walls
+    fn seal_passage_alcoves(&mut self) {
+        let contents = self.level_config(1).map(|l| l.alcove_contents.clone()).unwrap_or_default();
+        for (i, (from, dir)) in ALCOVES.into_iter().enumerate() {
+            if self.dungeon.seal_alcove(from, dir) {
+                let room = self.dungeon.secrets.last_mut().expect("just sealed");
+                room.contents = contents.get(i % contents.len().max(1)).cloned();
             }
         }
     }
