@@ -142,6 +142,8 @@ pub struct GameState {
     solo_monsters: usize,
     /// Chests this depth was built with, for one dwarf
     solo_chests: usize,
+    /// Vending machines this depth was furnished with, for one dwarf
+    solo_shops: usize,
     /// The party size this depth's monsters are scaled for
     scaled_for_party: u32,
     /// Tiles on fire (from the smoking sleepers)
@@ -231,6 +233,7 @@ impl GameState {
             monsters_on_show: false,
             solo_monsters: 0,
             solo_chests: 0,
+            solo_shops: 0,
             scaled_for_party: 1,
             fires: Vec::new(),
         };
@@ -753,6 +756,7 @@ impl GameState {
         monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
+        self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
         self.scaled_for_party = 1;
         self.entities.extend(monsters);
         self.fit_depth_to_party();
@@ -805,6 +809,7 @@ impl GameState {
         let from = self.chests.len();
         self.chests.extend(chests);
         self.hide_mimics(from);
+        self.add_party_shops(was, party);
         self.scaled_for_party = party;
     }
 
@@ -2076,6 +2081,23 @@ mod tests {
             g.dungeon.blocked.remove(&(f.x, f.y));
         }
         g.furnish_rooms();
+    }
+
+    #[test]
+    fn a_second_dwarf_brings_another_vending_machine_in_a_room_without_a_feature() {
+        let mut g = game();
+        g.party_scaling.extra_shops_percent = 100;
+        g.room_features.percent = 0;
+        refurnish(&mut g);
+        g.add_player("a".into());
+        let room = (0..g.dungeon.rooms.len()).find(|&r| g.feature_spot(r).is_some()).expect("a room with space");
+        let (x, y) = g.feature_spot(room).unwrap();
+        g.add_feature(FeatureKind::Shop, x, y);
+        g.solo_shops = 1;
+        g.add_player("b".into());
+        let shops: Vec<_> = g.features.iter().filter(|f| f.kind == FeatureKind::Shop).collect();
+        assert_eq!(shops.len(), 2);
+        assert!(!g.dungeon.rooms[room].contains(shops[1].x, shops[1].y), "not in the room that had one");
     }
 
     #[test]

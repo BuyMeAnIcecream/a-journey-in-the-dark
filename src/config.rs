@@ -255,11 +255,14 @@ pub struct PartyScaling {
     pub extra_health_percent: u32,
     /// More chests on each depth, so the loot isn't spread thinner
     pub extra_chests_percent: u32,
+    /// More vending machines on each depth, in rooms that have no feature, so a bigger party's
+    /// gold has a little more to buy
+    pub extra_shops_percent: u32,
 }
 
 impl Default for PartyScaling {
     fn default() -> Self {
-        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75 }
+        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75, extra_shops_percent: 50 }
     }
 }
 
@@ -272,6 +275,11 @@ impl PartyScaling {
     /// How many chests a depth with `solo` for one dwarf has for `party` dwarves
     pub fn chests(&self, solo: usize, party: u32) -> usize {
         grow(solo, self.extra_chests_percent, party)
+    }
+
+    /// How many vending machines a depth with `solo` for one dwarf has for `party` dwarves
+    pub fn shops(&self, solo: usize, party: u32) -> usize {
+        grow(solo, self.extra_shops_percent, party)
     }
 
     /// A monster's health for `party` dwarves, as a percent of its own

@@ -536,8 +536,18 @@ result" above):
 The bot buys 1.2 items a run (it was 0.96), wins 0.42 items from the gambling machines (0.38)
 and learns a skill in 0.40 runs (0.30). Deaths moved a little from depths 1 and 2.
 
-**Co-op:** a bigger party brings more monsters (+60% a dwarf) but no more for sale, so 2 dwarves
-find 125 to 134% of a depth between them, about 65% each.
+**Co-op:** a bigger party brings more monsters (+60% a dwarf), so 2 dwarves found 125 to 134%
+of a depth between them, about 65% each. Each dwarf after the first now brings 50% more vending
+machines (`extra_shops_percent` in `[party]`), but only in rooms without a feature, and a depth
+has about one of those, so +100% does no more than +50%. 2 dwarves, 3,000 runs each:
+
+| | For sale (depth 1 / 2 / 3) | Buys | Items bought a run | Won |
+|---|---|---|---|---|
+| No extra machines | 60 / 68 / 75 | 125 / 133 / 134% | 1.72 | 19.7% (± 1.4) |
+| **+50% (chosen)** | 70 / 79 / 87 | **107 / 114 / 115%** | 2.20 | 20.0% (± 1.4) |
+| +100% | 70 / 80 / 88 | 107 / 112 / 112% | 2.16 | 19.9% (± 1.4) |
+
+So about 55% each, short of solo's 80% on purpose, and the win rate doesn't move.
 
 ## Next experiments
 
