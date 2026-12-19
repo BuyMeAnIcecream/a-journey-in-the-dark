@@ -58,12 +58,15 @@ pub struct Recorder {
     room: String,
     said_no: HashSet<String>,
     open: Option<Recording>,
+    /// A write failed (a full disk, most likely): this room records nothing more, rather than
+    /// start a new file on every move that would fail the same way
+    broken: bool,
 }
 
 impl Recorder {
     /// A recorder for a new room, or None when recording is off
     pub fn for_room(room: &str) -> Option<Self> {
-        dir().map(|_| Self { room: room.to_string(), said_no: HashSet::new(), open: None })
+        dir().map(|_| Self { room: room.to_string(), said_no: HashSet::new(), open: None, broken: false })
     }
 }
 
@@ -75,18 +78,18 @@ pub fn set_consent(game: &mut GameState, player_id: &str, yes: bool) {
     } else {
         rec.said_no.insert(player_id.to_string());
     }
-    keep_or_open(game);
+    keep_or_open(game, true);
 }
 
 /// Someone joined, came back, lost their connection or left: `kind` says which.
 pub fn event(game: &mut GameState, kind: &str, player_id: &str) {
-    keep_or_open(game);
+    keep_or_open(game, false);
     write(game, json!({ "t": kind, "player": player_id }));
 }
 
 /// A player's command, as they sent it, before the game applies it.
 pub fn command(game: &mut GameState, player_id: &str, raw: &str) {
-    keep_or_open(game);
+    keep_or_open(game, true);
     let cmd: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
     write(game, json!({ "t": "cmd", "player": player_id, "cmd": cmd }));
 }
@@ -94,7 +97,7 @@ pub fn command(game: &mut GameState, player_id: &str, raw: &str) {
 /// The update that just went out to the room. A win or a wipe ends the run's file; the next
 /// run starts a new one.
 pub fn state(game: &mut GameState, update_json: &str) {
-    keep_or_open(game);
+    keep_or_open(game, false);
     write_state(game, update_json);
     if game.victory {
         close(game, "won");
@@ -113,19 +116,26 @@ pub fn close(game: &mut GameState, reason: &str) {
 }
 
 /// A run is recorded while it is going on and nobody in it said no.
-fn keep_or_open(game: &mut GameState) {
+///
+/// Someone who said no and then left stays counted as a no until the next command or consent
+/// change (`forget_who_left`): their leaving, and the "left the game" update that names them,
+/// must not be the first lines of a new file.
+fn keep_or_open(game: &mut GameState, forget_who_left: bool) {
     let Some(mut rec) = game.recorder.take() else { return };
     let players: HashSet<&str> = game.entities.iter()
         .filter(|e| e.controller == EntityController::Player)
         .map(|e| e.id.as_str())
         .collect();
-    rec.said_no.retain(|p| players.contains(p.as_str()));
+    if forget_who_left {
+        rec.said_no.retain(|p| players.contains(p.as_str()));
+    }
     if !rec.said_no.is_empty() {
         if let Some(open) = rec.open.take() {
             open.discard();
         }
-    } else if rec.open.is_none() && !players.is_empty() && !game.victory && !game.are_all_players_dead() {
+    } else if rec.open.is_none() && !rec.broken && !players.is_empty() && !game.victory && !game.are_all_players_dead() {
         rec.open = Recording::start(&rec.room, game);
+        rec.broken = rec.open.is_none();
     }
     game.recorder = Some(rec);
 }
@@ -144,8 +154,9 @@ fn with_open(game: &mut GameState, f: impl FnOnce(&mut Recording) -> io::Result<
     let Some(rec) = game.recorder.as_mut() else { return };
     let Some(open) = rec.open.as_mut() else { return };
     if let Err(e) = f(open) {
-        eprintln!("[RUNS] Could not write to {}: {e}. Dropping that recording.", open.path.display());
+        eprintln!("[RUNS] Could not write to {}: {e}. Recording nothing more in room {}.", open.path.display(), rec.room);
         rec.open = None;
+        rec.broken = true;
     }
 }
 
@@ -177,8 +188,14 @@ impl Recording {
             "room": room, "capacity": game.capacity, "sandbox": game.sandbox,
         });
         let full = crate::api::full_state_json(game).unwrap_or_default();
-        rec.line(start).and_then(|()| rec.state(&full)).ok()?;
-        Some(rec)
+        match rec.line(start).and_then(|()| rec.state(&full)) {
+            Ok(()) => Some(rec),
+            Err(e) => {
+                eprintln!("[RUNS] Could not write to {}: {e}", rec.path.display());
+                rec.discard();
+                None
+            }
+        }
     }
 
     fn ms(&self) -> u64 {
@@ -397,6 +414,42 @@ mod tests {
         // They change their mind: recording starts again, from now
         set_consent(&mut game, &friend, true);
         assert_eq!(files("RECC").1.len(), 1);
+    }
+
+    #[test]
+    fn a_dwarf_who_said_no_is_not_in_the_file_their_leaving_starts() {
+        let mut game = game_in("RECD");
+        let stays = join(&mut game, "token-d-0000000000", true);
+        let leaves = join(&mut game, "token-d-1111111111", false);
+        broadcast(&mut game);
+
+        game.remove_player(&leaves);
+        event(&mut game, "left", &leaves);
+        broadcast(&mut game);
+        assert_eq!(files("RECD"), (vec![], vec![]), "their leaving isn't recorded");
+
+        // The next move starts a file, without them
+        command(&mut game, &stays, r#"{"action":"wait"}"#);
+        close(&mut game, "everyone left");
+        let (finished, _) = files("RECD");
+        let mut text = String::new();
+        GzDecoder::new(File::open(&finished[0]).unwrap()).read_to_string(&mut text).unwrap();
+        assert!(!text.contains(&format!("\"{leaves}\"")));
+    }
+
+    #[test]
+    fn a_room_whose_file_cant_be_written_stops_recording() {
+        let mut game = game_in("RECE");
+        let player = join(&mut game, "token-e-0000000000", true);
+        // The disk fills up: the file can't be written to any more
+        let read_only = File::open("Cargo.toml").unwrap();
+        game.recorder.as_mut().unwrap().open.as_mut().unwrap().out = GzEncoder::new(read_only, Compression::default());
+        command(&mut game, &player, r#"{"action":"wait"}"#);
+        for _ in 0..3 {
+            command(&mut game, &player, r#"{"action":"wait"}"#);
+            broadcast(&mut game);
+        }
+        assert_eq!(files("RECE").1.len(), 1, "no new file per move, only the one that failed");
     }
 
     #[test]

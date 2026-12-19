@@ -108,7 +108,7 @@ RUNS_KEY=some-long-secret tools/fetch_runs.sh http://localhost:3000
 
 Read one with `gzip -dc runs/<name>`, or in Python with `gzip.open(path, 'rt')`, one `json.loads` per line.
 
-On Railway, recordings live on a volume, since the service's own disk is wiped on every deploy: the `game` service has a volume mounted at `/data`, and runs with `RUNS_DIR=/data/runs` and a long random `RUNS_KEY`. The volume costs $0.15 per GB a month for the space actually used (and downloading costs $0.05 per GB of traffic); a solo run is about 40 KB and a long two-player run about 250 KB, so a thousand runs cost a few cents a month. The Hobby plan's volume starts at 5 GB. With a volume attached, a deploy has a moment of downtime while the old server lets go of it. A deploy stops the old server with SIGTERM, which finishes the runs in progress (`server stopped`) before it exits.
+On Railway, recordings live on a volume, since the service's own disk is wiped on every deploy: the `game` service has a volume mounted at `/data`, and runs with `RUNS_DIR=/data/runs` and a long random `RUNS_KEY`. The volume costs $0.15 per GB a month for the space actually used (and downloading costs $0.05 per GB of traffic); a solo run is about 40 KB and a long two-player run about 250 KB, so a thousand runs cost a few cents a month. The Hobby plan's volume starts at 5 GB. Nothing deletes old runs: when the volume is full, a room whose file can't be written stops recording (the log says `[RUNS]`) and the game goes on, so grow the volume or clear it before then. With a volume attached, a deploy has a moment of downtime while the old server lets go of it. A deploy stops the old server with SIGTERM, which finishes the runs in progress (`server stopped`) before it exits.
 
 ### Sprites
 
