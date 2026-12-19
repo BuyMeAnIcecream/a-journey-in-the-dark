@@ -1030,6 +1030,9 @@ function itemSlot(id, count, broken, about) {
 // monster phase step by step, each monster's blows landing in time with its moves.
 // Returns true if there is anything to animate.
 function playRound(messages, allSteps, entities) {
+    // The "!" of a monster starting a fight waits for the monster's steps (showSpotted)
+    const spotted = messages.filter(startsFight);
+    messages = messages.filter(m => !startsFight(m));
     // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
     // as the dwarf gets there
     const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
@@ -1063,7 +1066,7 @@ function playRound(messages, allSteps, entities) {
     const levelUpAt = window.HitEffects.queueEnd();
     if (window.HitEffects.addLevelUps(messages, levelUpAt)) playing = true;
     playMessageSounds(messages, levelUpAt);
-    if (steps.length === 0) return playing || lead.length > 0;
+    if (steps.length === 0) return showSpotted(spotted) || playing || lead.length > 0;
     // While nobody is fighting, the monsters get a round with each step someone takes, so
     // their hops have to fit between two steps or the next round cuts them off mid-air
     const exploring = !(gameState.players || []).some(p => p.is_alive && p.in_fight);
@@ -1072,7 +1075,23 @@ function playRound(messages, allSteps, entities) {
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
+    showSpotted(spotted);
     return true;
+}
+
+// Whether a message is a monster's "!" as a fight starts: it spotted a dwarf, or woke up. The
+// two look and play the same, so waking a sleeper starts a fight like walking up to an orc.
+function startsFight(m) {
+    return m.effect === 'aggro' || m.effect === 'wake';
+}
+
+// Each monster's "!" for starting a fight, once its steps this round are over, so it pops over
+// the monster and not over the square it's heading for. Returns true if any.
+function showSpotted(spotted) {
+    for (const m of spotted) {
+        window.HitEffects.addEffects([m], window.MonsterSteps.arrivesAt(m.target_id) || 0);
+    }
+    return spotted.length > 0;
 }
 
 // --- Sounds (see sound.js) ---

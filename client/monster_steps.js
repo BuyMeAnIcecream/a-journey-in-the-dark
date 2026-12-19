@@ -227,6 +227,12 @@
         return tracks.size > 0;
     }
 
+    // When the steps laid out for this character end, or null if it has none
+    function arrivesAt(entityId) {
+        const track = tracks.get(entityId);
+        return track && track.length > 0 ? track[track.length - 1].end : null;
+    }
+
     // Milliseconds until every step that touches a square where `visible(x, y)` is true has
     // played. Steps you can't see don't hold up your next move.
     function busyFor(visible, t = now()) {
@@ -241,5 +247,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, timing, skippedTurn };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, timing, skippedTurn };
 })();
