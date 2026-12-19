@@ -105,6 +105,9 @@ pub struct GameState {
     pub connection_epoch: HashMap<String, u64>,
     /// Closes a player's current connection when a newer one takes over
     pub kickers: HashMap<String, tokio::sync::oneshot::Sender<()>>,
+    /// Where this room's runs are recorded; None when recording is off (and in the simulator
+    /// and tests). See `recorder`.
+    pub recorder: Option<crate::recorder::Recorder>,
     /// Monster actions from the last monster phase, in order, waiting to go out with the next
     /// broadcast so clients can play them step by step. The broadcast takes them.
     pub monster_steps: Vec<MonsterStep>,
@@ -212,6 +215,7 @@ impl GameState {
             away: HashSet::new(),
             connection_epoch: HashMap::new(),
             kickers: HashMap::new(),
+            recorder: None,
             monster_steps: Vec::new(),
             level: 1,
             levels,
@@ -276,6 +280,12 @@ impl GameState {
     /// Apply one command from `player_id` and return what happened, for everyone's log.
     pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
         use PlayerCommand::*;
+        // Leaving and inviting work whatever is going on: mid-fight, dead, after a win
+        match *cmd {
+            Leave => return self.leave(player_id),
+            InviteFriend => return self.invite_friend(player_id),
+            _ => {}
+        }
         // After a win the game waits for someone to play again; nothing else does anything
         if self.victory {
             if *cmd == PlayAgain {
@@ -304,7 +314,7 @@ impl GameState {
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
             Toss => return self.toss(player_id),
             Slam { direction } => return self.slam(player_id, direction.step()),
-            PlayAgain | Resync => return Vec::new(),
+            PlayAgain | Resync | Record { .. } | Leave | InviteFriend => return Vec::new(),
         };
         self.player_step(player_id, dx, dy)
     }
@@ -931,6 +941,27 @@ impl GameState {
         Some((name, self.advance_turn_if_ready()))
     }
 
+    /// `player_id` chose to leave. Unlike a dropped connection, nothing is kept for them:
+    /// their dwarf goes and the seat is free for someone else straight away.
+    fn leave(&mut self, player_id: &str) -> Vec<GameMessage> {
+        let Some((name, mut messages)) = self.remove_player(player_id) else { return Vec::new() };
+        messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
+        messages
+    }
+
+    /// A solo game gets a second seat, so a friend can join this run with the link. A game
+    /// that already seats more than one stays as it is.
+    fn invite_friend(&mut self, player_id: &str) -> Vec<GameMessage> {
+        if self.capacity > 1 {
+            return Vec::new();
+        }
+        let Some(name) = self.entities.iter().find(|e| e.id == player_id).map(|e| e.display_name(&self.object_registry)) else {
+            return Vec::new();
+        };
+        self.capacity = 2;
+        vec![GameMessage::level_event(format!("{} pulls up a second stool. A friend can join with the link.", name))]
+    }
+
     pub fn player_count(&self) -> usize {
         self.entities.iter().filter(|e| e.controller == EntityController::Player).count()
     }
@@ -960,11 +991,17 @@ impl GameState {
         Ok(JoinOutcome::New { player_id, epoch: 1 })
     }
 
+    /// Whether connection `epoch` is still the one playing `player_id`, rather than an older tab
+    /// or socket that a newer connection took the dwarf from.
+    pub fn is_current_connection(&self, player_id: &str, epoch: u64) -> bool {
+        self.connection_epoch.get(player_id) == Some(&epoch)
+    }
+
     /// A connection ended. If it was the player's current one, mark them away (they keep their
     /// character and slot for a while) and let the turn continue without them.
     /// Returns None if a newer connection has already taken the player over.
     pub fn connection_lost(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
-        if self.connection_epoch.get(player_id) != Some(&epoch) {
+        if !self.is_current_connection(player_id, epoch) {
             return None;
         }
         let name = self.entities.iter().find(|e| e.id == player_id)?.display_name(&self.object_registry);
@@ -1647,6 +1684,65 @@ mod tests {
         assert_eq!(name, b_name);
         assert_eq!(g.player_count(), 1);
         assert!(g.sessions.values().all(|pid| pid != &b));
+    }
+
+    #[test]
+    fn leaving_frees_your_seat_for_someone_else_at_once() {
+        let mut g = game();
+        g.capacity = 1;
+        let JoinOutcome::New { player_id, .. } = g.join("leaver-token-aaaaaaaa").unwrap() else { panic!() };
+        let messages = g.handle_command(&cmd("leave"), &player_id);
+        assert!(messages.iter().any(|m| m.text.ends_with("left the game.")));
+        assert_eq!(g.player_count(), 0);
+        assert!(matches!(g.join("someone-else-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "no grace period holds the seat");
+    }
+
+    #[test]
+    fn coming_back_after_leaving_brings_a_new_dwarf() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, .. } = g.join("leaver-token-aaaaaaaa").unwrap() else { panic!() };
+        g.handle_command(&cmd("leave"), &player_id);
+        assert!(matches!(g.join("leaver-token-aaaaaaaa"), Ok(JoinOutcome::New { .. })));
+    }
+
+    #[test]
+    fn you_can_leave_after_the_party_has_won() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, .. } = g.join("winner-token-aaaaaaaa").unwrap() else { panic!() };
+        g.victory = true;
+        g.handle_command(&cmd("leave"), &player_id);
+        assert_eq!(g.player_count(), 0);
+    }
+
+    #[test]
+    fn inviting_a_friend_opens_a_second_seat_in_a_solo_game() {
+        let mut g = game();
+        g.capacity = 1;
+        let JoinOutcome::New { player_id, .. } = g.join("solo-token-aaaaaaaaaa").unwrap() else { panic!() };
+        assert_eq!(g.join("friend-token-aaaaaaaa"), Err(JoinError::Full));
+        let messages = g.handle_command(&cmd("invite_friend"), &player_id);
+        assert_eq!(messages.len(), 1, "the log says a friend can join");
+        assert!(matches!(g.join("friend-token-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "the friend joins the same run");
+        assert_eq!(g.player_count(), 2);
+    }
+
+    #[test]
+    fn inviting_in_a_game_for_two_changes_nothing() {
+        let mut g = game();
+        g.capacity = 2;
+        let JoinOutcome::New { player_id, .. } = g.join("pair-token-aaaaaaaaaa").unwrap() else { panic!() };
+        assert!(g.handle_command(&cmd("invite_friend"), &player_id).is_empty());
+        assert_eq!(g.capacity, 2);
+    }
+
+    #[test]
+    fn leaving_from_a_tab_that_was_taken_over_keeps_the_dwarf() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch: old } = g.join("dddddddddddddddddddd").unwrap() else { panic!() };
+        let JoinOutcome::Rejoined { epoch: new, .. } = g.join("dddddddddddddddddddd").unwrap() else { panic!() };
+        assert!(!g.is_current_connection(&player_id, old), "the old tab's Leave is ignored");
+        assert!(g.is_current_connection(&player_id, new));
+        assert_eq!(g.player_count(), 1);
     }
 
     #[test]

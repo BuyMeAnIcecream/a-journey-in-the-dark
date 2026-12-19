@@ -172,6 +172,8 @@ pub struct GameUpdate {
     pub run: crate::game_state::RunStats,
     /// Everyone fell; the run starts over after RESTART_DELAY
     pub all_players_dead: bool,
+    /// Most players this game takes. 1 is a solo game, until its player invites a friend.
+    pub capacity: usize,
     /// "player" or "ai". Each client works out whether it is its own turn from `players`.
     pub turn_phase: TurnPhase,
     pub current_turn: u32,
@@ -307,6 +309,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         victory: game.victory,
         run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
+        capacity: game.capacity,
         turn_phase: game.turn_phase,
         current_turn: game.current_turn,
         monster_steps: Vec::new(),
@@ -427,13 +430,14 @@ fn broadcast_state(game: &mut GameState, tx: &Tx, messages: Vec<GameMessage>) {
     // Each monster phase is played once, by the broadcast right after it
     update.monster_steps = std::mem::take(&mut game.monster_steps);
     if let Ok(json) = serde_json::to_string(&update) {
+        crate::recorder::state(game, &json);
         let _ = tx.send(json);
     }
     game.map_version_broadcast = game.map_version;
 }
 
 /// The full state, map included, for one client (on joining, or when it asks to resync).
-fn full_state_json(game: &GameState) -> Option<String> {
+pub fn full_state_json(game: &GameState) -> Option<String> {
     serde_json::to_string(&game_state_to_update(game, true)).ok()
 }
 
@@ -493,6 +497,7 @@ impl AppState {
             let sandbox = std::env::var("SANDBOX").is_ok_and(|v| v == "1");
             let mut game = if sandbox { GameState::sandbox(&self.config) } else { GameState::from_config(&self.config) };
             game.capacity = capacity;
+            game.recorder = crate::recorder::Recorder::for_room(code);
             eprintln!("[ROOM] Created room {} for {} player(s){}", code, capacity, if sandbox { " in the test room" } else { "" });
             let (tx, _rx) = broadcast::channel(100);
             Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
@@ -511,7 +516,14 @@ impl AppState {
     /// Forget a room once nobody is in it any more.
     fn drop_room_if_empty(&self, code: &str) {
         let mut rooms = self.rooms.lock().unwrap();
-        let empty = rooms.get(code).is_some_and(|room| room.state.lock().unwrap().player_count() == 0);
+        let empty = rooms.get(code).is_some_and(|room| {
+            let mut game = room.state.lock().unwrap();
+            let empty = game.player_count() == 0;
+            if empty {
+                crate::recorder::close(&mut game, "everyone left");
+            }
+            empty
+        });
         if empty {
             rooms.remove(code);
             eprintln!("[ROOM] Closed room {}", code);
@@ -531,7 +543,7 @@ fn valid_token(token: &&String) -> bool {
     (16..=64).contains(&token.len()) && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn random_token() -> String {
+pub fn random_token() -> String {
     use rand::Rng;
     rand::thread_rng().sample_iter(&rand::distributions::Alphanumeric).take(32).map(char::from).collect()
 }
@@ -559,6 +571,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
             return;  // a newer connection already took this player over
         };
         eprintln!("[WS] {} ({}) disconnected from room {}", player_id, name, code);
+        crate::recorder::event(&mut game, "disconnect", player_id);
         messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
         broadcast_state(&mut game, &room.tx, messages);
     }
@@ -573,6 +586,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
             let mut game = room.state.lock().unwrap();
             if let Some((name, mut messages)) = game.expire_if_away(&player_id, epoch) {
                 eprintln!("[WS] {} ({}) left room {}", player_id, name, code);
+                crate::recorder::event(&mut game, "left", &player_id);
                 messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
                 broadcast_state(&mut game, &room.tx, messages);
                 schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
@@ -580,6 +594,28 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
         }
         app.drop_room_if_empty(&code);
     });
+}
+
+/// Railway stops the old server with SIGTERM on every deploy: finish the runs being recorded
+/// first, so their files end properly, then stop. Ctrl-C does the same on a laptop.
+pub async fn close_recordings_on_shutdown(app: AppState) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let Ok(mut term) = signal(SignalKind::terminate()) else { return };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+    let rooms: Vec<Arc<Room>> = app.rooms.lock().unwrap().values().cloned().collect();
+    for room in rooms {
+        crate::recorder::close(&mut room.state.lock().unwrap(), "server stopped");
+    }
+    eprintln!("[Server] Stopping");
+    std::process::exit(0);
 }
 
 /// The server pings each client this often; a client that sends nothing back
@@ -606,6 +642,8 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     };
     let capacity = params.get("players").and_then(|p| p.parse::<usize>().ok()).unwrap_or(2).clamp(1, 4);
     let token = params.get("token").filter(valid_token).cloned().unwrap_or_else(random_token);
+    // `record=0`: this player switched recording off (see `recorder`)
+    let may_record = params.get("record").map(String::as_str) != Some("0");
     let room = app.room(&code, capacity);
     let (state, tx) = (room.state.clone(), room.tx.clone());
     let mut rx = tx.subscribe();
@@ -625,8 +663,10 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 if let Some(old) = game.kickers.insert(player_id.clone(), kick_tx) {
                     let _ = old.send(());
                 }
+                crate::recorder::set_consent(&mut game, &player_id, may_record);
+                crate::recorder::event(&mut game, if rejoined { "rejoin" } else { "join" }, &player_id);
                 let welcome = control_json("welcome", serde_json::json!({
-                    "room": code, "capacity": game.capacity, "player_id": player_id, "rejoined": rejoined,
+                    "room": code, "player_id": player_id, "rejoined": rejoined,
                     "server": server_id(),
                 }));
                 let initial = full_state_json(&game).unwrap_or_default();
@@ -728,6 +768,10 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     // Anything that isn't a command is ignored
                     let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) else { continue };
                     let mut game = state_for_recv.lock().unwrap();
+                    // A tab that another one just took over must not take the dwarf away with it
+                    if cmd == PlayerCommand::Leave && !game.is_current_connection(&player_id_clone, epoch) {
+                        continue;
+                    }
                     match cmd {
                         // The client is missing the current map: send it the full state
                         PlayerCommand::Resync => {
@@ -735,12 +779,17 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                                 let _ = direct_tx.send(full);
                             }
                         }
+                        PlayerCommand::Record { on } => crate::recorder::set_consent(&mut game, &player_id_clone, on),
                         _ => {
+                            crate::recorder::command(&mut game, &player_id_clone, &text);
                             let messages = game.handle_command(&cmd, &player_id_clone);
                             broadcast_state(&mut game, &tx_for_recv, messages);
                             // If that turn killed the last living player, restart after a short pause
                             schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
                         }
+                    }
+                    if cmd == PlayerCommand::Leave {
+                        return true;
                     }
                 }
                 Some(Ok(Message::Close(_))) | None => break,
@@ -751,14 +800,21 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 Some(Ok(_)) => {} // Ping, Pong, Binary: just proof the client is alive
             }
         }
+        false
     });
 
-    // Whichever side ends first, stop the other; the player goes "away" unless replaced
-    tokio::select! {
-        _ = (&mut send_task) => recv_task.abort(),
-        _ = (&mut recv_task) => send_task.abort(),
+    // Whichever side ends first, stop the other. A player who left is gone already; anyone
+    // else goes "away" (unless replaced) and can come back.
+    let left = tokio::select! {
+        _ = (&mut send_task) => { recv_task.abort(); false }
+        left = (&mut recv_task) => { send_task.abort(); left.unwrap_or(false) }
     };
-    connection_closed(&app, &code, &room, &player_id, epoch);
+    if left {
+        eprintln!("[WS] {} left room {}", player_id, code);
+        app.drop_room_if_empty(&code);
+    } else {
+        connection_closed(&app, &code, &room, &player_id, epoch);
+    }
 }
 
 #[cfg(test)]

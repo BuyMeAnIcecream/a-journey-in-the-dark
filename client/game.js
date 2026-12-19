@@ -1140,7 +1140,7 @@ async function handleGameStateUpdate(newGameState) {
     noticeMovesArrived(previousState);
 
     updateHealthBar();
-    window.Party.update(gameState, myPlayerId, window.Session.session.capacity || 1);
+    window.Party.update(gameState, myPlayerId);
     updateStatus();
     if (!isMyTurn()) {
         stopMovementInterval();
@@ -1191,6 +1191,20 @@ function sendCommand(command) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(command));
 }
 
+// Leave this game for the start screen. The server frees the seat when it reads the command
+// and then closes the connection; the page starts over once it has (or after a second, if
+// the connection was already gone).
+function leaveGame() {
+    reconnectEnabled = false;
+    let gone = false;
+    const toStart = () => { if (!gone) { gone = true; window.Session.leave(); } };
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.addEventListener('close', toStart);
+        sendCommand({ action: 'leave' });
+    }
+    setTimeout(toStart, 1000);
+}
+
 // Initialize WebSocket connection to this page's game (room)
 let reconnectEnabled = true;  // false once the server said we can't (or shouldn't) be in this game
 let serverId = null;  // which run of the server this page first connected to
@@ -1205,6 +1219,7 @@ function connect() {
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
     if (s.players) params.set('players', String(s.players));
+    if (!window.Recording.isOn()) params.set('record', '0');
     // Next to the page, like its scripts: at the root or in the game's folder on a shared domain
     const wsUrl = new URL(`ws?${params}`, document.baseURI);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1667,8 +1682,9 @@ function init() {
     // Load default sprite sheet and start connection
     loadDefaultSpriteSheet();
     setupInputHandlers();
-    window.Session.setupInvite();
+    window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand);
+    window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);
     // Join the game in the URL, or ask whether to play solo or with a friend

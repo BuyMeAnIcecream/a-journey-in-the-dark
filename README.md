@@ -10,11 +10,11 @@ A turn-based multiplayer roguelike. A Rust server owns the whole game: it genera
 - **Corridors with a way round.** Once every room can be reached, a few more corridors join rooms that are close together but a long walk apart, so a dead end rarely means walking all the way back, and in co-op you can split up or come at a fight from behind. About a third of corridors are two squares wide, room for two dwarves to pass. Each depth sets these with `extra_corridors` and `wide_corridor_percent` in `game_config.toml` (2 and 33 if left out).
 - **Alcoves.** Small round caves off the corridors, 5 or 7 squares across, each reached by a passage a square or two long and with something in the middle: a pile of gold, a potion, or a giant rat asleep. A sleeping monster does nothing and doesn't start a fight until a dwarf stands right next to it or it gets hurt, and waking takes its turn, so creeping up on it gets you the first blow. Each depth sets how many with `alcoves` and what they can hold with `alcove_contents` (object ids; a monster sleeps, gold is a pile of `gold_min` to `gold_max` from the gold object, anything else lies there to pick up). Left out, a depth has none.
 - **Four kinds of monster.** Orc squires and giant rats are quick and frail, orcs are the steady middle, and trolls (from depth 2) are slow, tough and hit hard. Each depth's mix and how many share a room are its `allowed_monsters` and `min_monsters_per_room`/`max_monsters_per_room` in `game_config.toml`.
-- **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once.
+- **Play solo or with a friend.** The start screen offers a private solo game or a two-player game with an invite link (`/?room=K7MQX`). A friend can also type the five-letter code. Each game is its own dungeon, and one server runs many at once. **Invite a friend**, under the log in a solo game, turns it into a game for two mid-run and copies the link, so a friend joins the dungeon you're already in. **Leave game** (two clicks, so a stray one doesn't end a run) takes you back to the start screen: your dwarf goes and the seat is free at once, with no rejoin wait.
 - **Links that say what they are.** A link to the game pasted into Discord, Reddit, iMessage or a search result shows a picture of a fight in a lit room and a line about the game; a link to a game with a seat still free shows "A dwarf wants you in their dungeon" instead, for a friend who hasn't heard of it (a solo game, or one that's full or over, gets the plain preview). The tab shows the orange-cloaked dwarf, and the start screen says in a paragraph what the game is, since search engines can't read the canvas.
 - **The dungeon grows with the party.** Each dwarf after the first brings 60% more monsters, 20% more health for every monster and 75% more chests, set by `extra_monsters_percent`, `extra_health_percent` and `extra_chests_percent` in the `[party]` section of `game_config.toml`. A friend who joins mid-depth gets their share at once, the monsters placed out of everyone's reach. Someone leaving doesn't shrink the depth. The Warchief is apart: his health is multiplied by the party size.
 - **Walk freely, fight in turns.** Out of a fight, each dwarf walks freely and nobody waits for anyone. A dwarf with a monster within 5 tiles (the range at which monsters start chasing) is in a fight: everyone in a fight takes one action, then the monsters take theirs. Walking into range counts as your first fight move, and a dwarf who steps out of range with their fight move can't step back in until the round is over. Dwarves who aren't in the fight keep walking and don't hold it up. While nobody is fighting, the monsters get a round for every step per dwarf in the game, so they still wander; solo, that's every step, as before. Holding a key walks a step every 150 ms without waiting for the server to answer the last one, so a slow answer doesn't make your dwarf stall; the server drops a held-key step (or a held Space's wait) that arrives once you're already in a fight, so it never becomes your fight move by accident. Space waits: in a fight it's your move for the round (handy when teammates box you in); out of one it lets the monsters take a step. A player who drops out is shown as away and doesn't hold up the others.
-- **The screen.** The game view sits in the middle, zoomed by the biggest whole number that fits the window (twice its size on a laptop, three times on a big monitor), so every art pixel stays the same size. On the left is you: your portrait (gold while it's your move in a fight), health, level and XP, gold, your stats and your items. Under the view is your skill's slot (its icon and key, the rounds left while it cools down, a gold edge while a slam waits for a direction, and what it does on hover), then the depth, whose move it is and the keys. On the right, in a game for two, are the other dwarves (portrait, health, and whether they've made their move) with the invite link while a seat is free, and under them the log. A solo game has only the log there. A window too narrow for all three (under about 950 pixels) puts the right column under the view, and on a phone you, the view and the log stack one above the other.
+- **The screen.** The game view sits in the middle, zoomed by the biggest whole number that fits the window (twice its size on a laptop, three times on a big monitor), so every art pixel stays the same size. On the left is you: your portrait (gold while it's your move in a fight), health, level and XP, gold, your stats and your items. Under the view is your skill's slot (its icon and key, the rounds left while it cools down, a gold edge while a slam waits for a direction, and what it does on hover), then the depth, whose move it is and the keys. On the right, in a game for two, are the other dwarves (portrait, health, and whether they've made their move) with the invite link while a seat is free, and under them the log, with Leave game under it. A solo game has only the log there, and an Invite a friend button beside Leave game. A window too narrow for all three (under about 950 pixels) puts the right column under the view, and on a phone you, the view and the log stack one above the other.
 - **Rejoin as yourself.** The browser keeps a small token per game, so a reload, a dropped connection or reopening the tab puts you back in your own character. Two tabs in one browser play as two different players.
 - **Monsters with simple AI.** Orcs path toward players and attack, with attack spread and critical hits.
 - **Dwarf levels.** Every kill gives the whole party XP (a giant rat or Orc squire 1, an Orc 3, a troll 6), so nobody steals a kill. Each level takes 1.5 times the XP of the one before; it adds 10 max health and 1 attack and heals 25% of max health. Levels carry down the stairs; a dwarf who fell keeps their level but loses the XP toward the next one, and a party wipe starts everyone over at level 1. All the numbers are in the `[progression]` section of `game_config.toml`.
@@ -78,6 +78,37 @@ The bottom-right corner of the page shows which build is running, with the credi
 The server fills in the page's link-preview tags as it sends it (`src/share.rs`): the title and text, and the whole address of the picture, which come from `PUBLIC_URL` when it is set and from the address the request came in on when it isn't. Only the second trusts the request's host, so keep `PUBLIC_URL` set before putting a caching CDN in front: otherwise one forged request could be cached for everyone. `/robots.txt` and `/sitemap.xml` are made the same way; with `BASE_PATH` set every address in them is in the folder, and they are served from it too (`/games/journey/robots.txt`). Search engines only look for robots.txt at the root of a domain, so with `BASE_PATH` set the server also answers `/robots.txt` with the same file, the one address it takes outside its folder. It closes nothing but the game's `api/` folder, so the rest of the domain stays open to search engines; if something else is to own the domain's root, that robots.txt should carry the game's `Sitemap:` line instead. The picture is `client/share.png`, 1200×630, and the tab's icons are `client/favicon.png` and `client/apple-touch-icon.png`; `python3 tools/make_share_image.py capture.png` makes all three again from a capture of the game view (how to take one is at the top of the script). After the game moves to a new address, paste a link into a Discord message to yourself to see the preview the way others will (Discord keeps an old preview for a while, so add `?v=2` to see a fresh one).
 
 Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
+
+### Run recordings
+
+The server records every run, so we can see how people really play: where they die, what they buy, how long a depth takes, when they give up. It records only when `RUNS_DIR` is set, into that folder, one file per run:
+
+```bash
+RUNS_DIR=runs RUNS_KEY=some-long-secret cargo run
+```
+
+Each file is `<unix time it started>-<room>-<random>.jsonl.gz`: gzipped JSON, one line per thing that happened, each with `t` (what it is) and `ms` (milliseconds since the run began):
+
+- `start`: when the run began (`at`, Unix milliseconds), the build (`v0.2.4 · 8679836`), the room, its seats and whether it was the test room.
+- `state`: the whole game right after something changed, in `update`: exactly what the players were sent (`GameUpdate` in `src/api.rs`), with the messages and monster steps. The first one, and the first on each new depth, carries the map.
+- `cmd`: a command, in `cmd`, as the `player` sent it, before the game applied it (`{"action":"move_up","exploring":true}`).
+- `join`, `rejoin`, `disconnect`, `left`: a `player` came, came back, lost their connection or ran out of time to come back.
+- `end`: why the run ended (`won`, `wiped`, `everyone left`, `server stopped`, or `server stopped without warning` for a file a crash left open, which the next server closes as it starts), with the depth reached and `run` (rounds, kills, falls).
+
+That is enough to replay a run step by step. A new run in the same room (after a wipe, or Play again) starts a new file. Players are only `player_3` and the random dwarf name the game gave them: no IP address, account or rejoin token goes in. A file is written to as the run goes, ending in `.jsonl.gz.part`, and gets its final name when the run ends.
+
+Players are told: the page's corner says "We record runs." with a **Don't record mine** switch, kept in the browser. A browser that switched it off connects with `record=0`. While a dwarf who said no is in the game nothing is written, and the run they join or switch off in is thrown away, so they're never in a file; switching back on records from then.
+
+To download the finished runs, the server needs `RUNS_KEY` too: `GET /api/runs` lists them (name, tab, size in bytes) and `GET /api/runs/<name>` sends one, both only with `Authorization: Bearer <RUNS_KEY>`. Without `RUNS_KEY`, or with recording off, they're a 404. `tools/fetch_runs.sh` downloads every run the folder doesn't have yet, into `runs/` (which git ignores):
+
+```bash
+RUNS_KEY=some-long-secret tools/fetch_runs.sh                      # from starodub.me
+RUNS_KEY=some-long-secret tools/fetch_runs.sh http://localhost:3000
+```
+
+Read one with `gzip -dc runs/<name>`, or in Python with `gzip.open(path, 'rt')`, one `json.loads` per line.
+
+On Railway, recordings live on a volume, since the service's own disk is wiped on every deploy: the `game` service has a volume mounted at `/data`, and runs with `RUNS_DIR=/data/runs` and a long random `RUNS_KEY`. The volume costs $0.15 per GB a month for the space actually used (and downloading costs $0.05 per GB of traffic); a solo run is about 40 KB and a long two-player run about 250 KB, so a thousand runs cost a few cents a month. The Hobby plan's volume starts at 5 GB. Nothing deletes old runs: when the volume is full, a room whose file can't be written stops recording (the log says `[RUNS]`) and the game goes on, so grow the volume or clear it before then. With a volume attached, a deploy has a moment of downtime while the old server lets go of it. A deploy stops the old server with SIGTERM, which finishes the runs in progress (`server stopped`) before it exits.
 
 ### Sprites
 
@@ -148,12 +179,13 @@ src/
 ├── combat.rs          blows, item effects, burning and bleeding, and every way to die
 ├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
 ├── share.rs           what a link to the game shows (preview tags, invite text), robots.txt, sitemap.xml
+├── recorder.rs        records every run to RUNS_DIR, and the download address for them
 ├── sim.rs             the balance simulator: bots play whole runs (`cargo run --release -- sim`)
 ├── chest.rs, consumable.rs
 ├── feature.rs         room features: vending machine, gambling machine, shrine, anvil, training dummy
 └── game_object/       data-driven object registry and schema
 client/
-├── session.js         start screen, room codes, rejoin token
+├── session.js         start screen, room codes, rejoin token, the invite and leave buttons
 ├── share.png, favicon.png, apple-touch-icon.png  the link preview's picture and the tab's dwarf
 ├── game.js            connection, input, your panel, the view's zoom, and drawing the game view
 ├── party.js           the other dwarves beside the view, or the invite while a seat is free
@@ -168,6 +200,7 @@ client/
 ├── skills.js          the skill key, the skill slot under the view, the slam's aiming arrows and the stars over a stunned monster
 ├── decor.js           fungus off the grid, the sprigs and spores, glowing walls, where monuments stand
 ├── sound.js           sound effects (M mutes)
+├── recording.js       the note that runs are recorded, and the switch to stop it
 └── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
 ├── game_object_editor.py
@@ -180,6 +213,7 @@ tools/
 ├── draw_menu_dwarves.py  lays the 32-pixel dwarves for the portraits into dwarves_menu.png
 ├── scale_art.py       turns art Gemini drew at its true size into a sheet (monuments.png)
 ├── make_share_image.py  makes the link preview's picture and the tab's icons from a capture of the game
+├── fetch_runs.sh      downloads the finished run recordings from the server
 ├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 └── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 art/                   source images for the game's own sprites

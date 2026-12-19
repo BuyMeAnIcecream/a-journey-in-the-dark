@@ -1,6 +1,6 @@
 [package]
 name = "a-journey-in-the-dark"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2021"
 
 [dependencies]
@@ -13,4 +13,5 @@ tower = "0.4"
 tower-http = { version = "0.5", features = ["fs", "cors", "set-header"] }
 rand = "0.8"
 futures-util = "0.3"
+flate2 = "1"
 
