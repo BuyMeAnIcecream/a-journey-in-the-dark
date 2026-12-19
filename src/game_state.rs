@@ -261,6 +261,11 @@ impl GameState {
         self.levels.iter().find(|l| l.level_number == n)
     }
 
+    /// How much of their usual gold monsters drop on this depth (see `LevelConfig::gold_percent`)
+    pub fn gold_percent(&self) -> u32 {
+        self.level_config(self.level).map_or(100, |l| l.gold_percent)
+    }
+
     /// The last depth: the highest one in the config, or 1 if there are none.
     pub fn final_level(&self) -> u32 {
         self.levels.iter().map(|l| l.level_number).max().unwrap_or(1)
@@ -438,7 +443,9 @@ impl GameState {
     /// give every living dwarf their XP, and win the game if one was the boss.
     fn player_attacks(&mut self, idx: usize, target: usize) -> Vec<GameMessage> {
         let dropped_from = self.consumables.len();
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         combat::melee(&mut fight, idx, target);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
@@ -564,7 +571,9 @@ impl GameState {
         let standing = self.living_players();
         let dropped_from = self.consumables.len();
         let on_show = self.monsters_on_show;
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
         let steps = if on_show { stand_still(&mut fight) } else { process_ai_turns(&mut fight) };
@@ -1790,14 +1799,43 @@ mod tests {
     fn monsters_drop_gold_within_their_range() {
         let g = game();
         for _ in 0..200 {
-            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0).expect("orcs always drop gold");
+            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 100).expect("orcs always drop gold");
             assert!((2..=5).contains(&orc.amount), "orc dropped {}", orc.amount);
             assert_eq!(orc.object_id, "gold");
-            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0).expect("squires always drop gold");
+            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0, 100).expect("squires always drop gold");
             assert!((1..=2).contains(&goblin.amount), "squire dropped {}", goblin.amount);
         }
         // Anything without a gold range drops nothing
-        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0).is_none());
+        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0, 100).is_none());
+    }
+
+    #[test]
+    fn on_a_depth_at_half_gold_monsters_drop_half_as_much_on_average() {
+        let g = game();
+        let drops: Vec<u32> = (0..4000)
+            .filter_map(|_| crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 50))
+            .map(|pile| pile.amount)
+            .collect();
+        let average = drops.iter().sum::<u32>() as f64 / 4000.0;
+        assert!((1.65..1.85).contains(&average), "an orc drops 3.5 on average, half is 1.75, got {average}");
+    }
+
+    #[test]
+    fn a_monster_on_a_depth_without_gold_drops_none() {
+        let mut g = game();
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut depth = config.levels[0].clone();
+        (depth.level_number, depth.gold_percent) = (g.level, 0);
+        g.levels.push(depth);
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, EntityController::AI);
+        orc.attack = 1;
+        g.entities.push(orc);
+        g.consumables.clear();
+        g.handle_command(&cmd("move_down"), "a");
+        assert!(g.entities.iter().all(|e| e.id != "orc_1" || !e.is_alive()), "the orc died");
+        assert!(g.consumables.iter().all(|c| c.amount == 0), "no gold: {:?}", g.consumables);
     }
 
     #[test]

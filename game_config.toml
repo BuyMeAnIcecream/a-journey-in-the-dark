@@ -1022,9 +1022,9 @@ y = 0
 [game_objects.item]
 effect = "gold_on_kill"
 rarity = "common"
-amount = 4.0
-per_stack = 4.0
-description = "Monsters drop a gold nugget when they die. Nobody asks where they kept it."
+amount = 0.3
+per_stack = 0.3
+description = "Monsters sometimes drop a gold nugget when they die. Nobody asks where they kept it."
 
 
 [[game_objects]]
@@ -1215,6 +1215,7 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
+gold_percent = 195
 tree_percent = 8
 giant_percent = 25
 bush_percent = 12
@@ -1235,6 +1236,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat",]
 
 [[levels]]
 level_number = 2
+gold_percent = 140
 tree_percent = 9
 giant_percent = 30
 bush_percent = 14
@@ -1255,6 +1257,7 @@ allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
+gold_percent = 78
 tree_percent = 10
 giant_percent = 35
 bush_percent = 16

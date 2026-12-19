@@ -62,6 +62,15 @@ pub struct LevelConfig {
     /// left out.
     #[serde(default)]
     pub statue: bool,
+    /// How rich this depth is, in percent: every monster's gold and every pile in an alcove
+    /// is this share of its object's `gold_min`..`gold_max`. Lets a depth with many monsters
+    /// hold as much gold as one with few. 100 if left out.
+    #[serde(default = "default_gold_percent")]
+    pub gold_percent: u32,
+}
+
+fn default_gold_percent() -> u32 {
+    100
 }
 
 fn default_extra_corridors() -> u32 {

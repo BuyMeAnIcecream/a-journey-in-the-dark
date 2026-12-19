@@ -70,7 +70,7 @@ Numbers as tuned in [balance.md](balance.md).
 | Morning star | common | +15% damage against a monster at 90% health or more | curved: 26%, 35% ... 47% at 5, 64% at 10, never past 100% |
 | Trophy belt | uncommon | +1 max health for every kill, up to 10 | 10 more |
 | Serrated dagger | common | 15% chance on hit to add a stack of bleeding (2 a round) | +1 bleed damage |
-| Prospector's pan | common | Every kill knocks a gold nugget worth 4 onto a free tile next to the monster | +4 gold |
+| Prospector's pan | common | 0.3 gold a kill on average: a 1-gold nugget on 30% of kills, on a free tile next to the monster | +0.3 (2 copies: 1 gold on 60%; 4 copies: 1 gold, 2 on 20%) |
 | Ace of spades | rare | Every chance on your items is rolled twice, and the better result counts | one more roll |
 | Rage snack | common | 7% chance to swing again right away. The extra swing can't set off another | curved: 12%, 17% ... 26% at 5, 41% at 10 |
 | Key in the thunder | uncommon | 23% chance on hit to zap the nearest other monster within 3 tiles for 10 | curved: 38%, 47% ... 60% at 5, 75% at 10 |
