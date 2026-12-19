@@ -1533,6 +1533,13 @@ function isBlockedMove(action) {
     return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
 }
 
+// Whether the move would punch through a cracked wall rather than step
+function punchesWall(action) {
+    const me = ownSquareAhead();
+    const [dx, dy] = STEPS[action] || [0, 0];
+    return !!me && isCracked(me.x + dx, me.y + dy);
+}
+
 // The key hint under the game: how to move, or, while a feature's menu is open, how to
 // choose, use it and leave. Kept outside the game view so it never covers anything. The thumb
 // bar, the touch screen's version of it, is redrawn with it.
@@ -1650,8 +1657,10 @@ function sendMovementCommand() {
                 stepOwed = true;
                 return;
             }
+            // A punch through a cracked wall leaves the dwarf where they stand: not a step to wait for
+            const punch = punchesWall(action);
             sendCommand({ action, exploring: true });
-            stepsInFlight.push({ action, at: now });
+            if (!punch) stepsInFlight.push({ action, at: now });
         } else {
             sendCommand({ action, exploring: true });
         }
