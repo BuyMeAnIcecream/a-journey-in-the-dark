@@ -285,8 +285,18 @@ impl GameState {
         self.level_config(self.level).and_then(|l| l.name.clone())
     }
 
-    /// Apply one command from `player_id` and return what happened, for everyone's log.
+    /// Apply one command from `player_id` and return what happened, for everyone's log. A
+    /// monster that pulls a dwarf into a fight gets a "!" over it, so the player sees why their
+    /// dwarf stopped walking, and at what.
     pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
+        let fighting_before = self.dwarves_in_fight();
+        let mut messages = self.apply_command(cmd, player_id);
+        let spotting = self.monsters_spotting(&fighting_before, &messages);
+        messages.extend(spotting);
+        messages
+    }
+
+    fn apply_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
         use PlayerCommand::*;
         // Leaving and inviting work whatever is going on: mid-fight, dead, after a win
         match *cmd {
@@ -521,15 +531,54 @@ impl GameState {
             .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
-    /// Whether a living monster is within AGGRO_RANGE of (x, y). A sleeping one only counts
-    /// once it's about to wake (hurt, or a dwarf right next to it): walking past an alcove isn't
-    /// a fight, but nobody gets free blows on a sleeper while a fight elsewhere holds up the round.
+    /// Whether a living monster is within AGGRO_RANGE of (x, y)
     fn monster_within_range(&self, x: usize, y: usize) -> bool {
-        self.entities.iter().any(|m| {
-            let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
-            m.controller == EntityController::AI && m.is_alive()
-                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
-        })
+        self.entities.iter().any(|m| Self::threatens(m, x, y))
+    }
+
+    /// Whether `m` is a living monster close enough to (x, y) to fight there. A sleeping one
+    /// only counts once it's about to wake (hurt, or a dwarf right next to it): walking past an
+    /// alcove isn't a fight, but nobody gets free blows on a sleeper while a fight elsewhere
+    /// holds up the round.
+    fn threatens(m: &Entity, x: usize, y: usize) -> bool {
+        let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
+        m.controller == EntityController::AI && m.is_alive()
+            && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
+    }
+
+    /// The living dwarves who are in a fight right now
+    fn dwarves_in_fight(&self) -> Vec<String> {
+        self.entities.iter()
+            .filter(|e| e.controller == EntityController::Player && self.in_fight(&e.id))
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
+    /// A "!" over each awake monster that has a dwarf in a fight who wasn't in one before
+    /// (`fighting_before`), once per monster. A sleeper gets its "!" when it wakes
+    /// (`Fight::wake`), so one that woke in this command's `messages` doesn't get a second.
+    fn monsters_spotting(&self, fighting_before: &[String], messages: &[GameMessage]) -> Vec<GameMessage> {
+        let mut spotted: Vec<&String> = messages.iter()
+            .filter(|m| m.effect.as_deref() == Some("wake"))
+            .filter_map(|m| m.target_id.as_ref())
+            .collect();
+        let mut marks = Vec::new();
+        for dwarf_id in self.dwarves_in_fight().iter().filter(|d| !fighting_before.contains(d)) {
+            let Some(d) = self.living_player(dwarf_id) else { continue };
+            let dwarf = &self.entities[d];
+            for m in &self.entities {
+                if m.asleep || spotted.contains(&&m.id) || !Self::threatens(m, dwarf.x, dwarf.y) {
+                    continue;
+                }
+                spotted.push(&m.id);
+                let name = m.display_name(&self.object_registry);
+                let text = format!("{name} spots {}!", dwarf.display_name(&self.object_registry));
+                let mut message = GameMessage::effect("aggro", text, name, m.id.clone(), [m.x, m.y]);
+                message.float_text = Some("!".into());
+                marks.push(message);
+            }
+        }
+        marks
     }
 
     /// Living dwarves who are connected: the ones whose moves the game waits on or counts.
@@ -1402,6 +1451,69 @@ mod tests {
 
     /// A giant rat asleep at (x, y), quick enough for two actions a round, with a bite that
     /// would show if it got to use one
+    fn spotted(messages: &[GameMessage]) -> Vec<&str> {
+        messages.iter()
+            .filter(|m| m.effect.as_deref() == Some("aggro"))
+            .map(|m| m.target_id.as_deref().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_monster_that_pulls_a_dwarf_into_a_fight_gets_a_mark_over_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        lurker(&mut g, 16, 2);
+        assert!(!g.in_fight("a"), "six squares off");
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"));
+        assert_eq!(spotted(&messages), ["lurker_16_2"]);
+        let mark = messages.iter().find(|m| m.effect.as_deref() == Some("aggro")).unwrap();
+        assert_eq!(mark.float_text.as_deref(), Some("!"));
+        assert_eq!(mark.target_pos, Some([16, 2]), "over the monster, not the dwarf");
+    }
+
+    #[test]
+    fn the_mark_shows_when_the_fight_starts_not_every_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        lurker(&mut g, 16, 2);
+        g.handle_command(&cmd("move_right"), "a");
+        lurker(&mut g, 7, 2);
+        let messages = g.handle_command(&cmd("wait"), "a");
+        assert!(spotted(&messages).is_empty(), "already fighting, so a newcomer doesn't get one either");
+    }
+
+    #[test]
+    fn a_dwarf_walking_up_to_a_teammates_fight_sees_the_monster_spot_them() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 12, 2), ("b", 5, 2)]);
+        lurker(&mut g, 16, 2);
+        assert!(g.in_fight("a") && !g.in_fight("b"));
+        let messages = g.handle_command(&cmd("move_right"), "b");
+        assert!(spotted(&messages).is_empty(), "b is still too far off");
+        for _ in 0..4 {
+            g.handle_command(&cmd("move_right"), "b");
+        }
+        let messages = g.handle_command(&cmd("move_right"), "b");
+        assert!(g.in_fight("b"));
+        assert_eq!(spotted(&messages), ["lurker_16_2"]);
+    }
+
+    #[test]
+    fn a_waking_monster_gets_one_mark_not_two() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(messages.iter().any(|m| m.effect.as_deref() == Some("wake")), "waking has its own \"!\"");
+        assert!(spotted(&messages).is_empty());
+    }
+
     fn sleeping_rat(g: &mut GameState, x: usize, y: usize) {
         let mut rat = Entity::new("rat".into(), x, y, "giant_rat".into(), 10, EntityController::AI);
         rat.attack = 5;
