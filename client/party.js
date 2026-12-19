@@ -3,6 +3,9 @@
 // than one with a seat still free, it asks you to send the invite link. A solo game has no
 // party panel at all, only the "Invite a friend" button that turns it into a game for two.
 //
+// In the phone layout the panel lives in the sheet, and the others show at the top right as
+// chips instead: a small portrait, gold while it's their move, over a sliver of health.
+//
 // Dead dwarves aren't sent, so each one's cloak is remembered from when they were last seen
 // standing, and a fallen dwarf keeps their portrait, greyed.
 (function () {
@@ -13,7 +16,11 @@
         const panel = document.getElementById('party');
         panel.classList.toggle('shown', capacity > 1);
         document.getElementById('inviteFriend').style.display = capacity > 1 ? 'none' : '';
-        if (capacity < 2) return;
+        const chips = document.getElementById('partyChips');
+        if (capacity < 2) {
+            chips.replaceChildren();
+            return;
+        }
 
         for (const e of gameState.entities) {
             if (e.controller === 'Player' && e.current_health > 0) seen.set(e.id, e);
@@ -26,6 +33,7 @@
         const rows = others.map(p => row(gameState, p));
         const key = JSON.stringify(rows.map(r => r.key));
         if (list.dataset.key === key) return;  // redrawn on every update; touch the page only on a change
+        chips.replaceChildren(...rows.map(r => r.chip()));
         list.dataset.key = key;
         list.innerHTML = '';
         if (others.length === 0) {
@@ -58,7 +66,16 @@
             div.appendChild(text);
             return div;
         };
-        return { key, build };
+        const chip = () => {
+            const button = document.createElement('button');
+            button.className = 'chip';
+            button.setAttribute('aria-label', `${player.name}${tag.text ? `, ${tag.text}` : ''}`);
+            button.innerHTML = `<div class="portrait${tag.toMove ? ' turn' : ''}${entity ? '' : ' fallen'}"></div>`
+                + `<div class="bar hp"><div class="fill" style="width: ${health * 100}%"></div></div>`;
+            if (last) requestAnimationFrame(() => showPortrait(button.firstChild, last));
+            return button;
+        };
+        return { key, build, chip };
     }
 
     // What they're doing: away, fallen, exploring, or in a fight whether they still have to move

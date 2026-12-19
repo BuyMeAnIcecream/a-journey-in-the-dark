@@ -220,6 +220,8 @@
     }
     document.addEventListener('keydown', unlock, true);
     document.addEventListener('pointerdown', unlock, true);
+    // A phone counts a touch as permission for sound only once the finger lifts
+    document.addEventListener('pointerup', unlock, true);
 
     function toBuffer(samples) {
         if (!samples.length) return null;
