@@ -57,6 +57,7 @@
         heal: { color: '#7fe08a', plus: true },
         item: { color: '#ffd23f' },
         wake: { color: '#ffe680', big: true },
+        aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
         crumble: { color: '#e6bdb4', big: true },
     };
@@ -143,9 +144,10 @@
     }
 
     // Queue what items did, in message order: each right after the blow before it (or now),
-    // a beat apart. Call after add() has scheduled those blows. Returns true if any.
-    function addEffects(messages) {
-        let cursor = Math.max(now(), notBefore);
+    // a beat apart, and none before `from`. Call after add() has scheduled those blows.
+    // Returns true if any.
+    function addEffects(messages, from = 0) {
+        let cursor = Math.max(now(), from, notBefore);
         let last = -Infinity;
         let added = false;
         for (const m of messages || []) {
@@ -415,6 +417,23 @@
         }
     }
 
+    // Where an effect's word sits, `rise` above its square, or null to skip it. A word that
+    // popped while another was still rising sits a row above it. A monster can start a fight
+    // from one square past the view's edge, so its "!" (spotting you, or waking) is kept inside
+    // the view, on its side, to show where the fight comes from; one further off is someone
+    // else's fight, far away.
+    function wordSpot(e, toScreen, tile, rise) {
+        const { x, y } = toScreen(e.pos.x, e.pos.y);
+        const spot = { x: x + tile / 2, y: y + 4 - rise - e.row * 12 };
+        if (e.kind !== 'aggro' && e.kind !== 'wake') return spot;
+        const nearView = x > -2 * tile && x < VIEW_PX + tile && y > -2 * tile && y < VIEW_PX + tile;
+        if (!nearView) return null;
+        return {
+            x: Math.min(Math.max(spot.x, 8), VIEW_PX - 8),
+            y: Math.min(Math.max(spot.y, 16), VIEW_PX - 2),
+        };
+    }
+
     // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
     // the lighting, so the dark never dims them.
     function drawText(ctx, toScreen, tile, t = now()) {
@@ -451,17 +470,16 @@
         for (const e of effects) {
             const u0 = t - e.start;
             if (u0 < 0 || u0 >= EFFECT_MS || !e.text) continue;
-            const { x, y } = toScreen(e.pos.x, e.pos.y);
             const u = u0 / EFFECT_MS;
             const rise = 14 * Math.sin(u * Math.PI / 2);
+            const spot = wordSpot(e, toScreen, tile, rise);
+            if (!spot) continue;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
             ctx.font = e.big ? 'bold 13px monospace' : 'bold 11px monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
-            // A word or number that popped while another was still rising sits a row above it
-            const lift = e.row * 12;
-            outlined(e.text, snap(x + tile / 2), snap(y + 4 - rise - lift), e.color);
+            outlined(e.text, snap(spot.x), snap(spot.y), e.color);
             ctx.restore();
         }
 
