@@ -24,6 +24,9 @@ Cargo.lock
 
 
 
+# Run recordings downloaded with tools/fetch_runs.sh
+/runs/
+
 # Python
 __pycache__/
 *.pyc

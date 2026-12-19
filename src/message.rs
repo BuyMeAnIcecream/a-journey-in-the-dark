@@ -227,6 +227,9 @@ pub enum PlayerCommand {
     Leave,
     /// Make a solo game one for two, so a friend can join this run with the link
     InviteFriend,
+    /// Whether my runs may be recorded (the switch in the page's corner; see `recorder`):
+    /// `{"action":"record","on":false}`
+    Record { on: bool },
 }
 
 /// Which way a skill goes: the four ways a dwarf can step

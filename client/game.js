@@ -1219,6 +1219,7 @@ function connect() {
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
     if (s.players) params.set('players', String(s.players));
+    if (!window.Recording.isOn()) params.set('record', '0');
     // Next to the page, like its scripts: at the root or in the game's folder on a shared domain
     const wsUrl = new URL(`ws?${params}`, document.baseURI);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1683,6 +1684,7 @@ function init() {
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand);
+    window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);
     // Join the game in the URL, or ask whether to play solo or with a friend

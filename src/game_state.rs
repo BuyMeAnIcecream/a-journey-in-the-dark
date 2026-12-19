@@ -105,6 +105,9 @@ pub struct GameState {
     pub connection_epoch: HashMap<String, u64>,
     /// Closes a player's current connection when a newer one takes over
     pub kickers: HashMap<String, tokio::sync::oneshot::Sender<()>>,
+    /// Where this room's runs are recorded; None when recording is off (and in the simulator
+    /// and tests). See `recorder`.
+    pub recorder: Option<crate::recorder::Recorder>,
     /// Monster actions from the last monster phase, in order, waiting to go out with the next
     /// broadcast so clients can play them step by step. The broadcast takes them.
     pub monster_steps: Vec<MonsterStep>,
@@ -212,6 +215,7 @@ impl GameState {
             away: HashSet::new(),
             connection_epoch: HashMap::new(),
             kickers: HashMap::new(),
+            recorder: None,
             monster_steps: Vec::new(),
             level: 1,
             levels,
@@ -310,7 +314,7 @@ impl GameState {
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
             Toss => return self.toss(player_id),
             Slam { direction } => return self.slam(player_id, direction.step()),
-            PlayAgain | Resync | Leave | InviteFriend => return Vec::new(),
+            PlayAgain | Resync | Record { .. } | Leave | InviteFriend => return Vec::new(),
         };
         self.player_step(player_id, dx, dy)
     }

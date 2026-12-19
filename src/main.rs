@@ -21,6 +21,7 @@ mod map_generator;
 mod game_state;
 mod sim;
 mod share;
+mod recorder;
 
 
 #[tokio::main]
@@ -43,6 +44,7 @@ async fn main() {
 
     api::set_startup_config(&config);
     eprintln!("[Server] Build {}", api::version());
+    recorder::init();
     // Each game (room) builds its own state from this config when it is first joined
     let app_state = api::AppState::new(config);
 
@@ -60,6 +62,8 @@ async fn main() {
         .route(&at("/api/map"), get(api::generate_map_endpoint))
         .route(&at("/api/schema"), get(api::schema_endpoint))
         .route(&at("/api/config"), get(api::config_endpoint))
+        .route(&at("/api/runs"), get(recorder::list))
+        .route(&at("/api/runs/:name"), get(recorder::download))
         .nest_service(&at("/assets"), ServeDir::new("assets"))
         // Not the page for the folder itself: served raw, its <base> would be left unfilled
         // and none of its scripts would load
@@ -75,6 +79,7 @@ async fn main() {
     if let Some(public) = share::public_url() {
         eprintln!("[Server] Public address {public}; pages on other hosts send visitors there");
     }
+    tokio::spawn(api::close_recordings_on_shutdown(app_state.clone()));
     let app = app
         // Browsers must check for a newer file every time, so a reload always gets the
         // current game (unchanged files still come back as a quick "not modified")
