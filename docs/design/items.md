@@ -70,7 +70,7 @@ Numbers as tuned in [balance.md](balance.md).
 | Morning star | common | +15% damage against a monster at 90% health or more | curved: 26%, 35% ... 47% at 5, 64% at 10, never past 100% |
 | Trophy belt | uncommon | +1 max health for every kill, up to 10 | 10 more |
 | Serrated dagger | common | 15% chance on hit to add a stack of bleeding (2 a round) | +1 bleed damage |
-| Prospector's pan | common | Every kill knocks a gold nugget worth 4 onto a free tile next to the monster | +4 gold |
+| Prospector's pan | common | 0.3 gold a kill on average: a 1-gold nugget on 30% of kills, on a free tile next to the monster | +0.3 (2 copies: 1 gold on 60%; 4 copies: 1 gold, 2 on 20%) |
 | Ace of spades | rare | Every chance on your items is rolled twice, and the better result counts | one more roll |
 | Rage snack | common | 7% chance to swing again right away. The extra swing can't set off another | curved: 12%, 17% ... 26% at 5, 41% at 10 |
 | Key in the thunder | uncommon | 23% chance on hit to zap the nearest other monster within 3 tiles for 10 | curved: 38%, 47% ... 60% at 5, 75% at 10 |
@@ -166,7 +166,9 @@ anything is rare. Ways to fix that, from Risk of Rain 2's playbook:
   around the player; fire as a light source needs it to take several lights.
 - **Monsters with items.** Items live on `Entity`, and the combat code reads them from either
   side, so an elite orc with a match box would mostly need spawning rules and a way to show it.
-- **Monsters that avoid fire.** For now orcs walk straight through burning tiles, which is what
-  makes the smoking sleepers a kiting item. Smarter monsters later could path around them.
+- **Monsters that avoid fire.** Trolls do now (`fears_fire`): they walk round burning tiles or
+  wait for them to burn down. Orcs, rats and goblins still walk straight through, which is what
+  keeps the smoking sleepers a kiting item. Running away for good is answered elsewhere: goblin
+  slingers throw at a fleeing dwarf, and the Warchief charges one (see the README).
 - **A "wait" action.** Several ideas (the mushroom, letting a burning monster come to you) want it.
 - **Active items** with a cooldown in rounds: one per dwarf, on a "use" key.

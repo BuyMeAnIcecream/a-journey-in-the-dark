@@ -33,6 +33,9 @@ const MAX_ACTIONS: u32 = 40_000;
 const DEPTH_PATIENCE: u32 = 6_000;
 /// Go for a potion below this share of max health, and don't waste one above it
 const DRINK_BELOW_PERCENT: u32 = 60;
+/// Gambling-machine pulls that count as shopping when we price a depth (see `Economy`). The
+/// first two cost less together than a common item; from the third on it's a real gamble.
+const PRICED_PULLS: u32 = 2;
 
 pub struct Options {
     pub runs: usize,
@@ -104,6 +107,18 @@ struct DepthEnd {
     kills: u32,
 }
 
+/// A depth's gold against its prices, as the party finds it on arrival. `gold` is what there
+/// is to pick up, on average: the piles lying about, what the monsters and mimics carry. It
+/// leaves out the prospector's pan, which the report counts on its own. `prices` is what it
+/// costs to buy everything once: one item from each vending machine (its offer's average
+/// price), each gambling machine's first `PRICED_PULLS` pulls and each training dummy's skill.
+#[derive(Clone, Default)]
+struct Economy {
+    depth: u32,
+    gold: f64,
+    prices: f64,
+}
+
 #[derive(Clone, Default)]
 struct Run {
     won: bool,
@@ -112,6 +127,7 @@ struct Run {
     rounds: u32,
     kills: u32,
     depths: Vec<DepthEnd>,
+    economy: Vec<Economy>,
     /// Damage the dwarves dealt, by source: "blow", "crit" (crit blows), or an item's effect
     dealt: BTreeMap<String, u64>,
     /// Damage the dwarves took from blows
@@ -216,7 +232,7 @@ fn new_game(config: &GameConfig, opts: &Options) -> GameState {
 /// One whole run, from depth 1 to a win, a wipe or MAX_ACTIONS
 fn play(config: &GameConfig, opts: &Options) -> Run {
     let mut g = new_game(config, opts);
-    let mut run = Run { depth: 1, ..Default::default() };
+    let mut run = Run { depth: 1, economy: vec![economy(&g)], ..Default::default() };
     let mut actions = 0u32;
     let mut on_depth = 0u32;
     let (mut depth_rounds, mut depth_kills) = (g.run.turns, g.run.kills);
@@ -267,6 +283,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             if g.level != depth_before {
                 run.depths.push(party);
                 run.depth = g.level;
+                run.economy.push(economy(&g));
                 on_depth = 0;
                 (depth_rounds, depth_kills) = (g.run.turns, g.run.kills);
             }
@@ -292,6 +309,30 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         }
     }
     run
+}
+
+/// The gold to find on the depth the party just reached, and its prices: see `Economy`
+fn economy(g: &GameState) -> Economy {
+    let carries = |id: &str| g.object_registry.get_object(id).map_or(0.0, |o| {
+        let min = o.gold_min.unwrap_or(0);
+        (min + o.gold_max.unwrap_or(min).max(min)) as f64 / 2.0 * g.gold_percent() as f64 / 100.0
+    });
+    let piles: u32 = g.consumables.iter().map(|c| c.amount).sum();
+    let monsters: f64 = g.entities.iter()
+        .filter(|e| e.controller == EntityController::AI && e.is_alive())
+        .map(|e| carries(&e.object_id))
+        .sum();
+    let mimics = g.chests.iter().filter(|c| c.mimic && !c.is_open).count() as f64 * carries("mimic");
+    let prices = g.features.iter().map(|f| {
+        let offer = f.items.iter().map(|i| i.price as f64);
+        match f.kind {
+            FeatureKind::Shop => offer.sum::<f64>() / f.items.len().max(1) as f64,
+            FeatureKind::Dummy => offer.sum(),
+            FeatureKind::Gamble => (0..PRICED_PULLS).map(|i| (f.price << i) as f64).sum(),
+            FeatureKind::Shrine | FeatureKind::Anvil => 0.0,
+        }
+    }).sum();
+    Economy { depth: g.level, gold: piles as f64 + monsters + mimics, prices }
 }
 
 /// Count a blow (a step into a monster) and whether it was swung in a crowd, or a step the
@@ -886,6 +927,9 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
             mean(left.iter().map(|e| e.kills as f64)));
     }
 
+    let registry = GameObjectRegistry::load_from_config(config);
+    let _ = write!(out, "{}", economy_report(runs, &registry, final_depth));
+
     let total: u64 = runs.iter().flat_map(|r| r.dealt.values()).sum();
     let mut by_source: BTreeMap<&str, u64> = BTreeMap::new();
     for r in runs {
@@ -935,7 +979,6 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     }
 
     // Win rate by item held at the end, for items in at least 30 runs
-    let registry = GameObjectRegistry::load_from_config(config);
     let mut item_rows: Vec<(String, usize, f64, f64)> = Vec::new();
     for obj in registry.get_all_objects().into_iter().filter(|o| items::stats(o).is_some()) {
         let with: Vec<&Run> = runs.iter().filter(|r| r.items.contains_key(&obj.id)).collect();
@@ -953,6 +996,33 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         for (name, c, win, copies) in item_rows {
             let _ = writeln!(out, "  {name:20} {c:5}  {win:4.0}%  {copies:6.1}");
         }
+    }
+    out
+}
+
+/// How much of each depth the gold buys (see `Economy`), and what one more prospector's pan
+/// adds to that: a nugget for every kill on the depth, out of the runs that cleared it
+fn economy_report(runs: &[Run], registry: &GameObjectRegistry, final_depth: u32) -> String {
+    let mut out = String::new();
+    let pan = registry.get_all_objects().into_iter()
+        .filter_map(items::stats)
+        .find(|s| s.effect == items::Effect::GoldOnKill)
+        .map_or(0.0, |s| s.per_stack.unwrap_or(s.amount) as f64);
+    let _ = writeln!(out, "\nGold on each depth, on arrival (without the pan), against the price of buying everything once");
+    let _ = writeln!(out, "  (an item from each vending machine, {PRICED_PULLS} gambling pulls each, each dummy's skill)");
+    let _ = writeln!(out, "  depth  gold  prices  can buy  one more pan");
+    for d in 1..=final_depth {
+        let here: Vec<&Economy> = runs.iter().flat_map(|r| r.economy.iter().filter(|e| e.depth == d)).collect();
+        if here.is_empty() {
+            continue;
+        }
+        let gold = mean(here.iter().map(|e| e.gold));
+        let prices = mean(here.iter().map(|e| e.prices));
+        let kills = mean(runs.iter()
+            .filter_map(|r| r.depths.iter().find(|e| e.depth == d && (r.depth > d || r.won)))
+            .map(|e| e.kills as f64));
+        let share = |g: f64| 100.0 * g / prices.max(1.0);
+        let _ = writeln!(out, "  {d:5}  {gold:4.0}  {prices:6.0}  {:6.0}%  {:+10.0}%", share(gold), share(kills * pan));
     }
     out
 }
