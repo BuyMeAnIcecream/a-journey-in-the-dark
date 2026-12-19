@@ -147,6 +147,9 @@
         });
         el('sheetShade').addEventListener('pointerdown', close);
         el('logTicker').addEventListener('click', () => open('log'));
+        // The ticker gets shorter when the view grows (a toolbar slides away, the phone turns):
+        // keep its newest line in sight rather than the ones it showed before
+        new ResizeObserver(() => { if (phone && tab !== 'log') placeLog(); }).observe(el('logTicker'));
         el('partyChips').addEventListener('click', () => open('party'));
         el('soundButton').addEventListener('click', () => {
             window.Sound.toggleMuted();
