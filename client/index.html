@@ -616,6 +616,19 @@
         #credits a:hover {
             color: var(--teal);
         }
+        /* The recording switch looks like the links next to it */
+        #recordingToggle {
+            padding: 0;
+            border: none;
+            background: none;
+            font: inherit;
+            color: inherit;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        #recordingToggle:hover {
+            color: var(--teal);
+        }
         @media (max-width: 760px) {
             #credits {
                 white-space: normal;
@@ -1134,7 +1147,7 @@
             </div>
         </aside>
     </div>
-    <footer id="credits">{{VERSION}} · Dug out by Anton Starodub.<span class="aside"> Bugs, ideas, a dwarf stuck in a wall:</span> <a href="mailto:anton.starodub@protonmail.com">anton.starodub@protonmail.com</a></footer>
+    <footer id="credits"><span id="recordingNote"></span> <button id="recordingToggle"></button> · {{VERSION}} · Dug out by Anton Starodub.<span class="aside"> Bugs, ideas, a dwarf stuck in a wall:</span> <a href="mailto:anton.starodub@protonmail.com">anton.starodub@protonmail.com</a></footer>
 
     <script src="client/gameconsole.js"></script>
     <script src="client/webgl_lighting.js"></script>
@@ -1150,6 +1163,7 @@
     <script src="client/decor.js"></script>
     <script src="client/skills.js"></script>
     <script src="client/party.js"></script>
+    <script src="client/recording.js"></script>
     <script src="client/game.js"></script>
 </body>
 </html>

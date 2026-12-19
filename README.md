@@ -79,6 +79,37 @@ The server fills in the page's link-preview tags as it sends it (`src/share.rs`)
 
 Games live in the server's memory, so it runs as one instance, and every deploy ends the games in progress. It costs Railway's Hobby minimum, $5 a month; the server itself uses a few MB of memory.
 
+### Run recordings
+
+The server records every run, so we can see how people really play: where they die, what they buy, how long a depth takes, when they give up. It records only when `RUNS_DIR` is set, into that folder, one file per run:
+
+```bash
+RUNS_DIR=runs RUNS_KEY=some-long-secret cargo run
+```
+
+Each file is `<unix time it started>-<room>-<random>.jsonl.gz`: gzipped JSON, one line per thing that happened, each with `t` (what it is) and `ms` (milliseconds since the run began):
+
+- `start`: when the run began (`at`, Unix milliseconds), the build (`v0.2.4 · 8679836`), the room, its seats and whether it was the test room.
+- `state`: the whole game right after something changed, in `update`: exactly what the players were sent (`GameUpdate` in `src/api.rs`), with the messages and monster steps. The first one, and the first on each new depth, carries the map.
+- `cmd`: a command, in `cmd`, as the `player` sent it, before the game applied it (`{"action":"move_up","exploring":true}`).
+- `join`, `rejoin`, `disconnect`, `left`: a `player` came, came back, lost their connection or ran out of time to come back.
+- `end`: why the run ended (`won`, `wiped`, `everyone left`, `server stopped`, or `server stopped without warning` for a file a crash left open, which the next server closes as it starts), with the depth reached and `run` (rounds, kills, falls).
+
+That is enough to replay a run step by step. A new run in the same room (after a wipe, or Play again) starts a new file. Players are only `player_3` and the random dwarf name the game gave them: no IP address, account or rejoin token goes in. A file is written to as the run goes, ending in `.jsonl.gz.part`, and gets its final name when the run ends.
+
+Players are told: the page's corner says "We record runs." with a **Don't record mine** switch, kept in the browser. A browser that switched it off connects with `record=0`. While a dwarf who said no is in the game nothing is written, and the run they join or switch off in is thrown away, so they're never in a file; switching back on records from then.
+
+To download the finished runs, the server needs `RUNS_KEY` too: `GET /api/runs` lists them (name, tab, size in bytes) and `GET /api/runs/<name>` sends one, both only with `Authorization: Bearer <RUNS_KEY>`. Without `RUNS_KEY`, or with recording off, they're a 404. `tools/fetch_runs.sh` downloads every run the folder doesn't have yet, into `runs/` (which git ignores):
+
+```bash
+RUNS_KEY=some-long-secret tools/fetch_runs.sh                      # from starodub.me
+RUNS_KEY=some-long-secret tools/fetch_runs.sh http://localhost:3000
+```
+
+Read one with `gzip -dc runs/<name>`, or in Python with `gzip.open(path, 'rt')`, one `json.loads` per line.
+
+On Railway, recordings live on a volume, since the service's own disk is wiped on every deploy: the `game` service has a volume mounted at `/data`, and runs with `RUNS_DIR=/data/runs` and a long random `RUNS_KEY`. The volume costs $0.15 per GB a month for the space actually used (and downloading costs $0.05 per GB of traffic); a solo run is about 40 KB and a long two-player run about 250 KB, so a thousand runs cost a few cents a month. The Hobby plan's volume starts at 5 GB. With a volume attached, a deploy has a moment of downtime while the old server lets go of it. A deploy stops the old server with SIGTERM, which finishes the runs in progress (`server stopped`) before it exits.
+
 ### Sprites
 
 The game's own art is drawn with Gemini's image model and cut into sheets by our tools. [docs/art/README.md](docs/art/README.md) is how we do it, and [docs/art/style-guide.md](docs/art/style-guide.md) is the look, with the block every prompt starts with. The look is overgrown dwarf halls lit by teal fungus on warm stone; the dwarves, the orcs and the halls are in it, and the other sheets below are still in the old look and get redrawn in it, depth by depth.
@@ -148,6 +179,7 @@ src/
 ├── combat.rs          blows, item effects, burning and bleeding, and every way to die
 ├── items.rs           item stats, stacking, chance rolls, statuses and burning tiles
 ├── share.rs           what a link to the game shows (preview tags, invite text), robots.txt, sitemap.xml
+├── recorder.rs        records every run to RUNS_DIR, and the download address for them
 ├── sim.rs             the balance simulator: bots play whole runs (`cargo run --release -- sim`)
 ├── chest.rs, consumable.rs
 ├── feature.rs         room features: vending machine, gambling machine, shrine, anvil, training dummy
@@ -168,6 +200,7 @@ client/
 ├── skills.js          the skill key, the skill slot under the view, the slam's aiming arrows and the stars over a stunned monster
 ├── decor.js           fungus off the grid, the sprigs and spores, glowing walls, where monuments stand
 ├── sound.js           sound effects (M mutes)
+├── recording.js       the note that runs are recorded, and the switch to stop it
 └── webgl_lighting.js  the light, in two layers that dim and lift the view
 tools/
 ├── game_object_editor.py
@@ -180,6 +213,7 @@ tools/
 ├── draw_menu_dwarves.py  lays the 32-pixel dwarves for the portraits into dwarves_menu.png
 ├── scale_art.py       turns art Gemini drew at its true size into a sheet (monuments.png)
 ├── make_share_image.py  makes the link preview's picture and the tab's icons from a capture of the game
+├── fetch_runs.sh      downloads the finished run recordings from the server
 ├── pixel_art.py       the palette and drawing helpers the draw_ scripts for the new look share
 └── gen_art.py         asks Gemini's image model for art through the paid API (unused: we use the Gemini app)
 art/                   source images for the game's own sprites
