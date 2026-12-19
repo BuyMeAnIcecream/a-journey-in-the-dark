@@ -3005,6 +3005,17 @@ mod tests {
     }
 
     #[test]
+    fn a_fire_on_the_floor_lights_the_squares_around_it_not_just_its_own() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let fire = config.game_objects.iter().find(|o| o.id == "fire_tile").unwrap();
+        let (radius, intensity) = (fire.light_radius.unwrap_or(2.0), fire.light_intensity.unwrap_or(1.0));
+        // The lighting shader's falloff (webgl_lighting.js): full at the centre, gone at the radius
+        let strength = |squares: f32| intensity * (1.0 - squares / radius).max(0.0).powi(2);
+        assert!(strength(1.0) >= 0.5, "the next square should get a good share of the fire's light, got {}", strength(1.0));
+        assert!(strength(2.0) > 0.1, "the square after that should still be warmed, got {}", strength(2.0));
+    }
+
+    #[test]
     fn a_kill_gives_its_xp_to_every_living_dwarf_but_not_the_fallen() {
         let mut g = game();
         g.add_player("a".into());
