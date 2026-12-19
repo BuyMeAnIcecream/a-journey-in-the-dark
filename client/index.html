@@ -546,6 +546,8 @@
         }
         #copyInvite {
             margin-top: 12px;
+        }
+        #copyInvite, #gameButtons button {
             padding: 4px 10px;
             font: 11px ui-monospace, monospace;
             color: var(--text);
@@ -554,7 +556,17 @@
             border-bottom-width: 2px;
             cursor: pointer;
         }
-        #copyInvite:hover {
+        #copyInvite:hover, #gameButtons button:hover {
+            border-color: var(--gold);
+        }
+        /* Under the log: open a solo game to a friend, or leave for the start screen */
+        #gameButtons {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+        #gameButtons button.confirm {
+            color: var(--gold);
             border-color: var(--gold);
         }
         #logPanel {
@@ -1144,6 +1156,10 @@
             <div id="logPanel" class="frame">
                 <div class="label">Log</div>
                 <div id="console"></div>
+            </div>
+            <div id="gameButtons">
+                <button id="inviteFriend">Invite a friend</button>
+                <button id="leaveGame">Leave game</button>
             </div>
         </aside>
     </div>
