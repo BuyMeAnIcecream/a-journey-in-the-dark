@@ -189,8 +189,8 @@ impl MapGenerator {
     /// What waits in an alcove that was just broken open, at its `middle`: a monster (object
     /// type "character") lies there asleep, a chest stands there closed, gold is a pile, and
     /// anything else lies there to be picked up. `id` names whatever it makes; an object id the
-    /// registry doesn't know leaves it empty.
-    pub fn fill_alcove(registry: &GameObjectRegistry, contents: &str, (x, y): (usize, usize), id: &str) -> AlcoveFind {
+    /// registry doesn't know leaves it empty. `gold_percent` is the depth's (see `drop_gold`).
+    pub fn fill_alcove(registry: &GameObjectRegistry, contents: &str, (x, y): (usize, usize), id: &str, gold_percent: u32) -> AlcoveFind {
         let Some(object) = registry.get_object(contents) else { return AlcoveFind::Nothing };
         match object.object_type.as_str() {
             "character" => {
@@ -206,7 +206,7 @@ impl MapGenerator {
                 is_open: false,
                 mimic: false,
             }),
-            "gold" => crate::combat::drop_gold(registry, &object.id, x, y).map_or(AlcoveFind::Nothing, AlcoveFind::Loot),
+            "gold" => crate::combat::drop_gold(registry, &object.id, x, y, gold_percent).map_or(AlcoveFind::Nothing, AlcoveFind::Loot),
             _ => AlcoveFind::Loot(Consumable::new(x, y, object.id.clone())),
         }
     }

@@ -145,6 +145,8 @@ pub struct GameState {
     solo_monsters: usize,
     /// Chests this depth was built with, for one dwarf
     solo_chests: usize,
+    /// Vending machines this depth was furnished with, for one dwarf
+    solo_shops: usize,
     /// The party size this depth's monsters are scaled for
     scaled_for_party: u32,
     /// Tiles on fire (from the smoking sleepers)
@@ -235,6 +237,7 @@ impl GameState {
             monsters_on_show: false,
             solo_monsters: 0,
             solo_chests: 0,
+            solo_shops: 0,
             scaled_for_party: 1,
             fires: Vec::new(),
         };
@@ -263,6 +266,11 @@ impl GameState {
     /// The config for depth `n`, if the game config has one.
     pub fn level_config(&self, n: u32) -> Option<&LevelConfig> {
         self.levels.iter().find(|l| l.level_number == n)
+    }
+
+    /// How much of their usual gold monsters drop on this depth (see `LevelConfig::gold_percent`)
+    pub fn gold_percent(&self) -> u32 {
+        self.level_config(self.level).map_or(100, |l| l.gold_percent)
     }
 
     /// The last depth: the highest one in the config, or 1 if there are none.
@@ -449,7 +457,7 @@ impl GameState {
         self.map_edits += 1;
         let id = format!("alcove_{}_{}", room.wall.0, room.wall.1);
         let found = room.contents.as_deref().map_or(AlcoveFind::Nothing, |contents| {
-            MapGenerator::fill_alcove(&self.object_registry, contents, room.middle, &id)
+            MapGenerator::fill_alcove(&self.object_registry, contents, room.middle, &id, self.gold_percent())
         });
         match found {
             AlcoveFind::Monster(sleeper) => self.entities.push(*sleeper),
@@ -472,7 +480,9 @@ impl GameState {
     /// give every living dwarf their XP, and win the game if one was the boss.
     fn player_attacks(&mut self, idx: usize, target: usize) -> Vec<GameMessage> {
         let dropped_from = self.consumables.len();
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         combat::melee(&mut fight, idx, target);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
@@ -598,7 +608,9 @@ impl GameState {
         let standing = self.living_players();
         let dropped_from = self.consumables.len();
         let on_show = self.monsters_on_show;
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
         let steps = if on_show { stand_still(&mut fight) } else { process_ai_turns(&mut fight) };
@@ -778,6 +790,7 @@ impl GameState {
         monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
+        self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
         self.scaled_for_party = 1;
         self.entities.extend(monsters);
         self.fit_depth_to_party();
@@ -830,6 +843,7 @@ impl GameState {
         let from = self.chests.len();
         self.chests.extend(chests);
         self.hide_mimics(from);
+        self.add_party_shops(was, party);
         self.scaled_for_party = party;
     }
 
@@ -1916,14 +1930,43 @@ mod tests {
     fn monsters_drop_gold_within_their_range() {
         let g = game();
         for _ in 0..200 {
-            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0).expect("orcs always drop gold");
+            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 100).expect("orcs always drop gold");
             assert!((2..=5).contains(&orc.amount), "orc dropped {}", orc.amount);
             assert_eq!(orc.object_id, "gold");
-            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0).expect("squires always drop gold");
+            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0, 100).expect("squires always drop gold");
             assert!((1..=2).contains(&goblin.amount), "squire dropped {}", goblin.amount);
         }
         // Anything without a gold range drops nothing
-        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0).is_none());
+        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0, 100).is_none());
+    }
+
+    #[test]
+    fn on_a_depth_at_half_gold_monsters_drop_half_as_much_on_average() {
+        let g = game();
+        let drops: Vec<u32> = (0..4000)
+            .filter_map(|_| crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 50))
+            .map(|pile| pile.amount)
+            .collect();
+        let average = drops.iter().sum::<u32>() as f64 / 4000.0;
+        assert!((1.65..1.85).contains(&average), "an orc drops 3.5 on average, half is 1.75, got {average}");
+    }
+
+    #[test]
+    fn a_monster_on_a_depth_without_gold_drops_none() {
+        let mut g = game();
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut depth = config.levels[0].clone();
+        (depth.level_number, depth.gold_percent) = (g.level, 0);
+        g.levels.push(depth);
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, EntityController::AI);
+        orc.attack = 1;
+        g.entities.push(orc);
+        g.consumables.clear();
+        g.handle_command(&cmd("move_down"), "a");
+        assert!(g.entities.iter().all(|e| e.id != "orc_1" || !e.is_alive()), "the orc died");
+        assert!(g.consumables.iter().all(|c| c.amount == 0), "no gold: {:?}", g.consumables);
     }
 
     #[test]
@@ -2164,6 +2207,23 @@ mod tests {
             g.dungeon.blocked.remove(&(f.x, f.y));
         }
         g.furnish_rooms();
+    }
+
+    #[test]
+    fn a_second_dwarf_brings_another_vending_machine_in_a_room_without_a_feature() {
+        let mut g = game();
+        g.party_scaling.extra_shops_percent = 100;
+        g.room_features.percent = 0;
+        refurnish(&mut g);
+        g.add_player("a".into());
+        let room = (0..g.dungeon.rooms.len()).find(|&r| g.feature_spot(r).is_some()).expect("a room with space");
+        let (x, y) = g.feature_spot(room).unwrap();
+        g.add_feature(FeatureKind::Shop, x, y);
+        g.solo_shops = 1;
+        g.add_player("b".into());
+        let shops: Vec<_> = g.features.iter().filter(|f| f.kind == FeatureKind::Shop).collect();
+        assert_eq!(shops.len(), 2);
+        assert!(!g.dungeon.rooms[room].contains(shops[1].x, shops[1].y), "not in the room that had one");
     }
 
     #[test]
