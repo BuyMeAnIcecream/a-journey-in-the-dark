@@ -576,6 +576,19 @@ fn rejoin_grace() -> std::time::Duration {
     std::time::Duration::from_secs(secs)
 }
 
+/// A closed tab, a locked phone or lost signal drops the socket without the WebSocket goodbye,
+/// either quietly or with a reset. That is an ordinary way to go, already logged as a
+/// disconnect, so it isn't an error worth a line.
+fn dropped_without_goodbye(e: &axum::Error) -> bool {
+    use std::error::Error;
+    use tungstenite::error::ProtocolError;
+    match e.source().and_then(|inner| inner.downcast_ref::<tungstenite::Error>()) {
+        Some(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => true,
+        Some(tungstenite::Error::Io(io)) => io.kind() == std::io::ErrorKind::ConnectionReset,
+        _ => false,
+    }
+}
+
 /// A player's connection ended. They stay in the game as "away" (not holding up turns) and can
 /// rejoin with their token; if they don't within the grace period, they are removed.
 fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &str, epoch: u64) {
@@ -808,7 +821,9 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 }
                 Some(Ok(Message::Close(_))) | None => break,
                 Some(Err(e)) => {
-                    eprintln!("[WS] Error receiving message from {}: {:?}", player_id_clone, e);
+                    if !dropped_without_goodbye(&e) {
+                        eprintln!("[WS] Error receiving message from {}: {:?}", player_id_clone, e);
+                    }
                     break;
                 }
                 Some(Ok(_)) => {} // Ping, Pong, Binary: just proof the client is alive
@@ -842,6 +857,17 @@ mod tests {
             crate::game_object::GameObjectRegistry::load_from_config(&config),
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn a_closed_tab_is_not_logged_as_an_error() {
+        use tungstenite::error::ProtocolError;
+        let closed_tab = axum::Error::new(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake));
+        assert!(dropped_without_goodbye(&closed_tab));
+        let lost_signal = axum::Error::new(tungstenite::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
+        assert!(dropped_without_goodbye(&lost_signal));
+        let garbled = axum::Error::new(tungstenite::Error::Utf8);
+        assert!(!dropped_without_goodbye(&garbled), "a real fault still gets its error line");
     }
 
     #[test]
