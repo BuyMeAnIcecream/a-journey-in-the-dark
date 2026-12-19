@@ -800,7 +800,9 @@ function fitView() {
     document.getElementById('viewWrap').style.zoom = viewZoom;
     document.documentElement.style.setProperty('--view', `${(VIEW_PX + 4) * viewZoom}px`);
     if (!gameState) return;
-    updateHealthBar();  // the portrait is cropped for its size, which the layout may have changed
+    // The portraits are cropped for their size, which the layout may have changed
+    updateHealthBar();
+    window.Party.update(gameState, myPlayerId);
     render();
 }
 

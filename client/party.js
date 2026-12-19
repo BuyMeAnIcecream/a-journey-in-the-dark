@@ -31,7 +31,9 @@
 
         const list = document.getElementById('playerList');
         const rows = others.map(p => row(gameState, p));
-        const key = JSON.stringify(rows.map(r => r.key));
+        // The chips' portraits are cropped for the size they're shown at, so a switch to or from
+        // the phone layout draws them again
+        const key = JSON.stringify([window.PhoneLayout.isPhone(), ...rows.map(r => r.key)]);
         if (list.dataset.key === key) return;  // redrawn on every update; touch the page only on a change
         chips.replaceChildren(...rows.map(r => r.chip()));
         list.dataset.key = key;

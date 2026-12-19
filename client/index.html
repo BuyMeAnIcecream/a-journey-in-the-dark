@@ -1123,6 +1123,13 @@
         body.touch #thumbBar, body.phone #thumbBar {
             display: grid;
         }
+        /* The bag opens the phone's sheet; the desktop layout shows all of it already */
+        body:not(.phone) #touchSheet {
+            display: none;
+        }
+        body:not(.phone) #thumbBar {
+            grid-template-columns: minmax(0, 1fr);
+        }
         #thumbActs {
             display: grid;
             grid-template-columns: 1fr 1fr;
