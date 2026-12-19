@@ -1289,6 +1289,17 @@
             width: 30px;
             height: 30px;
         }
+        /* The empty seat: a dashed tile with a teal plus, like a slot waiting to be filled */
+        .chip.invite .portrait {
+            border: 2px dashed var(--edge-hi);
+            background: none;
+            color: var(--teal);
+            font: bold 18px/26px ui-monospace, monospace;
+            text-align: center;
+        }
+        .chip.invite:active .portrait {
+            border-color: var(--teal);
+        }
         body.phone #partyChips .chip .bar {
             height: 4px;
             margin-top: 3px;
@@ -1303,8 +1314,11 @@
             flex-direction: column;
             align-items: center;
         }
+        /* min-height: 0 lets it stay inside the screen: otherwise a long log stretches it to
+           its full length and pushes the thumb bar off the bottom */
         body.phone #underView {
             flex: 1;
+            min-height: 0;
             width: 100%;
             flex-direction: column;
             align-items: stretch;
@@ -1402,7 +1416,6 @@
         body.phone.sideways #underView {
             grid-area: under;
             margin: 0;
-            min-height: 0;
         }
 
         /* The sheet: slides up over the lower part of the screen; the view stays in sight above.
@@ -1656,7 +1669,7 @@
             <div id="party" class="frame rune">
                 <div class="party-head"><span class="label">With you</span><span class="room">Room <b id="roomCode"></b></span></div>
                 <div id="playerList"></div>
-                <button id="copyInvite">Copy invite link</button>
+                <button id="copyInvite">Share invite link</button>
             </div>
             <div id="logPanel" class="frame">
                 <div class="label">Log</div>

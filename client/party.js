@@ -4,7 +4,8 @@
 // party panel at all, only the "Invite a friend" button that turns it into a game for two.
 //
 // In the phone layout the panel lives in the sheet, and the others show at the top right as
-// chips instead: a small portrait, gold while it's their move, over a sliver of health.
+// chips instead: a small portrait, gold while it's their move, over a sliver of health. While
+// a seat is free (or the game is solo) a "+" chip beside them sends the invite in one tap.
 //
 // Dead dwarves aren't sent, so each one's cloak is remembered from when they were last seen
 // standing, and a fallen dwarf keeps their portrait, greyed.
@@ -16,9 +17,11 @@
         const panel = document.getElementById('party');
         panel.classList.toggle('shown', capacity > 1);
         document.getElementById('inviteFriend').style.display = capacity > 1 ? 'none' : '';
+        const seatsFree = (gameState.players || []).length < capacity;
+        document.getElementById('copyInvite').style.display = seatsFree ? '' : 'none';
         const chips = document.getElementById('partyChips');
         if (capacity < 2) {
-            chips.replaceChildren();
+            showChips(chips, 'solo', () => [inviteChip(true)]);
             return;
         }
 
@@ -26,17 +29,15 @@
             if (e.controller === 'Player' && e.current_health > 0) seen.set(e.id, e);
         }
         const others = (gameState.players || []).filter(p => p.id !== myPlayerId);
-        const seatsFree = (gameState.players || []).length < capacity;
-        document.getElementById('copyInvite').style.display = seatsFree ? '' : 'none';
 
         const list = document.getElementById('playerList');
         const rows = others.map(p => row(gameState, p));
         // The chips' portraits are cropped for the size they're shown at, so a switch to or from
         // the phone layout draws them again
-        const key = JSON.stringify([window.PhoneLayout.isPhone(), ...rows.map(r => r.key)]);
+        const key = JSON.stringify([window.PhoneLayout.isPhone(), seatsFree, ...rows.map(r => r.key)]);
         if (list.dataset.key === key) return;  // redrawn on every update; touch the page only on a change
-        chips.replaceChildren(...rows.map(r => r.chip()));
         list.dataset.key = key;
+        showChips(chips, key, () => [...rows.map(r => r.chip()), ...(seatsFree ? [inviteChip(false)] : [])]);
         list.innerHTML = '';
         if (others.length === 0) {
             list.innerHTML = '<div class="alone">Nobody yet. It\'s dark down here.'
@@ -78,6 +79,28 @@
             return button;
         };
         return { key, build, chip };
+    }
+
+    // The chips are swapped only when what they show changes, so a tap isn't lost to a redraw
+    function showChips(chips, key, make) {
+        if (chips.dataset.key === key) return;
+        chips.dataset.key = key;
+        chips.replaceChildren(...make());
+    }
+
+    // The empty seat beside the others: one tap sends the invite. In a solo game it's the
+    // same as Invite a friend, and makes the game one for two.
+    function inviteChip(solo) {
+        const button = document.createElement('button');
+        button.className = 'chip invite';
+        button.setAttribute('aria-label', 'Invite a friend');
+        button.innerHTML = '<div class="portrait">+</div>';
+        button.addEventListener('click', e => {
+            e.stopPropagation();  // a tap on the others' chips opens the party sheet; this one doesn't
+            if (solo) window.Session.inviteFriend();
+            else window.Session.sendInvite();
+        });
+        return button;
     }
 
     // What they're doing: away, fallen, exploring, or in a fight whether they still have to move

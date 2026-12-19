@@ -139,18 +139,45 @@
         el('playHere').onclick = () => { hideLobby(); reconnect(); };
     }
 
-    // The "Link copied!" shows on the party panel's button, which a solo game's invite also opens
-    async function copyInvite() {
+    // On a phone the invite goes out through the phone's own share sheet (Messages, WhatsApp...),
+    // because that's how people send a link from one. A computer copies it, and so does a phone
+    // without a share sheet. The share has to start from the tap itself, so nothing waits before it.
+    function sendInvite() {
         const link = inviteLink();
+        const touch = window.PhoneLayout.isPhone() || document.body.classList.contains('touch');
+        if (touch && navigator.share) {
+            navigator.share({
+                title: 'A Journey in the Dark',
+                text: "I'm in a dungeon and it's very dark. Bring an axe, and maybe a snack.",
+                url: link,
+            }).catch(err => {
+                // Closing the share sheet without picking anyone is fine; a sheet that wouldn't
+                // open at all still has to get the link out somehow
+                if (err.name !== 'AbortError') copyInvite(link);
+            });
+            return;
+        }
+        copyInvite(link);
+    }
+
+    // The "Link copied!" shows on the party panel's button, which a solo game's invite also
+    // opens. A phone's sheet may be down, so there it's said in the log under the view as well.
+    async function copyInvite(link) {
         try {
             await navigator.clipboard.writeText(link);
             el('copyInvite').textContent = 'Link copied!';
+            if (window.PhoneLayout.isPhone()) {
+                window.GameConsole.addMessage({ text: 'Invite link copied. Paste it to a friend.', message_type: 'LevelEvent' });
+            }
         } catch {
             // No clipboard access (plain http): show the link so it can be copied by hand
             window.prompt('Copy this link and send it to your friend:', link);
         }
-        setTimeout(() => { el('copyInvite').textContent = 'Copy invite link'; }, 2000);
+        setTimeout(() => { el('copyInvite').textContent = 'Share invite link'; }, 2000);
     }
+
+    // A solo game becomes one for two, and the link goes out
+    let inviteFriend = () => {};
 
     // Leaving takes two clicks, so a stray one doesn't end a solo run
     function confirmLeave(button, leaveGame) {
@@ -168,13 +195,14 @@
         };
     }
 
-    // Copy invite link, Invite a friend (a solo game becomes one for two) and Leave game
+    // Share invite link, Invite a friend (a solo game becomes one for two) and Leave game
     function setupButtons(send, leaveGame) {
-        el('copyInvite').onclick = copyInvite;
-        el('inviteFriend').onclick = () => {
+        inviteFriend = () => {
             send({ action: 'invite_friend' });
-            copyInvite();
+            sendInvite();
         };
+        el('copyInvite').onclick = sendInvite;
+        el('inviteFriend').onclick = () => inviteFriend();
         confirmLeave(el('leaveGame'), leaveGame);
         // A clicked button keeps the keyboard's focus; Enter or Space would press it again
         for (const id of ['copyInvite', 'inviteFriend', 'leaveGame']) {
@@ -190,5 +218,5 @@
         location.href = location.pathname;
     }
 
-    window.Session = { session, begin, onWelcome, onError, onReplaced, setupButtons, leave };
+    window.Session = { session, begin, onWelcome, onError, onReplaced, setupButtons, leave, sendInvite, inviteFriend: () => inviteFriend() };
 })();
