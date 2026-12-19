@@ -51,6 +51,8 @@ const GLOW_BLUR = 8;
 const ITEM_GLOW = 'rgba(255, 215, 130, 0.9)';
 const ITEM_GLOW_PASSES = 2;
 const OPEN_CHEST_BRIGHTNESS = 0.45;
+// A choice in a feature's menu you can't take right now is grey and this much darker
+const GREYED_BRIGHTNESS = 0.55;
 
 // Idle bop: every living character rises 1 pixel and settles back, each on its own
 // timing so they don't move in lockstep. The redraw timer below keeps it going between
@@ -355,18 +357,45 @@ function drawSprite(ctx, info, x, y, { fallback = null, brightness = 1, glow = n
         }
         return;
     }
+    const w = SPRITE_SHEET_TILE_SIZE * size[0];
+    const h = SPRITE_SHEET_TILE_SIZE * size[1];
+    const pic = brightness === 1 ? src : shadedSprite(src, w, h, { brightness });
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (brightness !== 1) ctx.filter = `brightness(${brightness})`;
     if (glow) {
         ctx.shadowColor = glow;
         ctx.shadowBlur = GLOW_BLUR * screenScale();
     }
     for (let pass = 0; pass < passes; pass++) {
-        ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE * size[0], SPRITE_SHEET_TILE_SIZE * size[1],
-            at.x, at.y, TILE_SIZE * size[0], TILE_SIZE * size[1]);
+        ctx.drawImage(pic.sheet, pic.sx, pic.sy, w, h, at.x, at.y, TILE_SIZE * size[0], TILE_SIZE * size[1]);
     }
     ctx.restore();
+}
+
+// A darkened (and, with `grey`, colourless) copy of a w×h sprite, on one small canvas that is
+// reused, so draw it straight away. Done by painting over the copy rather than with
+// `ctx.filter`, which Safari on iPhones and iPads ignores: there a spent shrine looked unused.
+const shadeCanvas = document.createElement('canvas');
+function shadedSprite(src, w, h, { brightness = 1, grey = false } = {}) {
+    shadeCanvas.width = w;
+    shadeCanvas.height = h;
+    const c = shadeCanvas.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(src.sheet, src.sx, src.sy, w, h, 0, 0, w, h);
+    if (grey) {
+        // Take the colour out, then cut the result back to the sprite's own shape
+        c.globalCompositeOperation = 'saturation';
+        c.fillStyle = '#808080';
+        c.fillRect(0, 0, w, h);
+        c.globalCompositeOperation = 'destination-in';
+        c.drawImage(src.sheet, src.sx, src.sy, w, h, 0, 0, w, h);
+    }
+    if (brightness < 1) {
+        c.globalCompositeOperation = 'source-atop';
+        c.fillStyle = `rgba(0, 0, 0, ${1 - brightness})`;
+        c.fillRect(0, 0, w, h);
+    }
+    return { sheet: shadeCanvas, sx: 0, sy: 0 };
 }
 
 function render() {
@@ -785,13 +814,10 @@ function hexToRgb(hex) {
 // numbers and gold pickups
 function drawUi() {
     const uiCtx = sharpContext(document.getElementById('uiOverlay'));
-    window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId) => {
-        const info = getSpriteInfo(objectId);
-        return {
-            sheet: getSpriteSheet(info.sprite_sheet),
-            sx: info.sprite_x * SPRITE_SHEET_TILE_SIZE,
-            sy: info.sprite_y * SPRITE_SHEET_TILE_SIZE,
-        };
+    window.FeatureMenu.draw(uiCtx, gameState, myPlayerId, toScreen, TILE_SIZE, (objectId, greyed) => {
+        const src = spriteSource(getSpriteInfo(objectId));
+        if (!src || !greyed) return src;
+        return shadedSprite(src, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE, { grey: true, brightness: GREYED_BRIGHTNESS });
     }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
