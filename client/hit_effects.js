@@ -20,6 +20,9 @@
 // in its own colour right after the blow that caused it: burns, bleeds, blasts, zaps, quills,
 // frost, a canary's save, a tooth's heal, an item picked up. A glass of milk's spilled blow
 // still lunges but lands as "Spilled!" with no flash.
+//
+// A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
+// dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -48,6 +51,7 @@
         ignite: { color: '#ff9a3c' },
         bleed: { color: '#ff4d5e' },
         bleeding: { color: '#ff4d5e' },
+        chop: { color: '#ff4d5e', big: true },
         blast: { color: '#ffb347' },
         explosion: { color: '#ffcf5c', big: true },
         zap: { color: '#9fd8ff' },
@@ -61,6 +65,10 @@
         stun: { color: '#ffe680', big: true },
         crumble: { color: '#e6bdb4', big: true },
     };
+
+    const STONE_LIFT_PX = 6;     // how high a thrown stone arcs
+    const STONE = '#9a9388';
+    const STONE_LIGHT = '#c9c2b4';
 
     const LUNGE_PX = 8;
     const LUNGE_TILT = 0.21;     // radians, about 12 degrees
@@ -132,6 +140,8 @@
                 spilled: m.effect === 'spilled',
                 floatText: m.float_text || null,
                 start: scheduled ? scheduled.start : landing ? landingAt : start,
+                // A throw: where the stone flies from, and how long it's in the air
+                stone: scheduled && scheduled.flight ? { from: scheduled.from, flight: scheduled.flight } : null,
             };
             blows.push(blow);
             // When it lands, so what it set off can follow it (addEffects), and its sound with it
@@ -213,8 +223,26 @@
         return added;
     }
 
+    // When the blow lands: as a landing body arrives, halfway through a lunge, or as a thrown
+    // stone (let go halfway through the lunge) gets there
     function contactTime(b) {
-        return b.landing ? b.start : b.start + LUNGE_MS * CONTACT;
+        if (b.landing) return b.start;
+        return b.start + LUNGE_MS * CONTACT + (b.stone ? b.stone.flight : 0);
+    }
+
+    // A thrown stone on its way: a small pebble arcing from the thrower to where it lands
+    function drawStone(ctx, toScreen, tile, b, t) {
+        const thrown = b.start + LUNGE_MS * CONTACT;
+        const u = (t - thrown) / b.stone.flight;
+        if (u < 0 || u >= 1) return;
+        const a = toScreen(b.stone.from.x, b.stone.from.y);
+        const z = toScreen(b.pos.x, b.pos.y);
+        const x = Math.round(a.x + (z.x - a.x) * u + tile / 2);
+        const y = Math.round(a.y + (z.y - a.y) * u + tile / 2 - Math.sin(Math.PI * u) * STONE_LIFT_PX);
+        ctx.fillStyle = STONE;
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.fillStyle = STONE_LIGHT;
+        ctx.fillRect(x - 1, y - 1, 1, 1);
     }
 
     function endTime(b) {
@@ -279,6 +307,7 @@
     // toScreen(x, y) gives a map square's top-left corner on the canvas.
     function drawOverlays(ctx, toScreen, tile, t = now()) {
         for (const b of blows) {
+            if (b.stone) drawStone(ctx, toScreen, tile, b, t);
             const u0 = t - contactTime(b);
             if (u0 < 0) continue;
             const { x, y } = toScreen(b.pos.x, b.pos.y);

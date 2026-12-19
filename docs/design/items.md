@@ -46,7 +46,9 @@ Burns, bleeds, blasts, zaps and thorns are **item damage**:
 - **Burning:** 3 damage a round for 3 rounds. Setting a burning monster on fire again resets
   the timer to full; burns don't add up.
 - **Bleeding:** 2 damage a round per stack, for 3 rounds. Every new stack adds to the others
-  and resets the timer, so bleeding grows the longer you keep hitting.
+  and resets the timer, so bleeding grows the longer you keep hitting. Dwarves bleed too: an
+  orc butcher's chop adds 2 stacks at once (see the README). When stacks come from two places,
+  the newest one's damage a stack and length count for all of them.
 - **Chilled:** acts less often. The slow is a share of the monster's speed (30% makes an orc's
   0.8 into 0.56), at most 80%, for 3 rounds.
 
@@ -166,7 +168,9 @@ anything is rare. Ways to fix that, from Risk of Rain 2's playbook:
   around the player; fire as a light source needs it to take several lights.
 - **Monsters with items.** Items live on `Entity`, and the combat code reads them from either
   side, so an elite orc with a match box would mostly need spawning rules and a way to show it.
-- **Monsters that avoid fire.** For now orcs walk straight through burning tiles, which is what
-  makes the smoking sleepers a kiting item. Smarter monsters later could path around them.
+- **Monsters that avoid fire.** Monsters walk straight through burning tiles, which is what
+  makes the smoking sleepers a kiting item; a troll that walked round them was tried and dropped,
+  since burning trolls is the fun part. Running away for good is answered elsewhere: goblin
+  slingers throw at a fleeing dwarf, and the Warchief charges one (see the README).
 - **A "wait" action.** Several ideas (the mushroom, letting a burning monster come to you) want it.
 - **Active items** with a cooldown in rounds: one per dwarf, on a "use" key.

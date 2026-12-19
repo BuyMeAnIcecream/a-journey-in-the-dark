@@ -95,11 +95,14 @@ impl Skill {
     }
 }
 
-/// Fight rounds left before each skill is ready again. See docs/design/skills.md.
+/// Fight rounds left before each skill is ready again. See docs/design/skills.md. A monster's
+/// chop (`chop_cooldown` on its object) counts down in its own rounds instead, in `ai`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cooldowns {
     pub toss: u32,
     pub slam: u32,
+    #[serde(default)]
+    pub chop: u32,
 }
 
 impl Cooldowns {

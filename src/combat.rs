@@ -126,6 +126,41 @@ pub fn skill_blow(f: &mut Fight, attacker: usize, target: usize, power_percent: 
     blow(f, attacker, target, power_percent)
 }
 
+/// Add `stacks` of bleeding to `t`, `damage_per_stack` a round each, and set it to last
+/// `rounds` more rounds. Stacks add up; the newest bleed's damage and length win.
+pub fn bleed(f: &mut Fight, t: usize, stacks: u32, damage_per_stack: u32, rounds: u32, source: Option<String>) {
+    if !f.entities[t].is_alive() || stacks == 0 {
+        return;
+    }
+    let bleed = f.entities[t].statuses.bleed.get_or_insert(Bleed { stacks: 0, damage_per_stack, rounds: 0, source: None });
+    bleed.stacks += stacks;
+    bleed.damage_per_stack = damage_per_stack;
+    bleed.rounds = rounds;
+    bleed.source = source;
+    let stacks = bleed.stacks;
+    let label = if stacks > 1 { format!("Bleed x{}", stacks) } else { "Bleed".to_string() };
+    let text = if stacks > 1 {
+        format!("{} is bleeding ({} stacks)", f.name(t), stacks)
+    } else {
+        format!("{} is bleeding", f.name(t))
+    };
+    f.effect("bleeding", text, t, None, Some(&label));
+}
+
+/// `attacker` brings its cleaver down on `target`: one blow, and if it lands, the bleed the
+/// attacker's object gives its chop. Returns true if it landed (a glass of milk can spill it).
+pub fn chop(f: &mut Fight, attacker: usize, target: usize, stacks: u32, damage_per_stack: u32, rounds: u32) -> bool {
+    if !skill_blow(f, attacker, target, 100) {
+        return false;
+    }
+    if f.entities[target].is_alive() {
+        let text = format!("{}'s cleaver bites into {}. That'll need more than a plaster.", f.name(attacker), f.name(target));
+        f.effect("chop", text, target, None, Some("Chop!"));
+        bleed(f, target, stacks, damage_per_stack, rounds, Some(f.entities[attacker].id.clone()));
+    }
+    true
+}
+
 /// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`)
 pub fn stun(f: &mut Fight, t: usize) {
     if !f.entities[t].is_alive() {
@@ -231,23 +266,7 @@ fn on_hit(f: &mut Fight, a: usize, t: usize, damage: u32, is_crit: bool) {
         // Serrated dagger
         if let Some(h) = items::held(&f.entities[a], reg, Effect::BleedOnHit) {
             if items::roll(h.chance(), items::luck(&f.entities[a], reg)) {
-                let bleed = f.entities[t].statuses.bleed.get_or_insert(Bleed {
-                    stacks: 0,
-                    damage_per_stack: h.damage(),
-                    rounds: 0,
-                    source: source.clone(),
-                });
-                bleed.stacks += 1;
-                bleed.rounds = h.rounds();
-                bleed.source = source.clone();
-                let stacks = bleed.stacks;
-                let label = if stacks > 1 { format!("Bleed x{}", stacks) } else { "Bleed".to_string() };
-                let text = if stacks > 1 {
-                    format!("{} is bleeding ({} stacks)", f.name(t), stacks)
-                } else {
-                    format!("{} is bleeding", f.name(t))
-                };
-                f.effect("bleeding", text, t, None, Some(&label));
+                bleed(f, t, 1, h.damage(), h.rounds(), source.clone());
             }
         }
     }
