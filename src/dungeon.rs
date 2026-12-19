@@ -60,6 +60,21 @@ pub struct Dungeon {
     /// Floor squares something solid stands on (a closed chest, an unsold shop), which nobody
     /// can walk onto. Players bump into them to use them; monsters go around.
     pub blocked: std::collections::HashSet<(usize, usize)>,
+    /// Alcoves still sealed behind a cracked wall. Until a dwarf punches through, they are
+    /// solid rock on the map, so nobody can see in.
+    pub secrets: Vec<SecretRoom>,
+}
+
+/// An alcove dug out of the rock but not yet open: `wall` is the cracked square between it and
+/// its corridor, `squares` the rest of it, `look` the floor it will have, and `contents` what
+/// waits in its `middle` (an object id) once it is open.
+#[derive(Clone, Debug)]
+pub struct SecretRoom {
+    pub wall: (usize, usize),
+    pub squares: Vec<(usize, usize)>,
+    pub middle: (usize, usize),
+    pub contents: Option<String>,
+    look: Tile,
 }
 
 impl Dungeon {
@@ -76,7 +91,7 @@ impl Dungeon {
             let wide = rng.gen_ratio(corridors.wide_percent.min(100), 100);
             carve_corridor(&mut tiles, rooms[a].center(), rooms[b].center(), wide, &floors);
         }
-        Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new() }
+        Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new(), secrets: Vec::new() }
     }
 
     fn generate_rooms(tiles: &mut [Vec<Tile>], width: usize, height: usize, floors: &[Tile], min_rooms: u32, max_rooms: u32) -> Vec<Room> {
@@ -162,12 +177,14 @@ impl Dungeon {
             .unwrap_or((1, 1))
     }
 
-    /// Up to `count` alcoves: a short passage off the side of a corridor into solid rock that
-    /// opens into a small round cave, so something can wait in it for a dwarf who glances that
-    /// way. Each is walled all round, its middle at least `ALCOVE_SPACING` from the others, and
-    /// none comes before the start (see `start`), so the start stays where it was. Returns the
-    /// middle of each cave. Fewer where the corridors have no room for more.
-    pub fn carve_alcoves(&mut self, count: usize) -> Vec<(usize, usize)> {
+    /// Up to `count` sealed alcoves (see `secrets`): a short passage off the side of a corridor
+    /// into solid rock that opens into a small round cave, so something can wait in it for a
+    /// dwarf who notices the cracked wall. The passage's first square, the one beside the
+    /// corridor, is that wall. Each is rock all round, its middle at least `ALCOVE_SPACING` from
+    /// the others, and none comes before the start (see `start`), so the start stays where it
+    /// was. Nothing is dug until one is opened (`open_secret`). Fewer where the corridors have no
+    /// room for more.
+    pub fn seal_alcoves(&mut self, count: usize) {
         let mut rng = rand::thread_rng();
         let start = self.start();
         let mut plans: Vec<Alcove> = (1..self.height - 1)
@@ -182,25 +199,49 @@ impl Dungeon {
             .collect();
         plans.shuffle(&mut rng);
 
-        let mut middles: Vec<(usize, usize)> = Vec::new();
         for alcove in plans {
-            if middles.len() >= count {
+            if self.secrets.len() >= count {
                 break;
             }
-            let Some(squares) = self.room_for(&alcove) else { continue };
-            let Some(middle) = alcove.square(alcove.middle(), 0) else { continue };
-            let spaced = middles.iter().all(|m| m.0.abs_diff(middle.0).max(m.1.abs_diff(middle.1)) >= ALCOVE_SPACING);
-            let after_start = squares.iter().all(|&(x, y)| (y, x) > (start.1, start.0));
+            let Some(room) = self.sealed(&alcove) else { continue };
+            let spaced = self.secrets.iter().all(|s| s.middle.0.abs_diff(room.middle.0).max(s.middle.1.abs_diff(room.middle.1)) >= ALCOVE_SPACING);
+            let after_start = room.squares.iter().all(|&(x, y)| (y, x) > (start.1, start.0));
             if spaced && after_start {
-                let look = self.tiles[alcove.from.1][alcove.from.0].clone();
-                for (x, y) in squares {
-                    self.tiles[y][x] = look.clone();
-                    self.tiles[y][x].randomize_sprite();
-                }
-                middles.push(middle);
+                self.secrets.push(room);
             }
         }
-        middles
+    }
+
+    /// One small sealed alcove off floor square `from`, going `dir` ((0, -1) is up), if the
+    /// rock there has room for it. For the test room, which shows one off each side.
+    pub fn seal_alcove(&mut self, from: (usize, usize), dir: (i64, i64)) -> bool {
+        let room = self.sealed(&Alcove { from, dir, neck: 1, radius: 2 });
+        room.map(|room| self.secrets.push(room)).is_some()
+    }
+
+    /// `alcove` as a sealed room, if it fits in the rock
+    fn sealed(&self, alcove: &Alcove) -> Option<SecretRoom> {
+        let mut squares = self.room_for(alcove)?;
+        let (middle, wall) = (alcove.square(alcove.middle(), 0)?, alcove.square(1, 0)?);
+        squares.retain(|&s| s != wall);
+        let look = self.tiles[alcove.from.1][alcove.from.0].clone();
+        Some(SecretRoom { wall, squares, middle, contents: None, look })
+    }
+
+    /// The sealed alcove whose cracked wall is on (x, y), if any
+    pub fn secret_at(&self, x: usize, y: usize) -> Option<usize> {
+        self.secrets.iter().position(|s| s.wall == (x, y))
+    }
+
+    /// Break open sealed alcove `i`: its wall and everything behind it become floor like the
+    /// corridor's. Returns it, for whatever waits inside.
+    pub fn open_secret(&mut self, i: usize) -> SecretRoom {
+        let room = self.secrets.remove(i);
+        for &(x, y) in room.squares.iter().chain([&room.wall]) {
+            self.tiles[y][x] = room.look.clone();
+            self.tiles[y][x].randomize_sprite();
+        }
+        room
     }
 
     /// Whether (x, y) is in or right beside a room's rectangle: alcoves open off corridors only
@@ -592,7 +633,7 @@ mod tests {
             tiles[7][x] = Tile::new(true, 1, 0);
         }
         let rooms = vec![Room { x: 5, y: 5, width: 5, height: 5 }];
-        Dungeon { width: 20, height: 20, tiles, rooms, blocked: Default::default() }
+        Dungeon { width: 20, height: 20, tiles, rooms, blocked: Default::default(), secrets: Vec::new() }
     }
 
     fn fungus() -> crate::game_object::GameObject {
@@ -623,7 +664,7 @@ mod tests {
                 *tile = Tile::new(true, 1, 0);
             }
         }
-        Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default() }
+        Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default(), secrets: Vec::new() }
     }
 
     fn object(id: &str, walkable: bool) -> GameObject {
@@ -794,22 +835,31 @@ mod tests {
         assert!(!d.near_solid(9, 9), "out in the middle of the hall");
     }
 
-    /// 40 by 30 of rock with one corridor along row 10, and no rooms
-    fn one_corridor() -> Dungeon {
+    /// 40 by 30 of rock with one corridor: along row 10, or with `down` down column 10. The
+    /// start is a one-square room in the top left corner, so alcoves can go off any side.
+    fn corridor(down: bool) -> Dungeon {
         let mut tiles = walls(40);
         tiles.truncate(30);
-        for x in 1..39 {
-            tiles[10][x] = Tile::new(true, 1, 0);
+        if down {
+            (1..29).for_each(|y| tiles[y][10] = Tile::new(true, 1, 0));
+        } else {
+            (1..39).for_each(|x| tiles[10][x] = Tile::new(true, 1, 0));
         }
-        Dungeon { width: 40, height: 30, tiles, rooms: Vec::new(), blocked: Default::default() }
+        tiles[1][1] = Tile::new(true, 1, 0);
+        let start = Room { x: 1, y: 1, width: 1, height: 1 };
+        Dungeon { width: 40, height: 30, tiles, rooms: vec![start], blocked: Default::default(), secrets: Vec::new() }
     }
 
-    /// Every floor square reachable from `from` without stepping on row 10 (the corridor)
-    fn off_the_corridor(d: &Dungeon, from: (usize, usize)) -> std::collections::HashSet<(usize, usize)> {
+    fn on_corridor((x, y): (usize, usize), down: bool) -> bool {
+        if down { x == 10 } else { y == 10 }
+    }
+
+    /// Every floor square reachable from `from` without stepping on the corridor
+    fn off_the_corridor(d: &Dungeon, from: (usize, usize), down: bool) -> std::collections::HashSet<(usize, usize)> {
         let mut seen = std::collections::HashSet::new();
         let mut todo = vec![from];
         while let Some((x, y)) = todo.pop() {
-            if y == 10 || !d.tiles[y][x].walkable || !seen.insert((x, y)) {
+            if on_corridor((x, y), down) || !d.tiles[y][x].walkable || !seen.insert((x, y)) {
                 continue;
             }
             todo.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
@@ -817,13 +867,18 @@ mod tests {
         seen
     }
 
+    /// One alcove off the corridor, sealed and then broken open. Its middle.
+    fn opened_alcove(d: &mut Dungeon) -> (usize, usize) {
+        d.seal_alcoves(1);
+        assert_eq!(d.secrets.len(), 1);
+        d.open_secret(0).middle
+    }
+
     #[test]
     fn an_alcove_is_a_round_cave_with_its_middle_open_all_round() {
         for _ in 0..20 {
-            let mut d = one_corridor();
-            let middles = d.carve_alcoves(1);
-            assert_eq!(middles.len(), 1);
-            let (x, y) = middles[0];
+            let mut d = corridor(false);
+            let (x, y) = opened_alcove(&mut d);
             for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2)] {
                 assert!(d.tiles[(y as i64 + dy) as usize][(x as i64 + dx) as usize].walkable, "floor at ({dx}, {dy}) from the middle");
             }
@@ -839,13 +894,43 @@ mod tests {
     #[test]
     fn an_alcove_opens_onto_its_corridor_through_one_square_and_is_walled_all_round() {
         for _ in 0..20 {
-            let mut d = one_corridor();
-            let middle = d.carve_alcoves(1)[0];
+            let mut d = corridor(false);
+            let middle = opened_alcove(&mut d);
             let doorways = (1..39).filter(|&x| d.tiles[9][x].walkable || d.tiles[11][x].walkable).count();
             assert_eq!(doorways, 1, "one way in");
-            let cave = off_the_corridor(&d, middle);
+            let cave = off_the_corridor(&d, middle, false);
             assert!([22, 23, 38, 39].contains(&cave.len()), "a cave of 21 or 37 squares and a passage of 1 or 2: {}", cave.len());
         }
+    }
+
+    #[test]
+    fn a_sealed_alcove_is_solid_rock_behind_a_cracked_wall_on_whichever_side_of_the_corridor_it_lies() {
+        let mut sides = std::collections::HashSet::new();
+        for down in [false, true] {
+            for _ in 0..200 {
+                let mut d = corridor(down);
+                let before = d.tiles.clone();
+                d.seal_alcoves(1);
+                let room = d.secrets[0].clone();
+                let walkable = |d: &Dungeon| d.tiles.iter().flatten().filter(|t| t.walkable).count();
+                assert_eq!(walkable(&d), before.iter().flatten().filter(|t| t.walkable).count(), "nothing is dug while it's sealed");
+
+                let (wx, wy) = room.wall;
+                let side = [(0i64, -1i64), (0, 1), (-1, 0), (1, 0)].into_iter()
+                    .find(|&(dx, dy)| on_corridor(((wx as i64 - dx) as usize, (wy as i64 - dy) as usize), down))
+                    .expect("the cracked wall is right beside the corridor");
+                sides.insert(side);
+                assert_eq!(d.secret_at(wx, wy), Some(0));
+
+                d.open_secret(0);
+                assert!(d.secrets.is_empty());
+                assert!(d.tiles[wy][wx].walkable, "the wall is gone");
+                let cave = off_the_corridor(&d, room.wall, down);
+                assert_eq!(cave.len(), room.squares.len() + 1, "all of it opens, and nothing else");
+                assert!(cave.contains(&room.middle));
+            }
+        }
+        assert_eq!(sides.len(), 4, "alcoves go off up, down, left and right: {sides:?}");
     }
 
     fn walls(size: usize) -> Vec<Vec<Tile>> {

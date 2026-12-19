@@ -570,7 +570,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() }
+        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
     }
 
     /// An item object with `effect` and `amount`, and any other numbers set by `more`
