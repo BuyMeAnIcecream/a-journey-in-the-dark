@@ -150,7 +150,11 @@
                 title: 'A Journey in the Dark',
                 text: "I'm in a dungeon and it's very dark. Bring an axe, and maybe a snack.",
                 url: link,
-            }).catch(() => {});  // closing the share sheet without picking anyone is fine
+            }).catch(err => {
+                // Closing the share sheet without picking anyone is fine; a sheet that wouldn't
+                // open at all still has to get the link out somehow
+                if (err.name !== 'AbortError') copyInvite(link);
+            });
             return;
         }
         copyInvite(link);
