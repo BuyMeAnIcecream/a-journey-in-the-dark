@@ -987,11 +987,17 @@ impl GameState {
         Ok(JoinOutcome::New { player_id, epoch: 1 })
     }
 
+    /// Whether connection `epoch` is still the one playing `player_id`, rather than an older tab
+    /// or socket that a newer connection took the dwarf from.
+    pub fn is_current_connection(&self, player_id: &str, epoch: u64) -> bool {
+        self.connection_epoch.get(player_id) == Some(&epoch)
+    }
+
     /// A connection ended. If it was the player's current one, mark them away (they keep their
     /// character and slot for a while) and let the turn continue without them.
     /// Returns None if a newer connection has already taken the player over.
     pub fn connection_lost(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
-        if self.connection_epoch.get(player_id) != Some(&epoch) {
+        if !self.is_current_connection(player_id, epoch) {
             return None;
         }
         let name = self.entities.iter().find(|e| e.id == player_id)?.display_name(&self.object_registry);
@@ -1723,6 +1729,16 @@ mod tests {
         let JoinOutcome::New { player_id, .. } = g.join("pair-token-aaaaaaaaaa").unwrap() else { panic!() };
         assert!(g.handle_command(&cmd("invite_friend"), &player_id).is_empty());
         assert_eq!(g.capacity, 2);
+    }
+
+    #[test]
+    fn leaving_from_a_tab_that_was_taken_over_keeps_the_dwarf() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch: old } = g.join("dddddddddddddddddddd").unwrap() else { panic!() };
+        let JoinOutcome::Rejoined { epoch: new, .. } = g.join("dddddddddddddddddddd").unwrap() else { panic!() };
+        assert!(!g.is_current_connection(&player_id, old), "the old tab's Leave is ignored");
+        assert!(g.is_current_connection(&player_id, new));
+        assert_eq!(g.player_count(), 1);
     }
 
     #[test]

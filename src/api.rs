@@ -731,6 +731,10 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                     // Anything that isn't a command is ignored
                     let Ok(cmd) = serde_json::from_str::<PlayerCommand>(&text) else { continue };
                     let mut game = state_for_recv.lock().unwrap();
+                    // A tab that another one just took over must not take the dwarf away with it
+                    if cmd == PlayerCommand::Leave && !game.is_current_connection(&player_id_clone, epoch) {
+                        continue;
+                    }
                     match cmd {
                         // The client is missing the current map: send it the full state
                         PlayerCommand::Resync => {
