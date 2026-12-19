@@ -166,9 +166,9 @@ anything is rare. Ways to fix that, from Risk of Rain 2's playbook:
   around the player; fire as a light source needs it to take several lights.
 - **Monsters with items.** Items live on `Entity`, and the combat code reads them from either
   side, so an elite orc with a match box would mostly need spawning rules and a way to show it.
-- **Monsters that avoid fire.** Trolls do now (`fears_fire`): they walk round burning tiles or
-  wait for them to burn down. Orcs, rats and goblins still walk straight through, which is what
-  keeps the smoking sleepers a kiting item. Running away for good is answered elsewhere: goblin
+- **Monsters that avoid fire.** Monsters walk straight through burning tiles, which is what
+  makes the smoking sleepers a kiting item; a troll that walked round them was tried and dropped,
+  since burning trolls is the fun part. Running away for good is answered elsewhere: goblin
   slingers throw at a fleeing dwarf, and the Warchief charges one (see the README).
 - **A "wait" action.** Several ideas (the mushroom, letting a burning monster come to you) want it.
 - **Active items** with a cooldown in rounds: one per dwarf, on a "use" key.

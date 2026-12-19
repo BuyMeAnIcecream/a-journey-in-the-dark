@@ -67,11 +67,6 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charge_reach: Option<u32>,
-    /// A monster that won't step onto a burning square, and waits rather than walk through fire
-    /// (trolls). False when missing.
-    #[serde(default)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fears_fire: Option<bool>,
     /// What a skill does, shown at the training dummy that teaches it: plain words, then a
     /// short joke, like an item's description
     #[serde(default)]

@@ -141,8 +141,6 @@ struct Knack {
     ranged_reach: usize,
     /// Runs down a dwarf this far away in a straight line (0: never)
     charge_reach: usize,
-    /// Never steps onto a burning square
-    fears_fire: bool,
 }
 
 fn knack(f: &Fight, idx: usize) -> Knack {
@@ -150,7 +148,6 @@ fn knack(f: &Fight, idx: usize) -> Knack {
     Knack {
         ranged_reach: o.ranged_reach.unwrap_or(0) as usize,
         charge_reach: o.charge_reach.unwrap_or(0) as usize,
-        fears_fire: o.fears_fire.unwrap_or(false),
     }
 }
 
@@ -176,7 +173,7 @@ fn take_ai_action(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Vec<(StepKind
             return charge(f, ai_idx, t, at);
         }
     }
-    walk_or_swing(f, ai_idx, &knack).map(|(kind, to)| (kind, at, to)).into_iter().collect()
+    walk_or_swing(f, ai_idx).map(|(kind, to)| (kind, at, to)).into_iter().collect()
 }
 
 /// The nearest living dwarf a straight line away (any of the 8 ways, or only the 4 straight
@@ -255,9 +252,9 @@ fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<(StepKi
 }
 
 /// The plain monster's action: attack an adjacent player, step toward a player in range, or
-/// wander. A monster that fears fire never steps onto a burning square. Returns what it did and
-/// the tile it moved to or hit, or None if it ended up doing nothing (blocked).
-fn walk_or_swing(f: &mut Fight, ai_idx: usize, knack: &Knack) -> Option<(StepKind, [usize; 2])> {
+/// wander. Returns what it did and the tile it moved to or hit, or None if it ended up doing
+/// nothing (blocked).
+fn walk_or_swing(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])> {
     // Player positions for the AI to chase. Taken per action, since a player may have
     // died to this monster's previous action.
     let player_positions: Vec<(usize, usize)> = f.entities
@@ -268,8 +265,6 @@ fn walk_or_swing(f: &mut Fight, ai_idx: usize, knack: &Knack) -> Option<(StepKin
 
     let ai_x = f.entities[ai_idx].x;
     let ai_y = f.entities[ai_idx].y;
-    // A troll would rather wait for the fire to burn down than walk through it
-    let avoid: Vec<(usize, usize)> = if knack.fears_fire { f.fires.iter().map(|fire| (fire.x, fire.y)).collect() } else { Vec::new() };
 
     // Find the nearest player within AGGRO_RANGE
     let mut nearest_player: Option<(usize, usize)> = None;
@@ -299,7 +294,7 @@ fn walk_or_swing(f: &mut Fight, ai_idx: usize, knack: &Knack) -> Option<(StepKin
         }
         // Use pathfinding to find the best move towards player.
         // If pathfinding fails, monster stays in place (blocked).
-        find_path_step(f.entities, f.dungeon, (ai_x, ai_y), (target_x, target_y), ai_idx, &avoid)?
+        find_path_step(f.entities, f.dungeon, ai_x, ai_y, target_x, target_y, ai_idx)?
     } else {
         // No player nearby, wander randomly
         let directions = [(0, -1), (0, 1), (-1, 0), (1, 0)];
@@ -307,10 +302,6 @@ fn walk_or_swing(f: &mut Fight, ai_idx: usize, knack: &Knack) -> Option<(StepKin
         directions[rand::thread_rng().gen_range(0..directions.len())]
     };
 
-    let onto = (ai_x as i32 + dx, ai_y as i32 + dy);
-    if avoid.iter().any(|&(x, y)| (x as i32, y as i32) == onto) {
-        return None;
-    }
     if !move_entity(f.entities, f.dungeon, ai_idx, dx, dy) {
         return None;
     }
@@ -336,10 +327,11 @@ fn stir(f: &mut Fight, ai_idx: usize) {
 pub fn find_path_step(
     entities: &[Entity],
     dungeon: &Dungeon,
-    (start_x, start_y): (usize, usize),
-    (target_x, target_y): (usize, usize),
+    start_x: usize,
+    start_y: usize,
+    target_x: usize,
+    target_y: usize,
     entity_idx: usize,
-    avoid: &[(usize, usize)],
 ) -> Option<(i32, i32)> {
     use std::collections::{VecDeque, HashSet, HashMap};
     
@@ -356,8 +348,6 @@ pub fn find_path_step(
     
     queue.push_back((start_x, start_y));
     visited.insert((start_x, start_y));
-    // Squares it won't set foot on (fire, for a troll) are as good as already searched
-    visited.extend(avoid.iter().copied().filter(|&sq| sq != (target_x, target_y)));
     
     while let Some((x, y)) = queue.pop_front() {
         if x == target_x && y == target_y {
@@ -443,7 +433,7 @@ pub fn find_path_step(
                 return false;
             }
             let (nx, ny) = (nx as usize, ny as usize);
-            nx < dungeon.width && ny < dungeon.height && dungeon.is_walkable(nx, ny) && !avoid.contains(&(nx, ny)) &&
+            nx < dungeon.width && ny < dungeon.height && dungeon.is_walkable(nx, ny) &&
                 !entities.iter().any(|e| e.is_alive() && e.x == nx && e.y == ny)
         })
 }
@@ -544,7 +534,7 @@ mod tests {
     fn diagonal_target_gets_an_orthogonal_step() {
         let d = dungeon(&["#####", "#...#", "#...#", "#...#", "#####"]);
         let entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
-        let (dx, dy) = find_path_step(&entities, &d, (1, 1), (2, 2), 0, &[]).expect("a step");
+        let (dx, dy) = find_path_step(&entities, &d, 1, 1, 2, 2, 0).expect("a step");
         assert_eq!(dx.abs() + dy.abs(), 1, "step ({dx},{dy}) must be orthogonal");
     }
 
@@ -617,7 +607,7 @@ mod tests {
         // The orc's only way toward the player is diagonal between two walls
         let d = dungeon(&["#####", "#.###", "##.##", "#####"]);
         let mut entities = vec![entity("orc", 1, 1, EntityController::AI), entity("p", 2, 2, EntityController::Player)];
-        assert_eq!(find_path_step(&entities, &d, (1, 1), (2, 2), 0, &[]), None);
+        assert_eq!(find_path_step(&entities, &d, 1, 1, 2, 2, 0), None);
         phase(&mut entities, &d);
         assert_eq!((entities[0].x, entities[0].y), (1, 1));
         assert_eq!(entities[1].current_health, 100);

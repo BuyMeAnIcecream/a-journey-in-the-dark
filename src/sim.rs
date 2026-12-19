@@ -676,18 +676,16 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
 
 /// The smoking sleepers light the square you step off. With a monster next to us that isn't
 /// burning yet, step away so it follows over the flames, unless it's faster than us (it
-/// would get free blows), it throws (it stays put and throws at our back), or we're hurt. A
-/// monster that fears fire won't follow, so it isn't worth leading. Steps to a free square no
-/// monster is next to.
+/// would get free blows), it throws (it stays put and throws at our back), or we're hurt. Steps
+/// to a free square no monster is next to.
 fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::FireTrail)?;
     if hurt {
         return None;
     }
     let around: Vec<_> = monsters_around(g, me.x, me.y).collect();
-    let knack = |m: &crate::entity::Entity| g.object_registry.get_object(&m.object_id);
-    let unlit = around.iter().any(|m| m.statuses.burn.is_none() && !knack(m).and_then(|o| o.fears_fire).unwrap_or(false));
-    let throws = around.iter().any(|m| knack(m).and_then(|o| o.ranged_reach).is_some());
+    let unlit = around.iter().any(|m| m.statuses.burn.is_none());
+    let throws = around.iter().any(|m| g.object_registry.get_object(&m.object_id).and_then(|o| o.ranged_reach).is_some());
     if !unlit || throws || around.iter().any(|m| m.effective_speed() > me.effective_speed()) {
         return None;
     }

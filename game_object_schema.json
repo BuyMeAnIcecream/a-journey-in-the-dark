@@ -299,16 +299,6 @@
       "label": "Charges a dwarf this many squares away (empty: never)"
     },
     {
-      "name": "fears_fire",
-      "field_type": "Option<bool>",
-      "optional": true,
-      "default": "false",
-      "show_for_types": [
-        "character"
-      ],
-      "label": "Fears fire (never steps onto a burning square)"
-    },
-    {
       "name": "description",
       "field_type": "Option<String>",
       "optional": true,

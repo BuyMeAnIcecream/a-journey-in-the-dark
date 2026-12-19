@@ -3318,7 +3318,7 @@ mod tests {
     }
 
 
-    // --- What some monsters do besides swing (ranged_reach, charge_reach, fears_fire) ---
+    // --- What some monsters do besides swing (ranged_reach, charge_reach) ---
 
     fn hurt(g: &GameState, id: &str) -> bool {
         player(g, id).current_health < player(g, id).max_health
@@ -3406,31 +3406,5 @@ mod tests {
         assert!(!hurt(&g, "a"));
     }
 
-    #[test]
-    fn a_troll_waits_for_the_fire_to_burn_down_while_an_orc_walks_through_it() {
-        let mut g = game();
-        g.add_player("a".into());
-        hall(&mut g, &[("a", 5, 2)]);
-        for y in 1..=3 {
-            g.fires.push(crate::items::FireTile { x: 8, y, rounds: 10, damage: 3, burn_rounds: 3, source: None });
-        }
-        foe(&mut g, "troll", "troll", 9, 2, 0);
-        foe(&mut g, "orc", "orc", 9, 1, 0);
-        g.handle_command(&cmd("wait"), "a");
-        assert_eq!(pos(&g, "troll"), (9, 2), "fire all the way across: the troll stays put");
-        assert!(entity(&g, "troll").statuses.burn.is_none());
-        assert_eq!(pos(&g, "orc"), (8, 1));
-        assert!(entity(&g, "orc").statuses.burn.is_some(), "the orc learns the hard way");
-    }
 
-    #[test]
-    fn a_troll_walks_around_fire_when_there_is_a_way() {
-        let mut g = game();
-        g.add_player("a".into());
-        hall(&mut g, &[("a", 5, 2)]);
-        g.fires.push(crate::items::FireTile { x: 8, y: 2, rounds: 10, damage: 3, burn_rounds: 3, source: None });
-        foe(&mut g, "troll", "troll", 9, 2, 0);
-        g.handle_command(&cmd("wait"), "a");
-        assert!([(9, 1), (9, 3)].contains(&pos(&g, "troll")), "round the fire, not into it");
-    }
 }

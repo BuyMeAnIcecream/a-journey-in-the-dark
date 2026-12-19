@@ -627,7 +627,6 @@ gold_max = 9
 xp = 6
 potion_drop_percent = 15
 heavy = true
-fears_fire = true
 [[game_objects.sprites]]
 x = 1
 y = 0

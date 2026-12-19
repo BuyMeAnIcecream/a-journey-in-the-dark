@@ -243,14 +243,6 @@ impl GameObjectSchema {
                 label: Some("Charges a dwarf this many squares away (empty: never)".to_string()),
             },
             FieldSchema {
-                name: "fears_fire".to_string(),
-                field_type: "Option<bool>".to_string(),
-                optional: true,
-                default: Some("false".to_string()),
-                show_for_types: vec!["character".to_string()],
-                label: Some("Fears fire (never steps onto a burning square)".to_string()),
-            },
-            FieldSchema {
                 name: "description".to_string(),
                 field_type: "Option<String>".to_string(),
                 optional: true,
