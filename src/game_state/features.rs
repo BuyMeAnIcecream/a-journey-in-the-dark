@@ -40,6 +40,31 @@ impl GameState {
             }
         }
         self.hide_mimics(0);
+        self.solo_shops = self.features.iter().filter(|f| f.kind == FeatureKind::Shop).count();
+        self.add_party_shops(1, self.scaled_for_party);
+    }
+
+    /// The vending machines a party of `party` gets on top of what a party of `was` had
+    /// (`extra_shops_percent`), each in a room that has no feature yet. A room never gets two,
+    /// so a depth with no empty room left gets fewer.
+    pub(super) fn add_party_shops(&mut self, was: u32, party: u32) {
+        let scaling = &self.party_scaling;
+        let more = scaling.shops(self.solo_shops, party).saturating_sub(scaling.shops(self.solo_shops, was));
+        let mut empty: Vec<usize> = (0..self.dungeon.rooms.len())
+            .filter(|&r| !self.features.iter().any(|f| self.dungeon.rooms[r].contains(f.x, f.y)))
+            .collect();
+        empty.shuffle(&mut rand::thread_rng());
+        let mut placed = 0;
+        for room in empty {
+            if placed == more {
+                break;
+            }
+            if let Some((x, y)) = self.feature_spot(room) {
+                if self.add_feature(FeatureKind::Shop, x, y).is_some() {
+                    placed += 1;
+                }
+            }
+        }
     }
 
     /// Each closed chest from index `from` on is a mimic by `room_features.mimic_percent`.

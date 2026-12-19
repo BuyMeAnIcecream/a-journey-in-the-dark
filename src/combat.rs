@@ -35,6 +35,8 @@ pub struct Fight<'a> {
     pub fires: &'a mut Vec<FireTile>,
     pub messages: Vec<GameMessage>,
     pub kills: Vec<Kill>,
+    /// The depth's `gold_percent`: how much of its usual gold a monster drops here
+    pub gold_percent: u32,
 }
 
 impl<'a> Fight<'a> {
@@ -45,7 +47,7 @@ impl<'a> Fight<'a> {
         consumables: &'a mut Vec<Consumable>,
         fires: &'a mut Vec<FireTile>,
     ) -> Self {
-        Self { entities, dungeon, registry, consumables, fires, messages: Vec::new(), kills: Vec::new() }
+        Self { entities, dungeon, registry, consumables, fires, messages: Vec::new(), kills: Vec::new(), gold_percent: 100 }
     }
 
     /// The messages and kills, once the fight is over
@@ -122,6 +124,41 @@ pub fn skill_blow(f: &mut Fight, attacker: usize, target: usize, power_percent: 
         return false;
     }
     blow(f, attacker, target, power_percent)
+}
+
+/// Add `stacks` of bleeding to `t`, `damage_per_stack` a round each, and set it to last
+/// `rounds` more rounds. Stacks add up; the newest bleed's damage and length win.
+pub fn bleed(f: &mut Fight, t: usize, stacks: u32, damage_per_stack: u32, rounds: u32, source: Option<String>) {
+    if !f.entities[t].is_alive() || stacks == 0 {
+        return;
+    }
+    let bleed = f.entities[t].statuses.bleed.get_or_insert(Bleed { stacks: 0, damage_per_stack, rounds: 0, source: None });
+    bleed.stacks += stacks;
+    bleed.damage_per_stack = damage_per_stack;
+    bleed.rounds = rounds;
+    bleed.source = source;
+    let stacks = bleed.stacks;
+    let label = if stacks > 1 { format!("Bleed x{}", stacks) } else { "Bleed".to_string() };
+    let text = if stacks > 1 {
+        format!("{} is bleeding ({} stacks)", f.name(t), stacks)
+    } else {
+        format!("{} is bleeding", f.name(t))
+    };
+    f.effect("bleeding", text, t, None, Some(&label));
+}
+
+/// `attacker` brings its cleaver down on `target`: one blow, and if it lands, the bleed the
+/// attacker's object gives its chop. Returns true if it landed (a glass of milk can spill it).
+pub fn chop(f: &mut Fight, attacker: usize, target: usize, stacks: u32, damage_per_stack: u32, rounds: u32) -> bool {
+    if !skill_blow(f, attacker, target, 100) {
+        return false;
+    }
+    if f.entities[target].is_alive() {
+        let text = format!("{}'s cleaver bites into {}. That'll need more than a plaster.", f.name(attacker), f.name(target));
+        f.effect("chop", text, target, None, Some("Chop!"));
+        bleed(f, target, stacks, damage_per_stack, rounds, Some(f.entities[attacker].id.clone()));
+    }
+    true
 }
 
 /// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`)
@@ -229,23 +266,7 @@ fn on_hit(f: &mut Fight, a: usize, t: usize, damage: u32, is_crit: bool) {
         // Serrated dagger
         if let Some(h) = items::held(&f.entities[a], reg, Effect::BleedOnHit) {
             if items::roll(h.chance(), items::luck(&f.entities[a], reg)) {
-                let bleed = f.entities[t].statuses.bleed.get_or_insert(Bleed {
-                    stacks: 0,
-                    damage_per_stack: h.damage(),
-                    rounds: 0,
-                    source: source.clone(),
-                });
-                bleed.stacks += 1;
-                bleed.rounds = h.rounds();
-                bleed.source = source.clone();
-                let stacks = bleed.stacks;
-                let label = if stacks > 1 { format!("Bleed x{}", stacks) } else { "Bleed".to_string() };
-                let text = if stacks > 1 {
-                    format!("{} is bleeding ({} stacks)", f.name(t), stacks)
-                } else {
-                    format!("{} is bleeding", f.name(t))
-                };
-                f.effect("bleeding", text, t, None, Some(&label));
+                bleed(f, t, 1, h.damage(), h.rounds(), source.clone());
             }
         }
     }
@@ -407,7 +428,7 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
                 f.consumables.push(Consumable::new(x, y, item.id.clone()));
             }
         }
-        if let Some(pile) = drop_gold(reg, &object_id, x, y) {
+        if let Some(pile) = drop_gold(reg, &object_id, x, y, f.gold_percent) {
             f.consumables.push(pile);
         }
         f.kills.push(Kill { entity_id: f.entities[t].id.clone(), object_id });
@@ -429,9 +450,10 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
         killer.current_health += add;
     }
 
-    // Prospector's pan: a nugget on a free tile next to the monster
+    // Prospector's pan: a nugget on a free tile next to the monster. A pan worth less than a
+    // gold piece a kill drops one that often instead.
     if let Some(h) = items::held(&f.entities[k], reg, Effect::GoldOnKill) {
-        let amount = h.total().max(0.0) as u32;
+        let amount = round_at_random(h.total());
         let gold = reg.get_all_objects().into_iter().find(|o| o.object_type == "gold").map(|o| o.id.clone());
         if let (Some(gold), true) = (gold, amount > 0) {
             let (nx, ny) = free_tile_next_to(f, x, y);
@@ -538,23 +560,34 @@ pub fn end_round(f: &mut Fight) {
     }
 }
 
-/// The gold a dead monster leaves behind: a random amount within its object's gold_min..=gold_max,
-/// as a pile on the tile where it fell. None if it carries no gold or there is no gold object.
+/// The gold a dead monster leaves behind (or a pile of gold holds): a random amount within its
+/// object's gold_min..=gold_max, times the depth's `percent`, as a pile on the tile where it
+/// fell. None if it carries no gold or there is no gold object.
 pub fn drop_gold(
     object_registry: &GameObjectRegistry,
     monster_object_id: &str,
     x: usize,
     y: usize,
+    percent: u32,
 ) -> Option<Consumable> {
     let monster = object_registry.get_object(monster_object_id)?;
     let min = monster.gold_min.unwrap_or(0);
     let max = monster.gold_max.unwrap_or(min).max(min);
-    let amount = rand::thread_rng().gen_range(min..=max);
+    let rolled = rand::thread_rng().gen_range(min..=max);
+    let amount = round_at_random(rolled as f32 * percent as f32 / 100.0);
     if amount == 0 {
         return None;
     }
     let gold = object_registry.random_of_type("gold")?;
     Some(Consumable::gold(x, y, gold.id.clone(), amount))
+}
+
+/// `x` as a whole number, rounded up as often as its fraction says (2.3 is 3 three times in
+/// ten), so on average it comes to `x`
+pub fn round_at_random(x: f32) -> u32 {
+    let x = x.max(0.0);
+    let whole = x.floor();
+    whole as u32 + u32::from(rand::thread_rng().gen_range(0.0..1.0) < x - whole)
 }
 
 #[cfg(test)]
@@ -570,7 +603,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() }
+        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
     }
 
     /// An item object with `effect` and `amount`, and any other numbers set by `more`
@@ -915,6 +948,21 @@ mod tests {
         w.give("dwarf", "flake", 3);
         w.fight(|f| melee(f, 1, 0));
         assert_eq!(w.get("o").effective_speed(), 75);
+    }
+
+    #[test]
+    fn a_pan_worth_a_quarter_of_a_gold_piece_drops_a_one_gold_nugget_every_fourth_kill() {
+        let objects = vec![item("pan", Effect::GoldOnKill, 0.25, |_| {})];
+        let nuggets: Vec<u32> = (0..2000)
+            .filter_map(|_| {
+                let mut w = World::new(objects.clone(), vec![dwarf(2, 2), orc("o", 3, 2, 5)]);
+                w.give("dwarf", "pan", 1);
+                w.fight(|f| melee(f, 0, 1));
+                w.consumables.iter().find(|c| c.amount > 0).map(|c| c.amount)
+            })
+            .collect();
+        assert!(nuggets.iter().all(|&n| n == 1), "one gold each");
+        assert!((400..600).contains(&nuggets.len()), "about 500 of 2000 kills, got {}", nuggets.len());
     }
 
     #[test]

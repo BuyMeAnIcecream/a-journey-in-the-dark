@@ -20,6 +20,9 @@
 // in its own colour right after the blow that caused it: burns, bleeds, blasts, zaps, quills,
 // frost, a canary's save, a tooth's heal, an item picked up. A glass of milk's spilled blow
 // still lunges but lands as "Spilled!" with no flash.
+//
+// A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
+// dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -41,12 +44,14 @@
     const BLAST_MS = 380;
     const BOLT_MS = 220;
     const FROST_MS = 500;
+    const RUBBLE_MS = 600;
     // How each effect's words look. `plus`: a heal, shown as +N. `big`: a bigger word.
     const EFFECT_STYLE = {
         burn: { color: '#ff9a3c' },
         ignite: { color: '#ff9a3c' },
         bleed: { color: '#ff4d5e' },
         bleeding: { color: '#ff4d5e' },
+        chop: { color: '#ff4d5e', big: true },
         blast: { color: '#ffb347' },
         explosion: { color: '#ffcf5c', big: true },
         zap: { color: '#9fd8ff' },
@@ -56,8 +61,14 @@
         heal: { color: '#7fe08a', plus: true },
         item: { color: '#ffd23f' },
         wake: { color: '#ffe680', big: true },
+        aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
+        crumble: { color: '#e6bdb4', big: true },
     };
+
+    const STONE_LIFT_PX = 6;     // how high a thrown stone arcs
+    const STONE = '#9a9388';
+    const STONE_LIGHT = '#c9c2b4';
 
     const LUNGE_PX = 8;
     const LUNGE_TILT = 0.21;     // radians, about 12 degrees
@@ -129,6 +140,8 @@
                 spilled: m.effect === 'spilled',
                 floatText: m.float_text || null,
                 start: scheduled ? scheduled.start : landing ? landingAt : start,
+                // A throw: where the stone flies from, and how long it's in the air
+                stone: scheduled && scheduled.flight ? { from: scheduled.from, flight: scheduled.flight } : null,
             };
             blows.push(blow);
             // When it lands, so what it set off can follow it (addEffects), and its sound with it
@@ -141,9 +154,10 @@
     }
 
     // Queue what items did, in message order: each right after the blow before it (or now),
-    // a beat apart. Call after add() has scheduled those blows. Returns true if any.
-    function addEffects(messages) {
-        let cursor = Math.max(now(), notBefore);
+    // a beat apart, and none before `from`. Call after add() has scheduled those blows.
+    // Returns true if any.
+    function addEffects(messages, from = 0) {
+        let cursor = Math.max(now(), from, notBefore);
         let last = -Infinity;
         let added = false;
         for (const m of messages || []) {
@@ -209,8 +223,26 @@
         return added;
     }
 
+    // When the blow lands: as a landing body arrives, halfway through a lunge, or as a thrown
+    // stone (let go halfway through the lunge) gets there
     function contactTime(b) {
-        return b.landing ? b.start : b.start + LUNGE_MS * CONTACT;
+        if (b.landing) return b.start;
+        return b.start + LUNGE_MS * CONTACT + (b.stone ? b.stone.flight : 0);
+    }
+
+    // A thrown stone on its way: a small pebble arcing from the thrower to where it lands
+    function drawStone(ctx, toScreen, tile, b, t) {
+        const thrown = b.start + LUNGE_MS * CONTACT;
+        const u = (t - thrown) / b.stone.flight;
+        if (u < 0 || u >= 1) return;
+        const a = toScreen(b.stone.from.x, b.stone.from.y);
+        const z = toScreen(b.pos.x, b.pos.y);
+        const x = Math.round(a.x + (z.x - a.x) * u + tile / 2);
+        const y = Math.round(a.y + (z.y - a.y) * u + tile / 2 - Math.sin(Math.PI * u) * STONE_LIFT_PX);
+        ctx.fillStyle = STONE;
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.fillStyle = STONE_LIGHT;
+        ctx.fillRect(x - 1, y - 1, 1, 1);
     }
 
     function endTime(b) {
@@ -275,6 +307,7 @@
     // toScreen(x, y) gives a map square's top-left corner on the canvas.
     function drawOverlays(ctx, toScreen, tile, t = now()) {
         for (const b of blows) {
+            if (b.stone) drawStone(ctx, toScreen, tile, b, t);
             const u0 = t - contactTime(b);
             if (u0 < 0) continue;
             const { x, y } = toScreen(b.pos.x, b.pos.y);
@@ -320,7 +353,7 @@
     }
 
     // The pictures that go with item effects: a blast's ring, a lightning bolt, a ring of frost,
-    // canary feathers, and dust where item damage killed
+    // canary feathers, rubble from a wall punched through, and dust where item damage killed
     function drawEffects(ctx, toScreen, tile, t) {
         for (const e of effects) {
             const u0 = t - e.start;
@@ -372,6 +405,22 @@
                     const r = 6 + u * tile * 1.3;
                     ctx.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r) - 1, 2, 2);
                 }
+            } else if (e.kind === 'crumble' && u0 < RUBBLE_MS) {
+                // Chips of stone flying out of the broken wall and falling, with a cloud of grit
+                const u = u0 / RUBBLE_MS;
+                ctx.globalAlpha = 1 - u;
+                for (let i = 0; i < 10; i++) {
+                    const a = (i / 10) * Math.PI * 2 + 0.3;
+                    const r = 3 + u * tile * 0.7;
+                    ctx.fillStyle = i % 3 ? '#a6667e' : '#e6bdb4';
+                    const s = i % 2 ? 3 : 2;
+                    ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
+                }
+                ctx.globalAlpha = 0.5 * (1 - u);
+                ctx.fillStyle = '#b8b0a0';
+                ctx.beginPath();
+                ctx.arc(cx, cy, 5 + u * tile * 0.5, 0, Math.PI * 2);
+                ctx.fill();
             } else if (e.kind === 'canary' && u0 < LEVEL_MS) {
                 // Yellow feathers drifting down
                 const u = u0 / LEVEL_MS;
@@ -395,6 +444,23 @@
             }
             ctx.restore();
         }
+    }
+
+    // Where an effect's word sits, `rise` above its square, or null to skip it. A word that
+    // popped while another was still rising sits a row above it. A monster can start a fight
+    // from one square past the view's edge, so its "!" (spotting you, or waking) is kept inside
+    // the view, on its side, to show where the fight comes from; one further off is someone
+    // else's fight, far away.
+    function wordSpot(e, toScreen, tile, rise) {
+        const { x, y } = toScreen(e.pos.x, e.pos.y);
+        const spot = { x: x + tile / 2, y: y + 4 - rise - e.row * 12 };
+        if (e.kind !== 'aggro' && e.kind !== 'wake') return spot;
+        const nearView = x > -2 * tile && x < VIEW_PX + tile && y > -2 * tile && y < VIEW_PX + tile;
+        if (!nearView) return null;
+        return {
+            x: Math.min(Math.max(spot.x, 8), VIEW_PX - 8),
+            y: Math.min(Math.max(spot.y, 16), VIEW_PX - 2),
+        };
     }
 
     // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
@@ -433,17 +499,16 @@
         for (const e of effects) {
             const u0 = t - e.start;
             if (u0 < 0 || u0 >= EFFECT_MS || !e.text) continue;
-            const { x, y } = toScreen(e.pos.x, e.pos.y);
             const u = u0 / EFFECT_MS;
             const rise = 14 * Math.sin(u * Math.PI / 2);
+            const spot = wordSpot(e, toScreen, tile, rise);
+            if (!spot) continue;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
             ctx.font = e.big ? 'bold 13px monospace' : 'bold 11px monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
-            // A word or number that popped while another was still rising sits a row above it
-            const lift = e.row * 12;
-            outlined(e.text, snap(x + tile / 2), snap(y + 4 - rise - lift), e.color);
+            outlined(e.text, snap(spot.x), snap(spot.y), e.color);
             ctx.restore();
         }
 

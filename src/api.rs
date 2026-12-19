@@ -65,6 +65,9 @@ pub struct EntityData {
     /// Knocked silly by a skill: it loses its next action
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stunned: bool,
+    /// A monster whose chop is ready: its next blow leaves a dwarf bleeding, and its cleaver glints
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chop_ready: bool,
     /// The skill this dwarf has learned (left out until they learn one)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<crate::entity::Skill>,
@@ -139,6 +142,9 @@ pub struct GameUpdate {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub map: Option<Vec<Vec<TileData>>>,
     pub map_version: u32,
+    /// Changes to this map since it was made (walls punched through): the map comes again
+    /// with each, but it's still the same depth
+    pub map_edits: u32,
     pub entities: Vec<EntityData>,  // All entities (player + AI)
     pub consumables: Vec<ConsumableData>,  // All consumables on the map
     pub chests: Vec<ChestData>,  // All chests on the map
@@ -155,6 +161,10 @@ pub struct GameUpdate {
     pub height: usize,
     pub messages: Vec<GameMessage>,  // Game messages (combat, level events, system)
     pub stairs_position: Option<(usize, usize)>,  // Position of stairs (goal)
+    /// Walls with a sealed alcove behind them, which a dwarf can punch through. The client
+    /// draws cracks on them; what lies behind stays rock on the map until one is opened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cracked_walls: Vec<(usize, usize)>,
     /// Which level the party is on (from 1), the last one, and the current one's name
     pub level: u32,
     pub final_level: u32,
@@ -218,6 +228,8 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 chilled: entity.statuses.chill.is_some(),
                 asleep: entity.asleep,
                 stunned: entity.statuses.stunned,
+                chop_ready: !entity.asleep && entity.cooldowns.chop == 0
+                    && game.object_registry.get_object(&entity.object_id).is_some_and(|o| o.chop_cooldown.is_some()),
                 skill: entity.skill,
                 toss_cooldown: entity.cooldowns.toss,
                 slam_cooldown: entity.cooldowns.slam,
@@ -291,6 +303,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
     GameUpdate {
         map,
         map_version: game.map_version,
+        map_edits: game.map_edits,
         entities,
         consumables,
         chests,
@@ -301,6 +314,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         height: game.dungeon.height,
         messages: Vec::new(),
         stairs_position: game.stairs_position,
+        cracked_walls: game.dungeon.secrets.iter().map(|s| s.wall).collect(),
         level: game.level,
         final_level: game.final_level(),
         level_name: game.level_name(),
@@ -424,7 +438,7 @@ pub async fn generate_map_endpoint(
 /// Send the current state and `messages` to every client in the room. The map goes along
 /// only if it changed since the last broadcast (a new depth); otherwise clients keep theirs.
 fn broadcast_state(game: &mut GameState, tx: &Tx, messages: Vec<GameMessage>) {
-    let include_map = game.map_version != game.map_version_broadcast;
+    let include_map = (game.map_version, game.map_edits) != game.map_broadcast;
     let mut update = game_state_to_update(game, include_map);
     update.messages = messages;
     // Each monster phase is played once, by the broadcast right after it
@@ -433,7 +447,7 @@ fn broadcast_state(game: &mut GameState, tx: &Tx, messages: Vec<GameMessage>) {
         crate::recorder::state(game, &json);
         let _ = tx.send(json);
     }
-    game.map_version_broadcast = game.map_version;
+    game.map_broadcast = (game.map_version, game.map_edits);
 }
 
 /// The full state, map included, for one client (on joining, or when it asks to resync).

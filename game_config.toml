@@ -88,6 +88,44 @@ sprite_sheet = "halls.png"
 x = 6
 y = 2
 
+[[game_objects]]
+id = "crack_face"
+name = "Cracked wall, face"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "halls.png"
+[[game_objects.sprites]]
+x = 4
+y = 3
+
+[[game_objects.sprites]]
+x = 5
+y = 3
+
+[[game_objects.sprites]]
+x = 6
+y = 3
+
+[[game_objects]]
+id = "crack_top"
+name = "Cracked wall, top"
+object_type = "decor"
+walkable = false
+monster = false
+sprite_sheet = "halls.png"
+[[game_objects.sprites]]
+x = 4
+y = 4
+
+[[game_objects.sprites]]
+x = 5
+y = 4
+
+[[game_objects.sprites]]
+x = 6
+y = 4
+
 
 [[game_objects]]
 id = "floor_stone"
@@ -482,44 +520,64 @@ gold_max = 5
 xp = 3
 potion_drop_percent = 15
 [[game_objects.sprites]]
-x = 0
-y = 0
-
-[[game_objects.sprites]]
 x = 1
 y = 0
 
 
 [[game_objects]]
-id = "week_ork"
-name = "Orc squire"
+id = "orc_butcher"
+name = "Orc butcher"
 object_type = "character"
 walkable = false
-health = 20
+health = 32
+sprite_sheet = "orcs.png"
+light_color = "#FF4A1C"
+light_radius = 1.8
+light_intensity = 1.0
+monster = true
+attack = 10
+defense = 5
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 0.8
+gold_min = 2
+gold_max = 5
+xp = 3
+potion_drop_percent = 15
+chop_cooldown = 4
+chop_bleed_stacks = 2
+chop_bleed_damage = 1
+chop_bleed_rounds = 3
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
+id = "goblin_slinger"
+name = "Goblin slinger"
+object_type = "character"
+walkable = false
+health = 14
 attack = 5
 monster = true
 sprite_sheet = "orcs.png"
 light_color = "#FF4A1C"
 light_radius = 1.4
 light_intensity = 0.8
-defense = 3
+defense = 1
 healing_power = 0
 attack_spread_percent = 20
 crit_chance_percent = 10
 crit_damage_percent = 200
-speed = 1.1
+speed = 0.9
 gold_min = 1
-gold_max = 2
-xp = 1
+gold_max = 3
+xp = 2
 potion_drop_percent = 15
-[[game_objects.sprites]]
-x = 2
-y = 0
-
-[[game_objects.sprites]]
-x = 3
-y = 0
-
+ranged_reach = 4
 [[game_objects.sprites]]
 x = 4
 y = 0
@@ -546,6 +604,7 @@ speed = 0.9
 xp = 10
 potion_drop_percent = 15
 heavy = true
+charge_reach = 4
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -589,7 +648,7 @@ healing_power = 0
 attack_spread_percent = 20
 crit_chance_percent = 10
 crit_damage_percent = 200
-speed = 0.6
+speed = 0.7
 gold_min = 4
 gold_max = 9
 xp = 6
@@ -1022,9 +1081,9 @@ y = 0
 [game_objects.item]
 effect = "gold_on_kill"
 rarity = "common"
-amount = 4.0
-per_stack = 4.0
-description = "Monsters drop a gold nugget when they die. Nobody asks where they kept it."
+amount = 0.3
+per_stack = 0.3
+description = "Monsters sometimes drop a gold nugget when they die. Nobody asks where they kept it."
 
 
 [[game_objects]]
@@ -1215,6 +1274,7 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
+gold_percent = 195
 tree_percent = 8
 giant_percent = 25
 bush_percent = 12
@@ -1230,11 +1290,12 @@ chest_count = 3
 extra_corridors = 2
 wide_corridor_percent = 33
 alcoves = 3
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "week_ork", "giant_rat",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
+allowed_monsters = [ "orc", "goblin_slinger", "giant_rat",]
 
 [[levels]]
 level_number = 2
+gold_percent = 140
 tree_percent = 9
 giant_percent = 30
 bush_percent = 14
@@ -1250,11 +1311,12 @@ chest_count = 3
 extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
+allowed_monsters = [ "orc_butcher", "goblin_slinger", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
+gold_percent = 78
 tree_percent = 10
 giant_percent = 35
 bush_percent = 16
@@ -1270,8 +1332,8 @@ chest_count = 4
 extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
-alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "giant_rat", "troll",]
+alcove_contents = [ "gold", "lesser_potion", "giant_rat", "chest_wood",]
+allowed_monsters = [ "orc_butcher", "goblin_slinger", "giant_rat", "troll",]
 boss = "orc_warchief"
 
 
@@ -1279,14 +1341,15 @@ boss = "orc_warchief"
 extra_monsters_percent = 60
 extra_health_percent = 20
 extra_chests_percent = 75
+extra_shops_percent = 50
 
 [room_features]
 percent = 85
 shop_weight = 2
 gamble_weight = 2
 shrine_weight = 1
-anvil_weight = 2
-dummy_weight = 2
+anvil_weight = 1
+dummy_weight = 1
 dummy_price = 20
 mimic_percent = 20
 shop_items = 3

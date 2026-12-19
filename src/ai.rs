@@ -18,6 +18,10 @@ pub enum StepKind {
     Ram,
     /// The action a stunned monster lost: it stands there seeing stars
     Stunned,
+    /// A stone from a goblin slinger, from its square to the dwarf it hit
+    Shoot,
+    /// A monster's charge (the Warchief's): a straight run up to a dwarf, who it then hits
+    Charge,
 }
 
 /// One monster action, as it happened, so clients can play a round step by step instead
@@ -114,7 +118,7 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
                 break;
             }
             let from = [f.entities[ai_idx].x, f.entities[ai_idx].y];
-            if let Some((kind, to)) = take_ai_action(f, ai_idx) {
+            for (kind, from, to) in take_ai_action(f, ai_idx, from) {
                 steps.push(MonsterStep {
                     entity_id: f.entities[ai_idx].id.clone(),
                     kind,
@@ -125,15 +129,165 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
                 });
             }
         }
+        // A round of its own went by, so the chop comes back after that many of them, and the
+        // cleaver glints for the whole of the dwarves' turn before it lands
+        let cooldowns = &mut f.entities[ai_idx].cooldowns;
+        cooldowns.chop = cooldowns.chop.saturating_sub(1);
     }
 
     steps
 }
 
-/// One action for the AI entity at `ai_idx`: attack an adjacent player, step toward a player
-/// in range, or wander. Returns what it did and the tile it moved to or hit, or None if it
-/// ended up doing nothing (blocked).
-fn take_ai_action(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])> {
+/// What a monster does besides walking up and swinging, from its object
+#[derive(Default)]
+struct Knack {
+    /// Throws at a dwarf this far away, and steps back from one next to it (0: never)
+    ranged_reach: usize,
+    /// Runs down a dwarf this far away in a straight line (0: never)
+    charge_reach: usize,
+    /// Its chop, if it has one
+    chop: Option<Chop>,
+}
+
+/// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's used
+#[derive(Clone, Copy)]
+struct Chop {
+    cooldown: u32,
+    stacks: u32,
+    damage: u32,
+    rounds: u32,
+}
+
+fn knack(f: &Fight, idx: usize) -> Knack {
+    let Some(o) = f.registry.get_object(&f.entities[idx].object_id) else { return Knack::default() };
+    Knack {
+        ranged_reach: o.ranged_reach.unwrap_or(0) as usize,
+        charge_reach: o.charge_reach.unwrap_or(0) as usize,
+        chop: o.chop_cooldown.map(|cooldown| Chop {
+            cooldown,
+            stacks: o.chop_bleed_stacks.unwrap_or(1),
+            damage: o.chop_bleed_damage.unwrap_or(1),
+            rounds: o.chop_bleed_rounds.unwrap_or(3),
+        }),
+    }
+}
+
+/// Monster `ai_idx` hits dwarf `t` next to it: a chop if it has one ready, else a plain swing
+fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
+    match knack(f, ai_idx).chop.filter(|_| f.entities[ai_idx].cooldowns.chop == 0) {
+        Some(c) => {
+            combat::chop(f, ai_idx, t, c.stacks, c.damage, c.rounds);
+            // Ticked down at the end of this round too, so it's ready again after `cooldown` rounds
+            f.entities[ai_idx].cooldowns.chop = c.cooldown;
+        }
+        None => combat::melee(f, ai_idx, t),
+    }
+}
+
+/// One action for the AI entity at `ai_idx`, standing at `at`: what it did, as (kind, from,
+/// to) parts. A slinger throws at a dwarf in its line of fire, or steps back from one next to
+/// it; a charger runs down a dwarf in a straight line and hits them, two parts of one action.
+/// Otherwise it attacks an adjacent player, steps toward a player in range, or wanders. Empty
+/// if it ended up doing nothing (blocked).
+fn take_ai_action(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Vec<(StepKind, [usize; 2], [usize; 2])> {
+    let knack = knack(f, ai_idx);
+    if knack.ranged_reach > 0 {
+        if let Some(to) = back_off(f, ai_idx) {
+            return vec![(StepKind::Move, at, to)];
+        }
+        if let Some(t) = dwarf_in_line(f, ai_idx, 2..=knack.ranged_reach, false) {
+            // A thrown stone is a blow like any other, so the dwarf's items answer it
+            combat::skill_blow(f, ai_idx, t, 100);
+            return vec![(StepKind::Shoot, at, [f.entities[t].x, f.entities[t].y])];
+        }
+    }
+    if knack.charge_reach > 0 {
+        if let Some(t) = dwarf_in_line(f, ai_idx, 2..=knack.charge_reach, true) {
+            return charge(f, ai_idx, t, at);
+        }
+    }
+    walk_or_swing(f, ai_idx).map(|(kind, to)| (kind, at, to)).into_iter().collect()
+}
+
+/// The nearest living dwarf a straight line away (any of the 8 ways, or only the 4 straight
+/// ones if `straight`), at a distance in `reach`, with nothing between: no wall, nothing
+/// solid, nobody standing there
+fn dwarf_in_line(f: &Fight, ai_idx: usize, reach: std::ops::RangeInclusive<usize>, straight: bool) -> Option<usize> {
+    let (x, y) = (f.entities[ai_idx].x, f.entities[ai_idx].y);
+    (0..f.entities.len())
+        .filter(|&i| f.entities[i].controller == EntityController::Player && f.entities[i].is_alive())
+        .filter_map(|i| {
+            let (dx, dy) = (f.entities[i].x as i64 - x as i64, f.entities[i].y as i64 - y as i64);
+            let in_line = if straight { dx == 0 || dy == 0 } else { dx == 0 || dy == 0 || dx.abs() == dy.abs() };
+            let distance = dx.abs().max(dy.abs()) as usize;
+            if !in_line || !reach.contains(&distance) {
+                return None;
+            }
+            let (sx, sy) = (dx.signum(), dy.signum());
+            let clear = (1..distance as i64).all(|k| {
+                let (cx, cy) = ((x as i64 + sx * k) as usize, (y as i64 + sy * k) as usize);
+                f.dungeon.is_walkable(cx, cy) && !f.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (cx, cy))
+            });
+            clear.then_some((distance, i))
+        })
+        .min()
+        .map(|(_, i)| i)
+}
+
+/// A slinger with a dwarf right next to it (diagonals too) steps back to a free square no
+/// dwarf stands next to, the one furthest from them. None if there's no dwarf next to it or
+/// nowhere to go: then it fights.
+fn back_off(f: &mut Fight, ai_idx: usize) -> Option<[usize; 2]> {
+    let (x, y) = (f.entities[ai_idx].x, f.entities[ai_idx].y);
+    let dwarves: Vec<(usize, usize)> = f.entities.iter()
+        .filter(|e| e.controller == EntityController::Player && e.is_alive())
+        .map(|e| (e.x, e.y))
+        .collect();
+    let nearest = |sx: usize, sy: usize| dwarves.iter().map(|&(px, py)| px.abs_diff(sx).max(py.abs_diff(sy))).min().unwrap_or(usize::MAX);
+    if nearest(x, y) > 1 {
+        return None;
+    }
+    let (dx, dy) = [(0, -1), (0, 1), (-1, 0), (1, 0)].into_iter()
+        .filter_map(|(dx, dy): (i32, i32)| {
+            let (nx, ny) = (x.checked_add_signed(dx as isize)?, y.checked_add_signed(dy as isize)?);
+            let free = f.dungeon.is_walkable(nx, ny) && !f.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (nx, ny));
+            (free && nearest(nx, ny) >= 2).then_some((nearest(nx, ny), (dx, dy)))
+        })
+        .max_by_key(|&(distance, _)| distance)?
+        .1;
+    if !move_entity(f.entities, f.dungeon, ai_idx, dx, dy) {
+        return None;
+    }
+    combat::stepped_onto(f, ai_idx);
+    Some([f.entities[ai_idx].x, f.entities[ai_idx].y])
+}
+
+/// The charger at `ai_idx` runs straight at dwarf `t` to the square in front of them, catching
+/// fire on any burning square it crosses, and hits them if it's still standing
+fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<(StepKind, [usize; 2], [usize; 2])> {
+    let target = [f.entities[t].x, f.entities[t].y];
+    let (sx, sy) = ((target[0] as i32 - at[0] as i32).signum(), (target[1] as i32 - at[1] as i32).signum());
+    let run = at[0].abs_diff(target[0]).max(at[1].abs_diff(target[1])) - 1;
+    for _ in 0..run {
+        if !f.entities[ai_idx].is_alive() || !move_entity(f.entities, f.dungeon, ai_idx, sx, sy) {
+            break;
+        }
+        combat::stepped_onto(f, ai_idx);
+    }
+    let landed = [f.entities[ai_idx].x, f.entities[ai_idx].y];
+    let mut parts = vec![(StepKind::Charge, at, landed)];
+    let next_to = landed[0].abs_diff(target[0]) + landed[1].abs_diff(target[1]) == 1;
+    if f.entities[ai_idx].is_alive() && next_to {
+        strike(f, ai_idx, t);
+        parts.push((StepKind::Attack, landed, target));
+    }
+    parts
+}
+
+/// The plain monster's action: attack an adjacent player, step toward a player in range, or
+/// wander. Returns what it did and the tile it moved to or hit, or None if it ended up doing
+/// nothing (blocked).
+fn walk_or_swing(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])> {
     // Player positions for the AI to chase. Taken per action, since a player may have
     // died to this monster's previous action.
     let player_positions: Vec<(usize, usize)> = f.entities
@@ -168,7 +322,7 @@ fn take_ai_action(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])
             let target_idx = f.entities.iter().position(|e| {
                 e.x == target_x && e.y == target_y && e.is_alive() && e.controller == EntityController::Player
             })?;
-            combat::melee(f, ai_idx, target_idx);
+            strike(f, ai_idx, target_idx);
             return Some((StepKind::Attack, [target_x, target_y]));
         }
         // Use pathfinding to find the best move towards player.
@@ -387,7 +541,7 @@ mod tests {
         let tiles = rows.iter()
             .map(|r| r.chars().map(|c| Tile::new(c != '#', 0, 0)).collect())
             .collect();
-        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default() }
+        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
     }
 
     fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {

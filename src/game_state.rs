@@ -9,7 +9,7 @@ use crate::consumable::Consumable;
 use crate::chest::Chest;
 use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
-use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
+use crate::map_generator::{AlcoveFind, GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
@@ -91,10 +91,13 @@ pub struct GameState {
     pub current_turn: u32,
     /// A party wipe was seen and a restart is scheduled
     pub restart_pending: bool,
-    /// Bumped whenever a new map is generated; clients only get the map when it changes
+    /// Bumped whenever a new map is generated (a new depth, or starting over)
     pub map_version: u32,
-    /// The last map version broadcast to all clients
-    pub map_version_broadcast: u32,
+    /// Bumped whenever a square of this map changes (a wall punched through). Clients get the
+    /// map again when this or `map_version` changes; only `map_version` means a new depth.
+    pub map_edits: u32,
+    /// The map version and edits last broadcast to all clients
+    pub map_broadcast: (u32, u32),
     /// Most players this game takes (1 = solo)
     pub capacity: usize,
     /// Rejoin token -> player ID
@@ -142,6 +145,8 @@ pub struct GameState {
     solo_monsters: usize,
     /// Chests this depth was built with, for one dwarf
     solo_chests: usize,
+    /// Vending machines this depth was furnished with, for one dwarf
+    solo_shops: usize,
     /// The party size this depth's monsters are scaled for
     scaled_for_party: u32,
     /// Tiles on fire (from the smoking sleepers)
@@ -190,13 +195,13 @@ impl GameState {
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
         let statue_depth = pick_statue_depth(&levels);
-        let GeneratedMap { dungeon, monsters, consumables, chests, stairs } =
+        let GeneratedMap { dungeon, monsters, chests, stairs } =
             MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), statue_depth == Some(1));
 
         let mut game = Self {
             dungeon,
             entities: monsters,
-            consumables,
+            consumables: Vec::new(),
             chests,
             features: Vec::new(),
             tile_registry,
@@ -209,7 +214,8 @@ impl GameState {
             current_turn: 1,
             restart_pending: false,
             map_version: 1,
-            map_version_broadcast: 1,
+            map_edits: 0,
+            map_broadcast: (1, 0),
             capacity: usize::MAX,
             sessions: HashMap::new(),
             away: HashSet::new(),
@@ -231,6 +237,7 @@ impl GameState {
             monsters_on_show: false,
             solo_monsters: 0,
             solo_chests: 0,
+            solo_shops: 0,
             scaled_for_party: 1,
             fires: Vec::new(),
         };
@@ -261,6 +268,11 @@ impl GameState {
         self.levels.iter().find(|l| l.level_number == n)
     }
 
+    /// How much of their usual gold monsters drop on this depth (see `LevelConfig::gold_percent`)
+    pub fn gold_percent(&self) -> u32 {
+        self.level_config(self.level).map_or(100, |l| l.gold_percent)
+    }
+
     /// The last depth: the highest one in the config, or 1 if there are none.
     pub fn final_level(&self) -> u32 {
         self.levels.iter().map(|l| l.level_number).max().unwrap_or(1)
@@ -277,8 +289,18 @@ impl GameState {
         self.level_config(self.level).and_then(|l| l.name.clone())
     }
 
-    /// Apply one command from `player_id` and return what happened, for everyone's log.
+    /// Apply one command from `player_id` and return what happened, for everyone's log. A
+    /// monster that pulls a dwarf into a fight gets a "!" over it, so the player sees why their
+    /// dwarf stopped walking, and at what.
     pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
+        let fighting_before = self.dwarves_in_fight();
+        let mut messages = self.apply_command(cmd, player_id);
+        let spotting = self.monsters_spotting(&fighting_before, &messages);
+        messages.extend(spotting);
+        messages
+    }
+
+    fn apply_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
         use PlayerCommand::*;
         // Leaving and inviting work whatever is going on: mid-fight, dead, after a win
         match *cmd {
@@ -351,6 +373,9 @@ impl GameState {
             (e.x, e.y) == (x, y) && e.is_alive() && e.controller == EntityController::AI
         }) {
             messages.extend(self.player_attacks(idx, target));
+            true
+        } else if let Some(secret) = self.dungeon.secret_at(x, y) {
+            messages.push(self.punch_through(idx, secret));
             true
         } else {
             self.move_entity(idx, dx, dy);
@@ -434,11 +459,40 @@ impl GameState {
         Some(GameMessage::level_event("Chest opened!".to_string()))
     }
 
+    /// Player `idx` punches through the cracked wall of sealed alcove `i`. The alcove opens
+    /// (everyone gets the new map) and whatever waited in it is there: a monster still asleep,
+    /// a chest, gold or a potion.
+    fn punch_through(&mut self, idx: usize, i: usize) -> GameMessage {
+        let room = self.dungeon.open_secret(i);
+        self.map_edits += 1;
+        let id = format!("alcove_{}_{}", room.wall.0, room.wall.1);
+        let found = room.contents.as_deref().map_or(AlcoveFind::Nothing, |contents| {
+            MapGenerator::fill_alcove(&self.object_registry, contents, room.middle, &id, self.gold_percent())
+        });
+        match found {
+            AlcoveFind::Monster(sleeper) => self.entities.push(*sleeper),
+            AlcoveFind::Chest(chest) => {
+                self.dungeon.blocked.insert((chest.x, chest.y));
+                self.chests.push(chest);
+            }
+            AlcoveFind::Loot(loot) => self.consumables.push(loot),
+            AlcoveFind::Nothing => {}
+        }
+        let name = self.entities[idx].display_name(&self.object_registry);
+        let mut message = GameMessage::effect("crumble", format!("{name} punches through a cracked wall. Who needs doors?"),
+            name, self.entities[idx].id.clone(), [room.wall.0, room.wall.1]);
+        message.float_text = Some("CRUNCH".into());
+        message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
+        message
+    }
+
     /// Player `idx` hits monster `target`, and their items go off. Kills count toward the run,
     /// give every living dwarf their XP, and win the game if one was the boss.
     fn player_attacks(&mut self, idx: usize, target: usize) -> Vec<GameMessage> {
         let dropped_from = self.consumables.len();
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         combat::melee(&mut fight, idx, target);
         let (mut messages, kills) = fight.finish();
         self.spread_drops(dropped_from);
@@ -511,15 +565,54 @@ impl GameState {
             .is_some_and(|i| self.monster_within_range(self.entities[i].x, self.entities[i].y))
     }
 
-    /// Whether a living monster is within AGGRO_RANGE of (x, y). A sleeping one only counts
-    /// once it's about to wake (hurt, or a dwarf right next to it): walking past an alcove isn't
-    /// a fight, but nobody gets free blows on a sleeper while a fight elsewhere holds up the round.
+    /// Whether a living monster is within AGGRO_RANGE of (x, y)
     fn monster_within_range(&self, x: usize, y: usize) -> bool {
-        self.entities.iter().any(|m| {
-            let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
-            m.controller == EntityController::AI && m.is_alive()
-                && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
-        })
+        self.entities.iter().any(|m| Self::threatens(m, x, y))
+    }
+
+    /// Whether `m` is a living monster close enough to (x, y) to fight there. A sleeping one
+    /// only counts once it's about to wake (hurt, or a dwarf right next to it): walking past an
+    /// alcove isn't a fight, but nobody gets free blows on a sleeper while a fight elsewhere
+    /// holds up the round.
+    fn threatens(m: &Entity, x: usize, y: usize) -> bool {
+        let range = if m.asleep && !m.is_hurt() { WAKE_RANGE } else { AGGRO_RANGE };
+        m.controller == EntityController::AI && m.is_alive()
+            && m.x.abs_diff(x).max(m.y.abs_diff(y)) <= range
+    }
+
+    /// The living dwarves who are in a fight right now
+    fn dwarves_in_fight(&self) -> Vec<String> {
+        self.entities.iter()
+            .filter(|e| e.controller == EntityController::Player && self.in_fight(&e.id))
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
+    /// A "!" over each awake monster that has a dwarf in a fight who wasn't in one before
+    /// (`fighting_before`), once per monster. A sleeper gets its "!" when it wakes
+    /// (`Fight::wake`), so one that woke in this command's `messages` doesn't get a second.
+    fn monsters_spotting(&self, fighting_before: &[String], messages: &[GameMessage]) -> Vec<GameMessage> {
+        let mut spotted: Vec<&String> = messages.iter()
+            .filter(|m| m.effect.as_deref() == Some("wake"))
+            .filter_map(|m| m.target_id.as_ref())
+            .collect();
+        let mut marks = Vec::new();
+        for dwarf_id in self.dwarves_in_fight().iter().filter(|d| !fighting_before.contains(d)) {
+            let Some(d) = self.living_player(dwarf_id) else { continue };
+            let dwarf = &self.entities[d];
+            for m in &self.entities {
+                if m.asleep || spotted.contains(&&m.id) || !Self::threatens(m, dwarf.x, dwarf.y) {
+                    continue;
+                }
+                spotted.push(&m.id);
+                let name = m.display_name(&self.object_registry);
+                let text = format!("{name} spots {}!", dwarf.display_name(&self.object_registry));
+                let mut message = GameMessage::effect("aggro", text, name, m.id.clone(), [m.x, m.y]);
+                message.float_text = Some("!".into());
+                marks.push(message);
+            }
+        }
+        marks
     }
 
     /// Living dwarves who are connected: the ones whose moves the game waits on or counts.
@@ -564,7 +657,9 @@ impl GameState {
         let standing = self.living_players();
         let dropped_from = self.consumables.len();
         let on_show = self.monsters_on_show;
+        let gold_percent = self.gold_percent();
         let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        fight.gold_percent = gold_percent;
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
         let steps = if on_show { stand_still(&mut fight) } else { process_ai_turns(&mut fight) };
@@ -715,12 +810,12 @@ impl GameState {
         self.monsters_on_show = false;
 
         let level_config = self.level_config(self.level).cloned();
-        let GeneratedMap { dungeon, mut monsters, consumables, chests, stairs } =
+        let GeneratedMap { dungeon, mut monsters, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
                 self.statue_depth == Some(self.level));
         self.dungeon = dungeon;
         self.map_version += 1;
-        self.consumables = consumables;
+        self.consumables.clear();
         self.chests = chests;
         self.features.clear();
         self.fires.clear();
@@ -744,6 +839,7 @@ impl GameState {
         monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
+        self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
         self.scaled_for_party = 1;
         self.entities.extend(monsters);
         self.fit_depth_to_party();
@@ -796,6 +892,7 @@ impl GameState {
         let from = self.chests.len();
         self.chests.extend(chests);
         self.hide_mimics(from);
+        self.add_party_shops(was, party);
         self.scaled_for_party = party;
     }
 
@@ -1287,7 +1384,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() };
+        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() };
         g.entities.retain(|e| e.controller == EntityController::Player);
         g.chests.clear();
         g.consumables.clear();
@@ -1388,6 +1485,69 @@ mod tests {
 
     /// A giant rat asleep at (x, y), quick enough for two actions a round, with a bite that
     /// would show if it got to use one
+    fn spotted(messages: &[GameMessage]) -> Vec<&str> {
+        messages.iter()
+            .filter(|m| m.effect.as_deref() == Some("aggro"))
+            .map(|m| m.target_id.as_deref().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_monster_that_pulls_a_dwarf_into_a_fight_gets_a_mark_over_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        lurker(&mut g, 16, 2);
+        assert!(!g.in_fight("a"), "six squares off");
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(g.in_fight("a"));
+        assert_eq!(spotted(&messages), ["lurker_16_2"]);
+        let mark = messages.iter().find(|m| m.effect.as_deref() == Some("aggro")).unwrap();
+        assert_eq!(mark.float_text.as_deref(), Some("!"));
+        assert_eq!(mark.target_pos, Some([16, 2]), "over the monster, not the dwarf");
+    }
+
+    #[test]
+    fn the_mark_shows_when_the_fight_starts_not_every_round() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        lurker(&mut g, 16, 2);
+        g.handle_command(&cmd("move_right"), "a");
+        lurker(&mut g, 7, 2);
+        let messages = g.handle_command(&cmd("wait"), "a");
+        assert!(spotted(&messages).is_empty(), "already fighting, so a newcomer doesn't get one either");
+    }
+
+    #[test]
+    fn a_dwarf_walking_up_to_a_teammates_fight_sees_the_monster_spot_them() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 12, 2), ("b", 5, 2)]);
+        lurker(&mut g, 16, 2);
+        assert!(g.in_fight("a") && !g.in_fight("b"));
+        let messages = g.handle_command(&cmd("move_right"), "b");
+        assert!(spotted(&messages).is_empty(), "b is still too far off");
+        for _ in 0..4 {
+            g.handle_command(&cmd("move_right"), "b");
+        }
+        let messages = g.handle_command(&cmd("move_right"), "b");
+        assert!(g.in_fight("b"));
+        assert_eq!(spotted(&messages), ["lurker_16_2"]);
+    }
+
+    #[test]
+    fn a_waking_monster_gets_one_mark_not_two() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 10, 2)]);
+        sleeping_rat(&mut g, 12, 2);
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert!(messages.iter().any(|m| m.effect.as_deref() == Some("wake")), "waking has its own \"!\"");
+        assert!(spotted(&messages).is_empty());
+    }
+
     fn sleeping_rat(g: &mut GameState, x: usize, y: usize) {
         let mut rat = Entity::new("rat".into(), x, y, "giant_rat".into(), 10, EntityController::AI);
         rat.attack = 5;
@@ -1524,26 +1684,118 @@ mod tests {
         )
     }
 
+    /// Where a dwarf stands to punch the cracked wall of sealed alcove `i`, and the move that
+    /// punches it
+    fn before_cracked_wall(g: &GameState, i: usize) -> ((usize, usize), &'static str) {
+        let (x, y) = g.dungeon.secrets[i].wall;
+        [((x, y + 1), "move_up"), ((x, y - 1), "move_down"), ((x + 1, y), "move_left"), ((x - 1, y), "move_right")]
+            .into_iter()
+            .find(|&((cx, cy), _)| g.dungeon.tiles[cy][cx].walkable)
+            .expect("a cracked wall is right beside its corridor")
+    }
+
+    /// Our only dwarf, "a", alone on (x, y)
+    fn stand_alone(g: &mut GameState, (x, y): (usize, usize)) {
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        let a = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+        (a.x, a.y) = (x, y);
+    }
+
     #[test]
-    fn alcoves_are_round_caves_off_the_corridors_with_something_in_the_middle() {
+    fn alcoves_are_sealed_behind_cracked_walls_off_the_corridors_and_hide_what_is_in_them() {
         let mut g = game_on_depths();
-        let mut found = 0;
+        let mut sealed = 0;
         for _ in 0..20 {
             g.new_run();
             let d = &g.dungeon;
-            let sleepers = g.entities.iter().filter(|e| e.asleep).map(|e| (e.x, e.y));
-            let loot = g.consumables.iter().map(|c| (c.x, c.y));
-            for (x, y) in sleepers.chain(loot) {
-                found += 1;
-                assert!(!d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)), "({x}, {y}) is in a room");
-                let open_around = (y - 1..=y + 1).all(|y| (x - 1..=x + 1).all(|x| d.tiles[y][x].walkable));
-                assert!(open_around, "({x}, {y}) is in the middle of a cave, floor all round");
+            assert!(d.secrets.len() <= 3, "depth 1 asks for 3");
+            for room in &d.secrets {
+                sealed += 1;
+                let (x, y) = room.wall;
+                assert!(!d.rooms.iter().any(|r| r.contains(x, y)), "({x}, {y}) is beside a corridor, not a room");
+                assert!(room.squares.iter().chain([&room.wall]).all(|&(x, y)| !d.tiles[y][x].walkable), "solid rock until it opens");
+                assert!(room.contents.is_some());
             }
-            assert!(g.entities.iter().filter(|e| e.asleep).count() + g.consumables.len() <= 3, "depth 1 asks for 3");
+            assert!(!g.entities.iter().any(|e| e.asleep), "nobody waits in the open");
+            assert!(g.consumables.is_empty(), "nothing lies about in the open");
+            let update = crate::api::game_state_to_update(&g, false);
+            assert_eq!(update.cracked_walls.len(), g.dungeon.secrets.len(), "every client sees the cracks");
             let (sx, sy) = d.start();
-            assert!(d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&sx) && (r.y..r.y + r.height).contains(&sy)), "players still start in a room");
+            assert!(d.rooms.iter().any(|r| r.contains(sx, sy)), "players still start in a room");
         }
-        assert!(found > 20, "alcoves get carved and filled: {found} in 20 dungeons");
+        assert!(sealed > 20, "alcoves get sealed: {sealed} in 20 dungeons");
+    }
+
+    #[test]
+    fn punching_a_cracked_wall_opens_the_alcove_behind_it_from_whichever_side() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        let mut punched_with = HashSet::new();
+        for _ in 0..100 {
+            g.new_run();
+            if g.dungeon.secrets.is_empty() {
+                continue;
+            }
+            let room = g.dungeon.secrets[0].clone();
+            let (from, punch) = before_cracked_wall(&g, 0);
+            stand_alone(&mut g, from);
+            let (map, edits) = (g.map_version, g.map_edits);
+            g.handle_command(&cmd(punch), "a");
+
+            assert_eq!(pos(&g, "a"), from, "the punch is the move: the dwarf stays put");
+            assert!(g.dungeon.secret_at(room.wall.0, room.wall.1).is_none());
+            assert!(room.squares.iter().chain([&room.wall]).all(|&(x, y)| g.dungeon.tiles[y][x].walkable), "the alcove is open");
+            assert!(g.map_edits > edits, "everyone gets the new map");
+            assert_eq!(g.map_version, map, "it's still the same depth");
+            punched_with.insert(punch);
+        }
+        assert_eq!(punched_with.len(), 4, "walls punched from every side: {punched_with:?}");
+    }
+
+    #[test]
+    fn behind_a_cracked_wall_waits_a_sleeping_monster_a_chest_gold_or_a_potion() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        let mut found = HashSet::new();
+        for _ in 0..200 {
+            g.new_run();
+            let Some(room) = g.dungeon.secrets.first().cloned() else { continue };
+            let (from, punch) = before_cracked_wall(&g, 0);
+            stand_alone(&mut g, from);
+            g.handle_command(&cmd(punch), "a");
+
+            let (x, y) = room.middle;
+            if g.entities.iter().any(|e| (e.x, e.y) == (x, y) && e.asleep) {
+                found.insert("monster");
+            } else if let Some(chest) = g.chests.iter().find(|c| (c.x, c.y) == (x, y)) {
+                assert!(!chest.is_open && !chest.mimic, "a closed chest, and a real one");
+                assert!(g.dungeon.blocked.contains(&(x, y)), "solid until it's opened");
+                found.insert("chest");
+            } else if g.consumables.iter().any(|c| (c.x, c.y) == (x, y) && c.amount > 0) {
+                found.insert("gold");
+            } else if g.consumables.iter().any(|c| (c.x, c.y) == (x, y)) {
+                found.insert("potion");
+            }
+        }
+        assert_eq!(found.len(), 4, "every kind turns up: {found:?}");
+    }
+
+    #[test]
+    fn a_dwarf_punching_a_cracked_wall_in_a_fight_uses_their_action() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.dungeon.secrets.is_empty() {
+            g.new_run();
+        }
+        let wall = g.dungeon.secrets[0].wall;
+        let (from, punch) = before_cracked_wall(&g, 0);
+        stand_alone(&mut g, from);
+        lurker(&mut g, from.0 + 2, from.1 + 2);
+        assert!(g.in_fight("a"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd(punch), "a");
+        assert!(g.dungeon.secret_at(wall.0, wall.1).is_none(), "the wall breaks");
+        assert_eq!(g.current_turn, turn + 1, "the punch was the dwarf's action for the round, and the monsters went");
     }
 
     #[test]
@@ -1790,14 +2042,43 @@ mod tests {
     fn monsters_drop_gold_within_their_range() {
         let g = game();
         for _ in 0..200 {
-            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0).expect("orcs always drop gold");
+            let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 100).expect("orcs always drop gold");
             assert!((2..=5).contains(&orc.amount), "orc dropped {}", orc.amount);
             assert_eq!(orc.object_id, "gold");
-            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0).expect("squires always drop gold");
-            assert!((1..=2).contains(&goblin.amount), "squire dropped {}", goblin.amount);
+            let goblin = crate::combat::drop_gold(&g.object_registry, "goblin_slinger", 0, 0, 100).expect("slingers always drop gold");
+            assert!((1..=3).contains(&goblin.amount), "slinger dropped {}", goblin.amount);
         }
         // Anything without a gold range drops nothing
-        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0).is_none());
+        assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0, 100).is_none());
+    }
+
+    #[test]
+    fn on_a_depth_at_half_gold_monsters_drop_half_as_much_on_average() {
+        let g = game();
+        let drops: Vec<u32> = (0..4000)
+            .filter_map(|_| crate::combat::drop_gold(&g.object_registry, "orc", 0, 0, 50))
+            .map(|pile| pile.amount)
+            .collect();
+        let average = drops.iter().sum::<u32>() as f64 / 4000.0;
+        assert!((1.65..1.85).contains(&average), "an orc drops 3.5 on average, half is 1.75, got {average}");
+    }
+
+    #[test]
+    fn a_monster_on_a_depth_without_gold_drops_none() {
+        let mut g = game();
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut depth = config.levels[0].clone();
+        (depth.level_number, depth.gold_percent) = (g.level, 0);
+        g.levels.push(depth);
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let mut orc = Entity::new("orc_1".into(), x, y + 1, "orc".into(), 1, EntityController::AI);
+        orc.attack = 1;
+        g.entities.push(orc);
+        g.consumables.clear();
+        g.handle_command(&cmd("move_down"), "a");
+        assert!(g.entities.iter().all(|e| e.id != "orc_1" || !e.is_alive()), "the orc died");
+        assert!(g.consumables.iter().all(|c| c.amount == 0), "no gold: {:?}", g.consumables);
     }
 
     #[test]
@@ -2038,6 +2319,23 @@ mod tests {
             g.dungeon.blocked.remove(&(f.x, f.y));
         }
         g.furnish_rooms();
+    }
+
+    #[test]
+    fn a_second_dwarf_brings_another_vending_machine_in_a_room_without_a_feature() {
+        let mut g = game();
+        g.party_scaling.extra_shops_percent = 100;
+        g.room_features.percent = 0;
+        refurnish(&mut g);
+        g.add_player("a".into());
+        let room = (0..g.dungeon.rooms.len()).find(|&r| g.feature_spot(r).is_some()).expect("a room with space");
+        let (x, y) = g.feature_spot(room).unwrap();
+        g.add_feature(FeatureKind::Shop, x, y);
+        g.solo_shops = 1;
+        g.add_player("b".into());
+        let shops: Vec<_> = g.features.iter().filter(|f| f.kind == FeatureKind::Shop).collect();
+        assert_eq!(shops.len(), 2);
+        assert!(!g.dungeon.rooms[room].contains(shops[1].x, shops[1].y), "not in the room that had one");
     }
 
     #[test]
@@ -2314,6 +2612,18 @@ mod tests {
         assert!(g.consumables.iter().all(|c| (c.x, c.y) != start), "nothing is picked up on arrival");
         assert!(player(&g, "b").gold >= 100 && player(&g, "b").items.len() >= 2, "each dwarf arrives equipped");
         assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn the_test_room_has_a_passage_with_a_cracked_wall_off_every_side_and_something_different_behind_each() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        assert_eq!(g.dungeon.secrets.len(), 4);
+        let contents: HashSet<String> = g.dungeon.secrets.iter().filter_map(|s| s.contents.clone()).collect();
+        assert_eq!(contents.len(), 4, "one of each: {contents:?}");
+        let punches: HashSet<&str> = (0..4).map(|i| before_cracked_wall(&g, i).1).collect();
+        assert_eq!(punches.len(), 4, "one off each side: {punches:?}");
     }
 
     #[test]
@@ -2666,7 +2976,7 @@ mod tests {
     fn the_config_sets_monster_xp_and_the_level_curve() {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         let xp = |id: &str| config.game_objects.iter().find(|o| o.id == id).unwrap().xp;
-        assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
+        assert_eq!((xp("goblin_slinger"), xp("orc")), (Some(2), Some(3)));
         assert_eq!(config.party, crate::config::PartyScaling::default(), "the code's defaults are the config's");
         assert_eq!(config.room_features, RoomFeatures::default(), "the code's defaults are the config's");
         assert_eq!(config.party.monsters(10, 2), 16, "1.6 times the monsters for two");
@@ -2685,7 +2995,7 @@ mod tests {
         let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
         assert!(is_colour(&config.lighting.base_light));
         assert!(is_colour(&config.lighting.void_color));
-        for id in ["player", "orc", "week_ork", "orc_warchief", "fire_tile", "burning"] {
+        for id in ["player", "orc", "goblin_slinger", "orc_warchief", "fire_tile", "burning"] {
             let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
             let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));
             assert!(is_colour(colour), "{}'s light {} should be #RRGGBB", id, colour);
@@ -3117,5 +3427,153 @@ mod tests {
         assert!(cooling > 0);
         g.handle_command(&cmd("move_right"), "a");
         assert_eq!(player(&g, "a").cooldowns.slam, cooling);
+    }
+
+
+    // --- What some monsters do besides swing (ranged_reach, charge_reach) ---
+
+    fn hurt(g: &GameState, id: &str) -> bool {
+        player(g, id).current_health < player(g, id).max_health
+    }
+
+    #[test]
+    fn a_goblin_slinger_hits_a_dwarf_four_squares_away_in_a_straight_line() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(hurt(&g, "a"), "the stone hit");
+        assert_eq!(pos(&g, "slinger"), (9, 2), "it threw from where it stood");
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Shoot && s.to == [5, 2]), "the throw is sent to be played");
+    }
+
+    #[test]
+    fn a_goblin_slinger_throws_along_a_diagonal_too() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 1)]);
+        foe(&mut g, "slinger", "goblin_slinger", 7, 3, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_goblin_slinger_cannot_throw_past_someone_in_the_way() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "blocker", "orc", 7, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        foe(&mut g, "slinger", "goblin_slinger", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!hurt(&g, "a"), "the orc took the line of fire");
+        assert_ne!(pos(&g, "slinger"), (9, 2), "so it went looking for another");
+    }
+
+    #[test]
+    fn a_goblin_slinger_steps_back_from_a_dwarf_next_to_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "out of reach of a swing");
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_cornered_goblin_slinger_fights() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 37, 1)]);
+        foe(&mut g, "slinger", "goblin_slinger", 38, 1, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (38, 1));
+        assert!(hurt(&g, "a"), "with nowhere to go it swings");
+    }
+
+    #[test]
+    fn the_warchief_charges_down_a_dwarf_in_a_straight_line() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "boss", "orc_warchief", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "boss"), (6, 2), "he ran up to the dwarf");
+        assert!(hurt(&g, "a"), "and hit them in the same action");
+        let kinds: Vec<_> = g.monster_steps.iter().filter(|s| s.entity_id == "boss").map(|s| s.kind).collect();
+        assert_eq!(kinds, vec![StepKind::Charge, StepKind::Attack]);
+    }
+
+    #[test]
+    fn the_warchief_does_not_charge_at_an_angle() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 1)]);
+        foe(&mut g, "boss", "orc_warchief", 8, 3, 6);
+        g.handle_command(&cmd("wait"), "a");
+        let (x, y) = pos(&g, "boss");
+        assert_eq!(x.abs_diff(8) + y.abs_diff(3), 1, "an ordinary step");
+        assert!(!hurt(&g, "a"));
+    }
+
+
+    fn chopped(messages: &[GameMessage]) -> bool {
+        messages.iter().any(|m| m.effect.as_deref() == Some("chop"))
+    }
+
+    #[test]
+    fn an_orc_butchers_ready_chop_leaves_a_dwarf_bleeding() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 6);
+        let messages = g.handle_command(&cmd("wait"), "a");
+        assert!(chopped(&messages));
+        let bleed = player(&g, "a").statuses.bleed.clone().expect("bleeding");
+        let butcher = g.object_registry.get_object("orc_butcher").unwrap();
+        assert_eq!((Some(bleed.stacks), Some(bleed.damage_per_stack)),
+            (butcher.chop_bleed_stacks, butcher.chop_bleed_damage), "the config's chop");
+        assert_eq!(bleed.source.as_deref(), Some("butcher"));
+    }
+
+    #[test]
+    fn an_orc_butcher_chops_once_every_four_rounds_and_swings_plainly_between() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 4);
+        let chops: Vec<bool> = (0..9).map(|_| chopped(&g.handle_command(&cmd("wait"), "a"))).collect();
+        assert_eq!(chops, [true, false, false, false, true, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_butchers_cleaver_glints_for_the_dwarves_turn_before_the_chop() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 4);
+        let ready = |g: &GameState| crate::api::game_state_to_update(g, false).entities.iter()
+            .find(|e| e.id == "butcher").unwrap().chop_ready;
+        assert!(ready(&g), "ready from the start");
+        let mut glinted = Vec::new();
+        for _ in 0..5 {
+            let was_ready = ready(&g);
+            glinted.push((was_ready, chopped(&g.handle_command(&cmd("wait"), "a"))));
+        }
+        assert!(glinted.iter().all(|&(was_ready, chop)| was_ready == chop), "it chops exactly when it glinted: {glinted:?}");
+    }
+
+    #[test]
+    fn a_plain_orc_never_chops() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "orc", "orc", 6, 2, 4);
+        for _ in 0..4 {
+            assert!(!chopped(&g.handle_command(&cmd("wait"), "a")));
+        }
+        assert!(player(&g, "a").statuses.bleed.is_none());
     }
 }

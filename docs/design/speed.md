@@ -10,9 +10,11 @@ Status: implemented for monsters and dwarves (December 2026). Dwarves start at 1
 |---|---|---|---|
 | Player | `player` | 1.0 | 10 actions |
 | Orc | `orc` | 0.8 | 8 actions |
-| Orc squire | `week_ork` | 1.1 | 11 actions |
+| Orc butcher | `orc_butcher` | 0.8 | 8 actions |
+| Goblin slinger | `goblin_slinger` | 0.9 | 9 actions |
 | Giant rat | `giant_rat` | 1.5 | 15 actions |
-| Troll | `troll` | 0.6 | 6 actions |
+| Troll | `troll` | 0.7 | 7 actions |
+| Orc Warchief | `orc_warchief` | 0.9 | 9 actions |
 
 - Set per object as `speed = 0.8` in `game_config.toml`. Range 0 to 2; values outside it are clamped. Leaving it out means 1.0.
 - A dwarf's speed only counts in a fight: out of one they walk freely anyway.
@@ -49,7 +51,7 @@ Each monster action plays as its own pawn move, so a double move reads as two ho
 
 - **Server.** The monster phase records every move and attack in order (`MonsterStep` in `src/ai.rs`: entity, kind, from, to, which action of the round, speed). They go out once, as `monster_steps`, with the broadcast after that phase. A blocked move records nothing.
 - **Client** (`client/monster_steps.js`). Each move is a one-tile hop. A monster's second action waits a short beat after its first. Monsters play at the same time as each other, after any blow the player just struck. An attack plays the usual lunge (`hit_effects.js`), timed to land after the monster's move.
-- **Timing only, no new art.** A speed 1.0 hop takes 240 ms; faster monsters hop quicker and higher, slower ones slide lower with a heavy start and stop. The Orc squire (1.1) hops in 218 ms with a 127 ms pause; the Orc (0.8) slides in 300 ms.
+- **Timing only, no new art.** A speed 1.0 hop takes 240 ms; faster monsters hop quicker and higher, slower ones slide lower with a heavy start and stop. The Giant rat (1.5) hops in 160 ms; the Orc (0.8) slides in 300 ms.
 - **Status panel.** Your speed shows under Attack and Defense.
 - **Input.** A move pressed while monsters on screen are still stepping is held and sent the moment they finish (at most about 0.6 s for a double action). Monsters off screen don't hold you up.
 

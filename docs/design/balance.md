@@ -36,6 +36,8 @@ The report gives:
 - the win rate (with its ± margin), and where runs died
 - the party's health, level, items, rounds and kills when it left each depth
 - damage dealt by source: plain blows, crits, and each item effect
+- the gold on each depth against the price of everything for sale there, and what one more
+  prospector's pan adds (see "The economy")
 - per-run totals: potions, item healing, spills, canary saves, gold, purchases
 - what killed the party
 - the win rate of runs that ended holding each item
@@ -493,6 +495,60 @@ same as solo. They die later than a solo dwarf: 11% of runs end on depth 1, 27% 
 52% on depth 3, where orcs and trolls land 80% of the killing blows and the Warchief 10%.
 With these numbers 3 dwarves win 7.0% and 4 win 1.8% (1,000 runs each).
 
+## The economy, December 2026
+
+**Target:** the gold on a depth buys **75 to 85%** of what that depth has for sale, without the
+prospector's pan, and each pan adds about **5%** more.
+
+**What counts as for sale**, as the sim prices a depth when the party arrives (`economy` in
+`src/sim.rs`):
+
+- one item from each vending machine, at its three items' average price
+- each gambling machine's first **2** pulls (5 + 10 gold). The first two cost less together
+  than a common item; the third costs 20, more than a common, for a 30% chance, so from there
+  on it's a real gamble, not shopping. To count 3, change `PRICED_PULLS`.
+- each training dummy's skill (20)
+
+**The gold** is what the depth holds on arrival: the alcove piles, and the average gold of every
+monster and mimic on it. Gold carried down from the last depth doesn't count. A pan copy is
+worth the depth's kills times its gold a kill.
+
+**Before:** depth 1's gold bought 41% of it, depth 2's 59%, depth 3's 100%, and one pan added
+70% of a depth. Prices are the same on every depth, but depth 3 has twice the monsters (2 to 3 a
+room, and trolls), so monster gold alone couldn't even it out. Each depth now has
+`gold_percent`, which scales its monsters' gold and its alcove piles. The pan drops 0.3 gold a
+kill, rounded up at random (a 1-gold nugget on 30% of kills), from 4.
+
+| Depth | `gold_percent` | Gold | For sale | Buys (was) | One more pan (was) |
+|---|---|---|---|---|---|
+| 1 | 195 | 49 | 60 | **81%** (41%) | +5% (+68%) |
+| 2 | 140 | 58 | 70 | **82%** (59%) | +5% (+68%) |
+| 3 | 78 | 63 | 80 | **78%** (100%) | +6% (+73%) |
+
+**What it did to the win rate** (the config before this had drifted to 14% solo since "The
+result" above):
+
+| | Solo (8,000 runs) | 2 dwarves (3,000 runs) |
+|---|---|---|
+| Before | 14.3% (± 0.8) | 15.2% (± 1.3) |
+| After | **18.6%** (± 0.9) | **21.2%** (± 1.5) |
+
+The bot buys 1.2 items a run (it was 0.96), wins 0.42 items from the gambling machines (0.38)
+and learns a skill in 0.40 runs (0.30). Deaths moved a little from depths 1 and 2.
+
+**Co-op:** a bigger party brings more monsters (+60% a dwarf), so 2 dwarves found 125 to 134%
+of a depth between them, about 65% each. Each dwarf after the first now brings 50% more vending
+machines (`extra_shops_percent` in `[party]`), but only in rooms without a feature, and a depth
+has about one of those, so +100% does no more than +50%. 2 dwarves, 3,000 runs each:
+
+| | For sale (depth 1 / 2 / 3) | Buys | Items bought a run | Won |
+|---|---|---|---|---|
+| No extra machines | 60 / 68 / 75 | 125 / 133 / 134% | 1.72 | 19.7% (± 1.4) |
+| **+50% (chosen)** | 70 / 79 / 87 | **107 / 114 / 115%** | 2.20 | 20.0% (± 1.4) |
+| +100% | 70 / 80 / 88 | 107 / 112 / 112% | 2.16 | 19.9% (± 1.4) |
+
+So about 55% each, short of solo's 80% on purpose, and the win rate doesn't move.
+
 ## Next experiments
 
 1. **Rerun the item table** on the final numbers.
@@ -502,3 +558,52 @@ With these numbers 3 dwarves win 7.0% and 4 win 1.8% (1,000 runs each).
    (a run holds about 3 when it leaves depth 1), so a gentler first floor would leave more
    of the difficulty for later.
 4. **3 and 4 dwarves** (7% and 1.8%), if the game ever offers them: a per-party-size table, or a gentler boss.
+
+## Monsters that answer kiting, December 2026
+
+The Orc squire (20 health, attack 5, defense 3, speed 1.1) was a giant rat with more armour,
+and it's gone. In its place, from depth 1, the **goblin slinger** (14 health, attack 5,
+defense 1, speed 0.9, 2 XP) throws at a dwarf up to 4 squares away in a clear straight line and
+steps back from one next to it. The **Warchief** charges a dwarf up to 4 squares away in a
+straight line and hits in the same action. The **troll** went from speed 0.6 to 0.7. Together
+they stop a dwarf with the smoking sleepers from winning by walking away from everything.
+
+The bot now opens about 3 in 4 hidden alcoves (it notices 75% of cracked walls), and doesn't
+try to lead a slinger over its fire, since a slinger throws at its back instead. 3000 runs each,
+with that bot, `dev`'s config against the new one:
+
+| | `dev` | New monsters |
+|---|---|---|
+| Solo, wins | 12.0% (± 1.2) | 11.7% (± 1.2) |
+| Two dwarves, wins | 18.2% (± 1.4) | 18.6% (± 1.4) |
+| Solo, killed by a goblin slinger | (squire 3.1%) | 6.8% |
+| Solo, runs ending with the smoking sleepers that won | 20% | 20% |
+
+No change in the win rate. The bot kites badly (a fraction of a kiting step a run), so these
+runs can't show what the slinger and the charge do to a player who runs from everything; that
+was the point of them, and it needs playing to judge.
+
+## The Orc butcher's chop, December 2026
+
+The orc with the cleaver became its own monster, the **Orc butcher**, and from depth 2 it
+takes the plain orc's place (orcs stay on depth 1). Its chop: while it's ready the cleaver
+glints, and the butcher's next blow on a dwarf also adds bleeding; then it's 4 of the butcher's
+rounds before the next. A first try, an orc with a 2-stack, 2-damage chop added next to the
+orcs, took solo wins from 12% to 3%. Some of that was only the mix: a fifth monster type that's
+another orc, even with no chop, made more of every room orcs (7.6%). Solo, 2000 runs each
+(3000 for the first two rows):
+
+| Butcher | Wins |
+|---|---|
+| None (before) | 12.3% (± 1.2) |
+| Next to the orcs, 40 health, chop 2 stacks of 2 | 2.9% (± 0.6) |
+| Instead of the orcs, 40 health, no chop | 11.2% (± 1.4) |
+| Instead of the orcs, 40 health, chop 2 stacks of 2 | 4.1% (± 0.9) |
+| Instead of the orcs, 40 health, chop 1 stack of 2 | 7.7% (± 1.2) |
+| Instead of the orcs, 40 health, chop 2 stacks of 1 | 7.0% (± 1.1) |
+| Instead of the orcs, attack 9, chop 2 stacks of 1 | 8.0% (± 1.2) |
+| **Instead of the orcs, 32 health, chop 2 stacks of 1** | **10.8% (± 1.4)** |
+
+The last one is in the config: a butcher hits harder over time and falls sooner, so killing it
+first pays. Two dwarves win 14.8% (± 1.6) with it, down from 18.8%: both of them get chopped.
+Butchers kill 16% of solo runs, and bleeding finishes another 6%.

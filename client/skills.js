@@ -16,6 +16,9 @@
 // marks, so the dark doesn't hide them. The stars stay up until the monster's turn comes round
 // and it loses it: it stands still while the others act, then the stars fly apart and fade,
 // so you see the stun end.
+//
+// A monster with its chop ready (the Orc butcher, `chop_ready` from the server) has a glint
+// twinkling on its cleaver: its next blow will leave a dwarf bleeding.
 (function () {
     const SKILL_KEY = 'q';
     const DIRECTIONS = {
@@ -27,6 +30,12 @@
     const STAR_COLOR = '#ffe680';
     const STAR_MS = 1100;   // one turn of the stars round a stunned head
     const STARS_HOLD = 0.4; // how much of the skipped turn the stars keep circling before they fly off
+    const GLINT_COLOR = '#fff6d8';
+    const GLINT_EVERY_MS = 1100;  // a ready cleaver twinkles this often...
+    const GLINT_MS = 380;         // ...for this long
+    // Where the cleaver's edge is on the butcher's sprite, in game pixels from its square's
+    // top-left, with the sprite facing left as drawn (it's mirrored when facing right)
+    const BLADE = { x: 4, y: 20 };
 
     let aiming = false;
     let shownDwarf = null;     // the dwarf the skill slot last showed, to redraw it on a key press
@@ -150,8 +159,8 @@
         }];
     }
 
-    // The arrows round our dwarf at `square` while the slam waits, and the stars over every
-    // stunned monster in view. On the UI canvas, in game pixels.
+    // The arrows round our dwarf at `square` while the slam waits, the stars over every
+    // stunned monster in view and the glint on every ready cleaver. On the UI canvas, in game pixels.
     function draw(ctx, gameState, toScreen, inView, tile, square) {
         const t = performance.now();
         ctx.save();
@@ -160,9 +169,15 @@
             // The server ends a stun in the round the monster loses its turn, so the update can
             // arrive with it over: the stars stay until that skipped turn has played
             const skipped = window.MonsterSteps.skippedTurn(entity.id, t);
-            if (!entity.stunned && !skipped) continue;
-            const at = window.MonsterSteps.pose(entity.id, t) || entity;
+            if (!entity.stunned && !skipped && !entity.chop_ready) continue;
+            const pose = window.MonsterSteps.pose(entity.id, t);
+            const at = pose || entity;
             if (!inView(Math.round(at.x), Math.round(at.y))) continue;
+            if (entity.chop_ready) {
+                const facingRight = pose && pose.facingRight !== null ? pose.facingRight : entity.facing_right;
+                drawGlint(ctx, toScreen(at.x, at.y), tile, t + entity.id.length * 97, facingRight);
+            }
+            if (!entity.stunned && !skipped) continue;
             const u = skipped && t >= skipped.start ? (t - skipped.start) / (skipped.end - skipped.start) : 0;
             drawStars(ctx, toScreen(at.x, at.y), tile, t, Math.max(0, (u - STARS_HOLD) / (1 - STARS_HOLD)));
         }
@@ -213,5 +228,20 @@
         ctx.globalAlpha = 1;
     }
 
-    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming };
+    // A twinkle on the cleaver's edge: a little four-pointed star that grows and shrinks, now and again
+    function drawGlint(ctx, at, tile, t, facingRight) {
+        const u = (t % GLINT_EVERY_MS) / GLINT_MS;
+        if (u >= 1) return;
+        const size = Math.round(Math.sin(Math.PI * u) * 4);
+        const x = Math.round(at.x + (facingRight ? tile - BLADE.x : BLADE.x));
+        const y = Math.round(at.y + BLADE.y);
+        ctx.fillStyle = GLINT_COLOR;
+        ctx.globalAlpha = 0.95;
+        ctx.fillRect(x - size, y, size * 2 + 1, 1);
+        ctx.fillRect(x, y - size, 1, size * 2 + 1);
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.globalAlpha = 1;
+    }
+
+    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming, cooldownOf };
 })();

@@ -1,6 +1,7 @@
 // Getting from one level to the next, and winning.
 //
-// - The stairs: standing on them shows a prompt; Enter takes the whole party down. Whoever
+// - The stairs: standing on them shows a prompt; Enter (or its Descend button) takes the whole
+//   party down, Escape (or Stay) hides it until you step off. Whoever
 //   stands there decides for everyone; the others see who led them down.
 // - Between levels (and when a run starts over) the view fades to black, the level's card
 //   shows ("DEPTH 2 OF 3 / The Deep Mines / Bivor led the party down."), then the new level
@@ -43,6 +44,19 @@
     function init(sendCommand) {
         send = sendCommand;
         el('playAgain').addEventListener('click', () => send({ action: 'play_again' }));
+        const prompt = el('stairsPrompt');
+        prompt.querySelector('.go').addEventListener('click', e => { e.currentTarget.blur(); descend(); });
+        prompt.querySelector('.stay').addEventListener('click', e => { e.currentTarget.blur(); stay(); });
+    }
+
+    function descend() {
+        if (promptShown && !busy()) send({ action: 'confirm_stairs' });
+    }
+
+    function stay() {
+        stairsDismissed = true;
+        el('stairsPrompt').classList.remove('shown');
+        promptShown = false;
     }
 
     function myName(state, myId) {
@@ -202,13 +216,11 @@
         if (busy()) return true;
         if (promptShown && !e.repeat) {
             if (e.key === 'Enter') {
-                send({ action: 'confirm_stairs' });
+                descend();
                 return true;
             }
             if (e.key === 'Escape') {
-                stairsDismissed = true;
-                el('stairsPrompt').classList.remove('shown');
-                promptShown = false;
+                stay();
                 return true;
             }
         }

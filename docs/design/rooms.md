@@ -12,9 +12,13 @@ copies, see [items.md](items.md)).
 ## Where they stand
 
 - **85% of rooms get one feature** (`percent` in `[room_features]`), its kind picked by weight:
-  vending machines, gambling machines, anvils and training dummies 2 each, shrines 1
+  vending machines and gambling machines 2 each, anvils, training dummies and shrines 1 each
   (`shop_weight`, `gamble_weight`, `anvil_weight`, `dummy_weight`, `shrine_weight`), so about
-  one feature in nine is a shrine, roughly one shrine every depth or two. A weight of 0 leaves a kind out. A room never has two. Chests are placed apart from this, so a room can
+  one feature in seven is an anvil, one a dummy and one a shrine: under one of each a depth,
+  and two on the same depth only now and then. A weight of 0 leaves a kind out. A room never has two.
+  Each dwarf after the first brings 50% more vending machines (`extra_shops_percent` in
+  `[party]`), in rooms without a feature: about one a depth has one free, so it's usually one
+  more at most. Chests are placed apart from this, so a room can
   have a feature and a chest.
 - A feature stands on open floor: all 8 squares around it are floor, with nothing solid on
   them, so it never blocks a corridor or doorway and there's always a side to use it from.
