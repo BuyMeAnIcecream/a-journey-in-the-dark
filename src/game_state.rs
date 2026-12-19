@@ -1793,8 +1793,8 @@ mod tests {
             let orc = crate::combat::drop_gold(&g.object_registry, "orc", 0, 0).expect("orcs always drop gold");
             assert!((2..=5).contains(&orc.amount), "orc dropped {}", orc.amount);
             assert_eq!(orc.object_id, "gold");
-            let goblin = crate::combat::drop_gold(&g.object_registry, "week_ork", 0, 0).expect("squires always drop gold");
-            assert!((1..=2).contains(&goblin.amount), "squire dropped {}", goblin.amount);
+            let goblin = crate::combat::drop_gold(&g.object_registry, "goblin_slinger", 0, 0).expect("slingers always drop gold");
+            assert!((1..=3).contains(&goblin.amount), "slinger dropped {}", goblin.amount);
         }
         // Anything without a gold range drops nothing
         assert!(crate::combat::drop_gold(&g.object_registry, "player", 0, 0).is_none());
@@ -2666,7 +2666,7 @@ mod tests {
     fn the_config_sets_monster_xp_and_the_level_curve() {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         let xp = |id: &str| config.game_objects.iter().find(|o| o.id == id).unwrap().xp;
-        assert_eq!((xp("week_ork"), xp("orc")), (Some(1), Some(3)));
+        assert_eq!((xp("goblin_slinger"), xp("orc")), (Some(2), Some(3)));
         assert_eq!(config.party, crate::config::PartyScaling::default(), "the code's defaults are the config's");
         assert_eq!(config.room_features, RoomFeatures::default(), "the code's defaults are the config's");
         assert_eq!(config.party.monsters(10, 2), 16, "1.6 times the monsters for two");
@@ -2685,7 +2685,7 @@ mod tests {
         let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
         assert!(is_colour(&config.lighting.base_light));
         assert!(is_colour(&config.lighting.void_color));
-        for id in ["player", "orc", "week_ork", "orc_warchief", "fire_tile", "burning"] {
+        for id in ["player", "orc", "goblin_slinger", "orc_warchief", "fire_tile", "burning"] {
             let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
             let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));
             assert!(is_colour(colour), "{}'s light {} should be #RRGGBB", id, colour);
@@ -3117,5 +3117,122 @@ mod tests {
         assert!(cooling > 0);
         g.handle_command(&cmd("move_right"), "a");
         assert_eq!(player(&g, "a").cooldowns.slam, cooling);
+    }
+
+
+    // --- What some monsters do besides swing (ranged_reach, charge_reach, fears_fire) ---
+
+    fn hurt(g: &GameState, id: &str) -> bool {
+        player(g, id).current_health < player(g, id).max_health
+    }
+
+    #[test]
+    fn a_goblin_slinger_hits_a_dwarf_four_squares_away_in_a_straight_line() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(hurt(&g, "a"), "the stone hit");
+        assert_eq!(pos(&g, "slinger"), (9, 2), "it threw from where it stood");
+        assert!(g.monster_steps.iter().any(|s| s.kind == StepKind::Shoot && s.to == [5, 2]), "the throw is sent to be played");
+    }
+
+    #[test]
+    fn a_goblin_slinger_throws_along_a_diagonal_too() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 1)]);
+        foe(&mut g, "slinger", "goblin_slinger", 7, 3, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_goblin_slinger_cannot_throw_past_someone_in_the_way() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "blocker", "orc", 7, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        foe(&mut g, "slinger", "goblin_slinger", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(!hurt(&g, "a"), "the orc took the line of fire");
+        assert_ne!(pos(&g, "slinger"), (9, 2), "so it went looking for another");
+    }
+
+    #[test]
+    fn a_goblin_slinger_steps_back_from_a_dwarf_next_to_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "out of reach of a swing");
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_cornered_goblin_slinger_fights() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 37, 1)]);
+        foe(&mut g, "slinger", "goblin_slinger", 38, 1, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (38, 1));
+        assert!(hurt(&g, "a"), "with nowhere to go it swings");
+    }
+
+    #[test]
+    fn the_warchief_charges_down_a_dwarf_in_a_straight_line() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "boss", "orc_warchief", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "boss"), (6, 2), "he ran up to the dwarf");
+        assert!(hurt(&g, "a"), "and hit them in the same action");
+        let kinds: Vec<_> = g.monster_steps.iter().filter(|s| s.entity_id == "boss").map(|s| s.kind).collect();
+        assert_eq!(kinds, vec![StepKind::Charge, StepKind::Attack]);
+    }
+
+    #[test]
+    fn the_warchief_does_not_charge_at_an_angle() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 1)]);
+        foe(&mut g, "boss", "orc_warchief", 8, 3, 6);
+        g.handle_command(&cmd("wait"), "a");
+        let (x, y) = pos(&g, "boss");
+        assert_eq!(x.abs_diff(8) + y.abs_diff(3), 1, "an ordinary step");
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_troll_waits_for_the_fire_to_burn_down_while_an_orc_walks_through_it() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        for y in 1..=3 {
+            g.fires.push(crate::items::FireTile { x: 8, y, rounds: 10, damage: 3, burn_rounds: 3, source: None });
+        }
+        foe(&mut g, "troll", "troll", 9, 2, 0);
+        foe(&mut g, "orc", "orc", 9, 1, 0);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "troll"), (9, 2), "fire all the way across: the troll stays put");
+        assert!(entity(&g, "troll").statuses.burn.is_none());
+        assert_eq!(pos(&g, "orc"), (8, 1));
+        assert!(entity(&g, "orc").statuses.burn.is_some(), "the orc learns the hard way");
+    }
+
+    #[test]
+    fn a_troll_walks_around_fire_when_there_is_a_way() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        g.fires.push(crate::items::FireTile { x: 8, y: 2, rounds: 10, damage: 3, burn_rounds: 3, source: None });
+        foe(&mut g, "troll", "troll", 9, 2, 0);
+        g.handle_command(&cmd("wait"), "a");
+        assert!([(9, 1), (9, 3)].contains(&pos(&g, "troll")), "round the fire, not into it");
     }
 }

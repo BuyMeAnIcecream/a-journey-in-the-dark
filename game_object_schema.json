@@ -279,6 +279,36 @@
       "label": "Heavy (can't be tossed or shoved)"
     },
     {
+      "name": "ranged_reach",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Throws from this many squares (empty: melee only)"
+    },
+    {
+      "name": "charge_reach",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Charges a dwarf this many squares away (empty: never)"
+    },
+    {
+      "name": "fears_fire",
+      "field_type": "Option<bool>",
+      "optional": true,
+      "default": "false",
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Fears fire (never steps onto a burning square)"
+    },
+    {
       "name": "description",
       "field_type": "Option<String>",
       "optional": true,

@@ -17,6 +17,11 @@
 // it hits slides on as the blow lands, the dwarf running right behind it (a ram). `lead()` lays those out first, and the monster phase
 // plays after them. A stunned monster's lost action is a step too: it stands still for it,
 // and `skippedTurn()` tells skills.js when, so the stars over its head can come off then.
+//
+// Some monsters do more than hop and swing. The Warchief's charge is a low, fast run up to the
+// dwarf (then an attack step, as usual). A goblin slinger's throw is an attack step from afar:
+// it leans into the throw like a lunge, and `flightMs` says how long the stone takes to get
+// there, so HitEffects can draw it flying and land the blow when it arrives.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
@@ -30,6 +35,33 @@
         slide: { baseMs: 60, perSquareMs: 70, lift: () => 0 },
         ram: { baseMs: 60, perSquareMs: 70, lift: () => 0 },  // in step with the slide it pushes
     };
+    // A monster's charge runs like a dwarf's dash
+    const CHARGE = SKILL_MOVES.dash;
+    const STONE_BASE_MS = 80;       // a slinger's stone in the air: a base plus so much a square
+    const STONE_PER_SQUARE_MS = 35;
+
+    function squaresBetween(from, to) {
+        return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+    }
+
+    // How long a stone thrown from `from` takes to reach `to`
+    function flightMs(from, to) {
+        return STONE_BASE_MS + STONE_PER_SQUARE_MS * squaresBetween(from, to);
+    }
+
+    // Steps that carry the pawn to `to`; the others (an attack, a throw, a lost turn) leave it put
+    function moves(s) {
+        return s.kind === 'move' || s.kind === 'charge';
+    }
+
+    // How long a phase step lasts: a throw lasts until its stone lands
+    function stepMs(kind, from, to, t) {
+        if (kind === 'move') return t.hop;
+        if (kind === 'charge') return CHARGE.baseMs + CHARGE.perSquareMs * squaresBetween(from, to);
+        if (kind === 'stunned') return STUNNED_MS;
+        if (kind === 'shoot') return ATTACK_MS / 2 + flightMs(from, to);
+        return ATTACK_MS;
+    }
 
     // entityId -> [{ kind, from, to, start, end, lift, heavy }], in the order they play
     let tracks = new Map();
@@ -100,8 +132,8 @@
     // `afterLead` (a skill's moves were just laid out with `lead()`): the new steps start from
     // where the last ones ended. With `withinMs`, each monster's actions are sped up to end
     // within that long, so they finish before the next phase arrives (exploring, a phase comes
-    // with every step you take). Returns, for each attack step in order, { step, start, from }
-    // so its blow can be played at the right moment.
+    // with every step you take). Returns, for each attack or throw step in order,
+    // { step, start, from } (and a throw's `flight`) so its blow can be played at the right moment.
     function play(steps, startAt = now(), withinMs = null, afterLead = false) {
         if (!afterLead) tracks = new Map();
         const added = new Map();  // entityId -> the steps laid out here
@@ -111,10 +143,11 @@
             const track = trackFor(step.entity_id);
             const prev = track[track.length - 1];
             const start = prev ? Math.max(prev.end + t.pause, startAt) : startAt;
-            const end = start + (step.kind === 'move' ? t.hop : step.kind === 'stunned' ? STUNNED_MS : ATTACK_MS);
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
-            const laid = { kind: step.kind, from, to, start, end, lift: t.lift, heavy: t.heavy, step };
+            const end = start + stepMs(step.kind, from, to, t);
+            const charge = step.kind === 'charge';
+            const laid = { kind: step.kind, from, to, start, end, lift: charge ? 0 : t.lift, heavy: t.heavy && !charge, step };
             track.push(laid);
             if (!added.has(step.entity_id)) added.set(step.entity_id, []);
             added.get(step.entity_id).push(laid);
@@ -131,6 +164,7 @@
         for (const laid of added.values()) {
             for (const s of laid) {
                 if (s.kind === 'attack') attacks.push({ step: s.step, start: s.start, from: s.from });
+                if (s.kind === 'shoot') attacks.push({ step: s.step, start: s.start, from: s.from, flight: flightMs(s.from, s.to) });
             }
         }
         // In the order the server sent them, as the caller pairs them with blows
@@ -145,7 +179,7 @@
 
     // Where the pawn stands after a step: moved, or back where it lunged from
     function restingAt(s) {
-        return s.kind === 'move' ? s.to : s.from;
+        return moves(s) ? s.to : s.from;
     }
 
     // Where to draw an entity right now, in map squares (fractional mid-hop), how high it
@@ -161,7 +195,7 @@
             const dx = s.to.x - s.from.x;
             if (dx !== 0) facingRight = dx > 0;
             if (t < s.end) {
-                if (s.kind !== 'move') return { x: s.from.x, y: s.from.y, lift: 0, facingRight };
+                if (!moves(s)) return { x: s.from.x, y: s.from.y, lift: 0, facingRight };
                 const u = (t - s.start) / (s.end - s.start);
                 const k = ease(u, s.heavy);
                 return {

@@ -1032,10 +1032,10 @@ function playRound(messages, allSteps, entities) {
         window.HitEffects.holdUntil(hitAt);
     }
 
-    // Pair each monster attack step with its blow message, in order
+    // Pair each monster attack step (a slinger's throw too) with its blow message, in order
     const unpaired = messages.slice();
     const paired = new Map();  // message -> attack step
-    const attackSteps = steps.filter(s => s.kind === 'attack');
+    const attackSteps = steps.filter(s => s.kind === 'attack' || s.kind === 'shoot');
     for (const step of attackSteps) {
         const i = unpaired.findIndex(m => m.attacker_id === step.entity_id &&
             m.target_pos && m.target_pos[0] === step.to[0] && m.target_pos[1] === step.to[1]);

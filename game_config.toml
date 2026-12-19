@@ -491,35 +491,28 @@ y = 0
 
 
 [[game_objects]]
-id = "week_ork"
-name = "Orc squire"
+id = "goblin_slinger"
+name = "Goblin slinger"
 object_type = "character"
 walkable = false
-health = 20
+health = 14
 attack = 5
 monster = true
 sprite_sheet = "orcs.png"
 light_color = "#FF4A1C"
 light_radius = 1.4
 light_intensity = 0.8
-defense = 3
+defense = 1
 healing_power = 0
 attack_spread_percent = 20
 crit_chance_percent = 10
 crit_damage_percent = 200
-speed = 1.1
+speed = 0.9
 gold_min = 1
-gold_max = 2
-xp = 1
+gold_max = 3
+xp = 2
 potion_drop_percent = 15
-[[game_objects.sprites]]
-x = 2
-y = 0
-
-[[game_objects.sprites]]
-x = 3
-y = 0
-
+ranged_reach = 4
 [[game_objects.sprites]]
 x = 4
 y = 0
@@ -546,6 +539,7 @@ speed = 0.9
 xp = 10
 potion_drop_percent = 15
 heavy = true
+charge_reach = 4
 [[game_objects.sprites]]
 x = 5
 y = 0
@@ -589,12 +583,13 @@ healing_power = 0
 attack_spread_percent = 20
 crit_chance_percent = 10
 crit_damage_percent = 200
-speed = 0.6
+speed = 0.7
 gold_min = 4
 gold_max = 9
 xp = 6
 potion_drop_percent = 15
 heavy = true
+fears_fire = true
 [[game_objects.sprites]]
 x = 1
 y = 0
@@ -1231,7 +1226,7 @@ extra_corridors = 2
 wide_corridor_percent = 33
 alcoves = 3
 alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "week_ork", "giant_rat",]
+allowed_monsters = [ "orc", "goblin_slinger", "giant_rat",]
 
 [[levels]]
 level_number = 2
@@ -1251,7 +1246,7 @@ extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
 alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "week_ork", "giant_rat", "troll",]
+allowed_monsters = [ "orc", "goblin_slinger", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
@@ -1271,7 +1266,7 @@ extra_corridors = 3
 wide_corridor_percent = 33
 alcoves = 4
 alcove_contents = [ "gold", "lesser_potion", "giant_rat",]
-allowed_monsters = [ "orc", "giant_rat", "troll",]
+allowed_monsters = [ "orc", "goblin_slinger", "giant_rat", "troll",]
 boss = "orc_warchief"
 
 
