@@ -1200,8 +1200,8 @@ walkable = true
 monster = false
 sprite_sheet = "flames.png"
 light_color = "#D2642A"
-light_radius = 2.0
-light_intensity = 1.0
+light_radius = 3.5
+light_intensity = 1.6
 [[game_objects.sprites]]
 x = 0
 y = 0
