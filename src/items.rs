@@ -133,6 +133,10 @@ pub struct ItemStats {
     /// The tooltip once the item has broken (the canary); `description` when left out
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken_description: Option<String>,
+    /// Taken out of the game for now: no chest, monster, machine or anvil hands it out, but
+    /// its effect still works, so turning it back on is this one line in the config
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retired: bool,
 }
 
 fn is_linear(s: &Stacking) -> bool {
@@ -178,6 +182,16 @@ impl Held<'_> {
 /// The item stats of a game object, if it is an item
 pub fn stats(object: &GameObject) -> Option<&ItemStats> {
     object.item.as_ref().filter(|_| object.object_type == "item")
+}
+
+/// Whether `object` is an item that can turn up in a run: not one taken out for now
+pub fn in_play(object: &GameObject) -> bool {
+    stats(object).is_some_and(|s| !s.retired)
+}
+
+/// Whether `object` is an item taken out of the game for now
+pub fn retired(object: &GameObject) -> bool {
+    stats(object).is_some_and(|s| s.retired)
 }
 
 /// The copies of `effect` that `entity` carries, from every item that has it (the first such
@@ -241,7 +255,7 @@ pub fn break_one(entity: &mut Entity, registry: &GameObjectRegistry, effect: Eff
 /// Pick an item for a chest or a shop: a rarity by its weight, then an item of that rarity.
 /// Falls back to any item if none has the rarity rolled. None if the config has no items.
 pub fn random_item(registry: &GameObjectRegistry) -> Option<&GameObject> {
-    let items: Vec<&GameObject> = registry.get_all_objects().into_iter().filter(|o| stats(o).is_some()).collect();
+    let items: Vec<&GameObject> = registry.get_all_objects().into_iter().filter(|o| in_play(o)).collect();
     pick_by_rarity(&items, |o| stats(o).map_or(Rarity::Common, |s| s.rarity))
 }
 
@@ -354,6 +368,7 @@ mod tests {
             heal_percent: None,
             description: String::new(),
             broken_description: None,
+            retired: false,
         }
     }
 
