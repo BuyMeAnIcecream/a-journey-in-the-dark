@@ -67,6 +67,22 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charge_reach: Option<u32>,
+    /// A monster with a chop (the Orc butcher): when it's ready, its next blow on a dwarf also
+    /// leaves them bleeding, `chop_bleed_stacks` stacks of `chop_bleed_damage` a round for
+    /// `chop_bleed_rounds` rounds, and it can't chop again for this many of its rounds. Its
+    /// cleaver glints while the chop is ready, so the dwarves see it coming.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chop_cooldown: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chop_bleed_stacks: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chop_bleed_damage: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chop_bleed_rounds: Option<u32>,
     /// What a skill does, shown at the training dummy that teaches it: plain words, then a
     /// short joke, like an item's description
     #[serde(default)]

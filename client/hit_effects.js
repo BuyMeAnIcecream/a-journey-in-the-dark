@@ -51,6 +51,7 @@
         ignite: { color: '#ff9a3c' },
         bleed: { color: '#ff4d5e' },
         bleeding: { color: '#ff4d5e' },
+        chop: { color: '#ff4d5e', big: true },
         blast: { color: '#ffb347' },
         explosion: { color: '#ffcf5c', big: true },
         zap: { color: '#9fd8ff' },

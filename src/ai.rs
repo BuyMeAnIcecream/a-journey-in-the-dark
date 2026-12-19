@@ -129,6 +129,10 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
                 });
             }
         }
+        // A round of its own went by, so the chop comes back after that many of them, and the
+        // cleaver glints for the whole of the dwarves' turn before it lands
+        let cooldowns = &mut f.entities[ai_idx].cooldowns;
+        cooldowns.chop = cooldowns.chop.saturating_sub(1);
     }
 
     steps
@@ -141,6 +145,17 @@ struct Knack {
     ranged_reach: usize,
     /// Runs down a dwarf this far away in a straight line (0: never)
     charge_reach: usize,
+    /// Its chop, if it has one
+    chop: Option<Chop>,
+}
+
+/// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's used
+#[derive(Clone, Copy)]
+struct Chop {
+    cooldown: u32,
+    stacks: u32,
+    damage: u32,
+    rounds: u32,
 }
 
 fn knack(f: &Fight, idx: usize) -> Knack {
@@ -148,6 +163,24 @@ fn knack(f: &Fight, idx: usize) -> Knack {
     Knack {
         ranged_reach: o.ranged_reach.unwrap_or(0) as usize,
         charge_reach: o.charge_reach.unwrap_or(0) as usize,
+        chop: o.chop_cooldown.map(|cooldown| Chop {
+            cooldown,
+            stacks: o.chop_bleed_stacks.unwrap_or(1),
+            damage: o.chop_bleed_damage.unwrap_or(1),
+            rounds: o.chop_bleed_rounds.unwrap_or(3),
+        }),
+    }
+}
+
+/// Monster `ai_idx` hits dwarf `t` next to it: a chop if it has one ready, else a plain swing
+fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
+    match knack(f, ai_idx).chop.filter(|_| f.entities[ai_idx].cooldowns.chop == 0) {
+        Some(c) => {
+            combat::chop(f, ai_idx, t, c.stacks, c.damage, c.rounds);
+            // Ticked down at the end of this round too, so it's ready again after `cooldown` rounds
+            f.entities[ai_idx].cooldowns.chop = c.cooldown;
+        }
+        None => combat::melee(f, ai_idx, t),
     }
 }
 
@@ -245,7 +278,7 @@ fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<(StepKi
     let mut parts = vec![(StepKind::Charge, at, landed)];
     let next_to = landed[0].abs_diff(target[0]) + landed[1].abs_diff(target[1]) == 1;
     if f.entities[ai_idx].is_alive() && next_to {
-        combat::melee(f, ai_idx, t);
+        strike(f, ai_idx, t);
         parts.push((StepKind::Attack, landed, target));
     }
     parts
@@ -289,7 +322,7 @@ fn walk_or_swing(f: &mut Fight, ai_idx: usize) -> Option<(StepKind, [usize; 2])>
             let target_idx = f.entities.iter().position(|e| {
                 e.x == target_x && e.y == target_y && e.is_alive() && e.controller == EntityController::Player
             })?;
-            combat::melee(f, ai_idx, target_idx);
+            strike(f, ai_idx, target_idx);
             return Some((StepKind::Attack, [target_x, target_y]));
         }
         // Use pathfinding to find the best move towards player.

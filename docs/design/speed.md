@@ -10,6 +10,7 @@ Status: implemented for monsters and dwarves (December 2026). Dwarves start at 1
 |---|---|---|---|
 | Player | `player` | 1.0 | 10 actions |
 | Orc | `orc` | 0.8 | 8 actions |
+| Orc butcher | `orc_butcher` | 0.8 | 8 actions |
 | Goblin slinger | `goblin_slinger` | 0.9 | 9 actions |
 | Giant rat | `giant_rat` | 1.5 | 15 actions |
 | Troll | `troll` | 0.7 | 7 actions |

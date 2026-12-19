@@ -46,7 +46,9 @@ Burns, bleeds, blasts, zaps and thorns are **item damage**:
 - **Burning:** 3 damage a round for 3 rounds. Setting a burning monster on fire again resets
   the timer to full; burns don't add up.
 - **Bleeding:** 2 damage a round per stack, for 3 rounds. Every new stack adds to the others
-  and resets the timer, so bleeding grows the longer you keep hitting.
+  and resets the timer, so bleeding grows the longer you keep hitting. Dwarves bleed too: an
+  orc butcher's chop adds 2 stacks at once (see the README). When stacks come from two places,
+  the newest one's damage a stack and length count for all of them.
 - **Chilled:** acts less often. The slow is a share of the monster's speed (30% makes an orc's
   0.8 into 0.56), at most 80%, for 3 rounds.
 

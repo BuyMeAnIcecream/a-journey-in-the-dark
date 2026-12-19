@@ -582,3 +582,28 @@ with that bot, `dev`'s config against the new one:
 No change in the win rate. The bot kites badly (a fraction of a kiting step a run), so these
 runs can't show what the slinger and the charge do to a player who runs from everything; that
 was the point of them, and it needs playing to judge.
+
+## The Orc butcher's chop, December 2026
+
+The orc with the cleaver became its own monster, the **Orc butcher**, and from depth 2 it
+takes the plain orc's place (orcs stay on depth 1). Its chop: while it's ready the cleaver
+glints, and the butcher's next blow on a dwarf also adds bleeding; then it's 4 of the butcher's
+rounds before the next. A first try, an orc with a 2-stack, 2-damage chop added next to the
+orcs, took solo wins from 12% to 3%. Some of that was only the mix: a fifth monster type that's
+another orc, even with no chop, made more of every room orcs (7.6%). Solo, 2000 runs each
+(3000 for the first two rows):
+
+| Butcher | Wins |
+|---|---|
+| None (before) | 12.3% (± 1.2) |
+| Next to the orcs, 40 health, chop 2 stacks of 2 | 2.9% (± 0.6) |
+| Instead of the orcs, 40 health, no chop | 11.2% (± 1.4) |
+| Instead of the orcs, 40 health, chop 2 stacks of 2 | 4.1% (± 0.9) |
+| Instead of the orcs, 40 health, chop 1 stack of 2 | 7.7% (± 1.2) |
+| Instead of the orcs, 40 health, chop 2 stacks of 1 | 7.0% (± 1.1) |
+| Instead of the orcs, attack 9, chop 2 stacks of 1 | 8.0% (± 1.2) |
+| **Instead of the orcs, 32 health, chop 2 stacks of 1** | **10.8% (± 1.4)** |
+
+The last one is in the config: a butcher hits harder over time and falls sooner, so killing it
+first pays. Two dwarves win 14.8% (± 1.6) with it, down from 18.8%: both of them get chopped.
+Butchers kill 16% of solo runs, and bleeding finishes another 6%.

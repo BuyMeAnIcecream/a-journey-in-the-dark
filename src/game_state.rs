@@ -3407,4 +3407,61 @@ mod tests {
     }
 
 
+    fn chopped(messages: &[GameMessage]) -> bool {
+        messages.iter().any(|m| m.effect.as_deref() == Some("chop"))
+    }
+
+    #[test]
+    fn an_orc_butchers_ready_chop_leaves_a_dwarf_bleeding() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 6);
+        let messages = g.handle_command(&cmd("wait"), "a");
+        assert!(chopped(&messages));
+        let bleed = player(&g, "a").statuses.bleed.clone().expect("bleeding");
+        let butcher = g.object_registry.get_object("orc_butcher").unwrap();
+        assert_eq!((Some(bleed.stacks), Some(bleed.damage_per_stack)),
+            (butcher.chop_bleed_stacks, butcher.chop_bleed_damage), "the config's chop");
+        assert_eq!(bleed.source.as_deref(), Some("butcher"));
+    }
+
+    #[test]
+    fn an_orc_butcher_chops_once_every_four_rounds_and_swings_plainly_between() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 4);
+        let chops: Vec<bool> = (0..9).map(|_| chopped(&g.handle_command(&cmd("wait"), "a"))).collect();
+        assert_eq!(chops, [true, false, false, false, true, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_butchers_cleaver_glints_for_the_dwarves_turn_before_the_chop() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "butcher", "orc_butcher", 6, 2, 4);
+        let ready = |g: &GameState| crate::api::game_state_to_update(g, false).entities.iter()
+            .find(|e| e.id == "butcher").unwrap().chop_ready;
+        assert!(ready(&g), "ready from the start");
+        let mut glinted = Vec::new();
+        for _ in 0..5 {
+            let was_ready = ready(&g);
+            glinted.push((was_ready, chopped(&g.handle_command(&cmd("wait"), "a"))));
+        }
+        assert!(glinted.iter().all(|&(was_ready, chop)| was_ready == chop), "it chops exactly when it glinted: {glinted:?}");
+    }
+
+    #[test]
+    fn a_plain_orc_never_chops() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "orc", "orc", 6, 2, 4);
+        for _ in 0..4 {
+            assert!(!chopped(&g.handle_command(&cmd("wait"), "a")));
+        }
+        assert!(player(&g, "a").statuses.bleed.is_none());
+    }
 }

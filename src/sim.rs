@@ -493,6 +493,10 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
             if ["burn", "bleed", "blast", "zap", "thorns"].contains(&kind) && !is_player(&m.target_id) {
                 *run.dealt.entry(kind.into()).or_default() += damage as u64;
             }
+            // A dwarf can bleed out from a butcher's chop
+            if kind == "bleed" && is_player(&m.target_id) && m.target_died == Some(true) {
+                run.killer = Some("Bleeding".into());
+            }
         } else if m.text.contains(" healed ") {
             run.potions += 1;
         }

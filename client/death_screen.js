@@ -10,7 +10,7 @@
     // How long the server waits after a party wipe before starting over (RESTART_DELAY)
     const RESTART_DELAY_MS = 5000;
 
-    const run = { mapVersion: null, kills: 0, damage: 0, killer: null };
+    const run = { mapVersion: null, kills: 0, damage: 0, killer: null, bledOut: false };
     let wipedAt = null;
     let countdown = null;
 
@@ -25,15 +25,22 @@
             run.kills = 0;
             run.damage = 0;
             run.killer = null;
+            run.bledOut = false;
         }
         for (const m of state.messages || []) {
+            // Bleeding (a butcher's chop) has no attacker: the last tick just does it
+            if (m.effect === 'bleed' && m.target_id === myId && m.target_died) {
+                run.killer = null;
+                run.bledOut = true;
+            }
             if (!m.attacker_id || !m.target_id) continue;
             if (m.attacker_id === myId) {
                 run.damage += m.damage || 0;
                 if (m.target_died) run.kills += 1;
             }
             if (m.target_id === myId && m.target_died) {
-                run.killer = m.attacker;  // display name, e.g. "Orc squire"
+                run.killer = m.attacker;  // display name, e.g. "Orc butcher"
+                run.bledOut = false;
             }
         }
     }
@@ -62,7 +69,9 @@
 
         el('deathCause').textContent = run.killer
             ? `${me.name} was slain by ${run.killer} on turn ${state.current_turn}.`
-            : `${me.name} fell on turn ${state.current_turn}.`;
+            : run.bledOut
+                ? `${me.name} bled out on turn ${state.current_turn}. Should have packed bandages.`
+                : `${me.name} fell on turn ${state.current_turn}.`;
         el('deathStats').innerHTML =
             `<span><b>${run.kills}</b> ${run.kills === 1 ? 'kill' : 'kills'}</span>` +
             `<span><b>${run.damage}</b> damage</span>` +
