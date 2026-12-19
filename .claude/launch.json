@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "game", "runtimeExecutable": "cargo", "runtimeArgs": ["run", "--release", "--", "3017"], "port": 3017 }
+  ]
+}

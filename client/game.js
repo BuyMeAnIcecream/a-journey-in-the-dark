@@ -463,11 +463,18 @@ function drawWallShadows(ctx) {
 // We look at the map from above and a little from the south. A wall with a room south of it
 // shows its front face; any other wall beside a room shows its top. Solid rock away from the
 // rooms stays black, so the rooms stand out.
+// A cracked wall is drawn whole, crack and all, so its crack follows its own joints.
 function drawWall(ctx, tile, x, y) {
-    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook('wall_face', x, y), x, y);
-    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(tile.tile_id, x, y), x, y);
+    const cracked = isCracked(x, y);
+    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook(cracked ? 'crack_face' : 'wall_face', x, y), x, y);
+    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(cracked ? 'crack_top' : tile.tile_id, x, y), x, y);
     else return;
     drawWallRims(ctx, x, y);
+}
+
+// A wall with a sealed alcove behind it, which a dwarf can punch through
+function isCracked(x, y) {
+    return (gameState.cracked_walls || []).some(([cx, cy]) => cx === x && cy === y);
 }
 
 // A lit rim runs along every side of a wall that meets the floor. A face gets one too: a wall
@@ -1082,7 +1089,7 @@ function blowSound(m) {
     return onDwarf ? 'hurt' : 'hit';
 }
 
-// Gold picked up, potions drunk and level ups in this update's messages
+// Gold picked up, potions drunk, level ups and walls punched through in this update's messages
 function playMessageSounds(messages, levelUpAt) {
     for (const m of messages) {
         if (m.message_type === 'Loot') window.Sound.play('coin');
@@ -1092,6 +1099,7 @@ function playMessageSounds(messages, levelUpAt) {
         const potion = m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null && !m.effect;
         if (potion || m.effect === 'heal' || m.effect === 'canary') window.Sound.play('heal');
         if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
+        if (m.effect === 'crumble') window.Sound.play('crumble');
     }
 }
 
@@ -1189,21 +1197,22 @@ function noticeFightStart() {
     wasInFight = fightingNow;
 }
 
-// The sprite sheets this update needs. The map only changes with map_version, so its
-// sheets are only looked up once per map (once the config is in: before that every tile
-// looks like it's on the default sheet).
+// The sprite sheets this update needs. The map only changes with map_version and map_edits,
+// so its sheets are only looked up once per change (once the config is in: before that every
+// tile looks like it's on the default sheet).
 let mapSheets = { version: null, names: new Set() };
 function spriteSheetsFor(state) {
-    if (mapSheets.version !== state.map_version) {
+    const version = `${state.map_version}.${state.map_edits}`;
+    if (mapSheets.version !== version) {
         const names = new Set();
         for (const row of state.map) {
             for (const tile of row) names.add(getSpriteInfo(tile.tile_id).sprite_sheet);
         }
-        mapSheets = { version: gameConfig ? state.map_version : null, names };
+        mapSheets = { version: gameConfig ? version : null, names };
     }
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);
-    for (const piece of ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow']) {
+    for (const piece of ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow', 'crack_face', 'crack_top']) {
         names.add(getSpriteInfo(piece).sprite_sheet);
     }
     // Flames for burning tiles and monsters
@@ -1357,10 +1366,11 @@ function connect() {
                 return;
             }
 
-            // The server sends the map only when it changes (on joining or a new level).
-            // Every other update reuses the map we already have for that map_version.
+            // The server sends the map only when it changes (on joining, a new level, a wall
+            // punched through). Every other update reuses the map we already have.
             if (!newGameState.map) {
-                if (gameState && gameState.map && gameState.map_version === newGameState.map_version) {
+                if (gameState && gameState.map && gameState.map_version === newGameState.map_version
+                    && gameState.map_edits === newGameState.map_edits) {
                     newGameState.map = gameState.map;
                 } else {
                     // We missed the new map somehow: ask for the full state and keep drawing the old one
@@ -1368,6 +1378,7 @@ function connect() {
                     if (!gameState || !gameState.map) return;
                     newGameState.map = gameState.map;
                     newGameState.map_version = gameState.map_version;
+                    newGameState.map_edits = gameState.map_edits;
                 }
             }
             await handleGameStateUpdate(newGameState);
@@ -1510,7 +1521,7 @@ function entersFight(action) {
 }
 
 // True if the move would walk into a wall, the map edge or a teammate. Those don't use up
-// the turn on the server, so there's no point sending them.
+// the turn on the server, so there's no point sending them. A cracked wall is punched.
 function isBlockedMove(action) {
     if (!gameState || !gameState.map) return false;
     const me = ownSquareAhead();
@@ -1518,8 +1529,15 @@ function isBlockedMove(action) {
     const [dx, dy] = STEPS[action] || [0, 0];
     const x = me.x + dx, y = me.y + dy;
     if (y < 0 || y >= gameState.height || x < 0 || x >= gameState.width) return true;
-    if (!gameState.map[y][x].walkable) return true;
+    if (!gameState.map[y][x].walkable) return !isCracked(x, y);
     return gameState.entities.some(e => e.controller === 'Player' && e.id !== myPlayerId && e.x === x && e.y === y);
+}
+
+// Whether the move would punch through a cracked wall rather than step
+function punchesWall(action) {
+    const me = ownSquareAhead();
+    const [dx, dy] = STEPS[action] || [0, 0];
+    return !!me && isCracked(me.x + dx, me.y + dy);
 }
 
 // The key hint under the game: how to move, or, while a feature's menu is open, how to
@@ -1639,8 +1657,10 @@ function sendMovementCommand() {
                 stepOwed = true;
                 return;
             }
+            // A punch through a cracked wall leaves the dwarf where they stand: not a step to wait for
+            const punch = punchesWall(action);
             sendCommand({ action, exploring: true });
-            stepsInFlight.push({ action, at: now });
+            if (!punch) stepsInFlight.push({ action, at: now });
         } else {
             sendCommand({ action, exploring: true });
         }

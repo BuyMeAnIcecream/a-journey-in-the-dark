@@ -518,7 +518,7 @@ mod tests {
         let tiles = rows.iter()
             .map(|r| r.chars().map(|c| Tile::new(c != '#', 0, 0)).collect())
             .collect();
-        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default() }
+        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
     }
 
     fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {
