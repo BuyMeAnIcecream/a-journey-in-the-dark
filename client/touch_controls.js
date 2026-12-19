@@ -4,8 +4,11 @@
 //   down to keep walking, as a held arrow key does, and slide it round your dwarf to turn. The
 //   way is judged from where your dwarf stands in the view, not from the view's middle, so you
 //   touch where you want to go. In a fight it's one step per touch, as it is one per key press.
-//   Touching your own dwarf does nothing.
-// - While a slam waits for a direction, the same touch picks it.
+// - Tap your own dwarf to wait, the way Space does. It counts only when the finger goes down
+//   on the dwarf and lifts there: slide off and you walk instead, and holding it waits just
+//   once, so a touch meant for the next square doesn't burn a fight move.
+// - While a slam waits for a direction, the same touch picks it, and a touch on your dwarf
+//   does nothing.
 // - With a feature's menu open, touch a choice to pick it and touch it again to use it.
 //   Touching anywhere else on the view leaves the menu.
 // - The thumb bar: Wait, your skill (dimmed with the rounds left while it cools down; Cancel
@@ -24,6 +27,7 @@
 
     let held = null;               // the arrow key a finger on the view holds down
     let finger = null;             // that finger's pointerId
+    let tapOnDwarf = false;        // that finger went down on our dwarf and hasn't left it
     let ownCentre = () => null;    // where our dwarf's middle is in the view, in game pixels
     let useFeature = () => {};     // (feature, slot): use a room feature
     let wasWaiting = false;
@@ -99,16 +103,21 @@
         finger = e.pointerId;
         el('viewWrap').setPointerCapture(finger);
         steer(at);
+        tapOnDwarf = !held && ownCentre() !== null && !window.Skills.isAiming();
     }
 
     function fingerMove(e) {
-        if (e.pointerId === finger) steer(viewPoint(e));
+        if (e.pointerId !== finger) return;
+        steer(viewPoint(e));
+        if (held) tapOnDwarf = false;
     }
 
     function fingerUp(e) {
         if (e.pointerId !== finger) return;
         finger = null;
         letGo();
+        if (tapOnDwarf && e.type === 'pointerup') press(' ');
+        tapOnDwarf = false;
     }
 
     // The thumb bar's buttons for this moment, as HTML; each says what it does in data-do
