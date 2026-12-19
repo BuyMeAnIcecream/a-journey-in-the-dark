@@ -10,7 +10,8 @@
 //!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
-//! hunts every monster it can reach, drinks potions when hurt, uses the room features once the
+//! punches through the cracked walls it notices (about 3 in 4, see `noticed`), hunts every
+//! monster it can reach, drinks potions when hurt, uses the room features once the
 //! depth is clear (see `feature_to_use`), then takes the stairs. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
@@ -27,6 +28,9 @@ use crate::game_state::GameState;
 use crate::items;
 use crate::message::{Direction, GameMessage, PlayerCommand};
 
+/// The share of cracked walls the bot notices and punches through: a careful player spots most
+/// hidden alcoves, not all of them
+const NOTICE_CRACKS_PERCENT: u64 = 75;
 /// Give up on a run after this many bot actions in all (a bot stuck somewhere)
 const MAX_ACTIONS: u32 = 40_000;
 /// After this many actions on one depth, stop hunting and head for the stairs
@@ -154,6 +158,9 @@ struct Run {
     /// Skills the bot used (see `use_skill`)
     tosses: u32,
     slams: u32,
+    /// Hidden alcoves on the depths the party left by the stairs, and how many it opened
+    secrets_there: u32,
+    secrets_opened: u32,
 }
 
 /// One bot move
@@ -236,6 +243,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
     let mut actions = 0u32;
     let mut on_depth = 0u32;
     let (mut depth_rounds, mut depth_kills) = (g.run.turns, g.run.kills);
+    let mut secrets_on_arrival = g.dungeon.secrets.len();
 
     while !g.victory && !g.are_all_players_dead() {
         if actions >= MAX_ACTIONS {
@@ -252,6 +260,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             let depth_before = g.level;
             let before = (g.current_turn, g.level, g.entities.len(), fingerprint(&g));
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
+            let secrets_left = g.dungeon.secrets.len();
             count_step(&g, &mut run, &id, &act);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
@@ -286,6 +295,9 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
                 run.economy.push(economy(&g));
                 on_depth = 0;
                 (depth_rounds, depth_kills) = (g.run.turns, g.run.kills);
+                run.secrets_there += secrets_on_arrival as u32;
+                run.secrets_opened += (secrets_on_arrival - secrets_left) as u32;
+                secrets_on_arrival = g.dungeon.secrets.len();
             }
             if g.victory || g.are_all_players_dead() {
                 break;
@@ -569,6 +581,11 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
         if let Some(step) = paths.toward(&chests, usize::MAX) {
             return Some(step);
         }
+        // A cracked wall it has noticed: walking into it punches through
+        let cracks: Vec<(usize, usize)> = g.dungeon.secrets.iter().map(|s| s.wall).filter(|&w| noticed(g, w)).collect();
+        if let Some(step) = paths.toward(&cracks, usize::MAX) {
+            return Some(step);
+        }
         if let Some(step) = paths.toward(&crowds(g, me, &monster_spots), usize::MAX)
             .or_else(|| paths.toward(&monster_spots, usize::MAX))
         {
@@ -602,6 +619,15 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
     }
     // Nothing left to do that we can reach (a hurried bot with no stairs: hunt after all)
     paths.toward(&monster_spots, usize::MAX).or_else(|| paths.toward(&chests, usize::MAX))
+}
+
+/// Whether the bot has noticed the cracked wall at `wall` on this depth: about
+/// NOTICE_CRACKS_PERCENT of them. Fixed for each wall, so it doesn't change its mind between steps.
+fn noticed(g: &GameState, wall: (usize, usize)) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (wall, g.level).hash(&mut h);
+    h.finish() % 100 < NOTICE_CRACKS_PERCENT
 }
 
 /// A skill worth using now, in a fight: a toss that lands among two or more monsters, or a
@@ -650,15 +676,19 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
 
 /// The smoking sleepers light the square you step off. With a monster next to us that isn't
 /// burning yet, step away so it follows over the flames, unless it's faster than us (it
-/// would get free blows) or we're hurt. Steps to a free square no monster is next to.
+/// would get free blows), it throws (it stays put and throws at our back), or we're hurt. A
+/// monster that fears fire won't follow, so it isn't worth leading. Steps to a free square no
+/// monster is next to.
 fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::FireTrail)?;
     if hurt {
         return None;
     }
     let around: Vec<_> = monsters_around(g, me.x, me.y).collect();
-    let unlit = around.iter().any(|m| m.statuses.burn.is_none());
-    if !unlit || around.iter().any(|m| m.effective_speed() > me.effective_speed()) {
+    let knack = |m: &crate::entity::Entity| g.object_registry.get_object(&m.object_id);
+    let unlit = around.iter().any(|m| m.statuses.burn.is_none() && !knack(m).and_then(|o| o.fears_fire).unwrap_or(false));
+    let throws = around.iter().any(|m| knack(m).and_then(|o| o.ranged_reach).is_some());
+    if !unlit || throws || around.iter().any(|m| m.effective_speed() > me.effective_speed()) {
         return None;
     }
     let nearest = |(x, y): (usize, usize)| g.entities.iter()
@@ -955,6 +985,9 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     let _ = writeln!(out, "  blows {:.0}, {:.1}% of them with 2+ monsters around; kiting steps {:.1}, steps into the open {:.1}",
         per(&|r| r.blows as f64), pct(runs.iter().map(|r| r.crowd_blows as usize).sum(), blows as usize),
         per(&|r| r.kite_steps as f64), per(&|r| r.crowd_steps as f64));
+    let (there, opened) = (runs.iter().map(|r| r.secrets_there as usize).sum(), runs.iter().map(|r| r.secrets_opened as usize).sum());
+    let _ = writeln!(out, "  hidden alcoves opened on the depths left by the stairs: {:.0}% ({:.1} of {:.1} a run)",
+        pct(opened, there), per(&|r| r.secrets_opened as f64), per(&|r| r.secrets_there as f64));
     let _ = writeln!(out, "  tosses {:.1}, slams {:.1}{}", per(&|r| r.tosses as f64), per(&|r| r.slams as f64),
         if opts.no_skills { " (skills off)" } else { "" });
     let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
