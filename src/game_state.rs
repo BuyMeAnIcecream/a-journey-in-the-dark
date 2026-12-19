@@ -9,7 +9,7 @@ use crate::consumable::Consumable;
 use crate::chest::Chest;
 use crate::feature::Feature;
 use crate::message::{GameMessage, PlayerCommand};
-use crate::map_generator::{GeneratedMap, MapGenerator, BOSS_ID};
+use crate::map_generator::{AlcoveFind, GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
@@ -91,10 +91,13 @@ pub struct GameState {
     pub current_turn: u32,
     /// A party wipe was seen and a restart is scheduled
     pub restart_pending: bool,
-    /// Bumped whenever a new map is generated; clients only get the map when it changes
+    /// Bumped whenever a new map is generated (a new depth, or starting over)
     pub map_version: u32,
-    /// The last map version broadcast to all clients
-    pub map_version_broadcast: u32,
+    /// Bumped whenever a square of this map changes (a wall punched through). Clients get the
+    /// map again when this or `map_version` changes; only `map_version` means a new depth.
+    pub map_edits: u32,
+    /// The map version and edits last broadcast to all clients
+    pub map_broadcast: (u32, u32),
     /// Most players this game takes (1 = solo)
     pub capacity: usize,
     /// Rejoin token -> player ID
@@ -192,13 +195,13 @@ impl GameState {
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
         let statue_depth = pick_statue_depth(&levels);
-        let GeneratedMap { dungeon, monsters, consumables, chests, stairs } =
+        let GeneratedMap { dungeon, monsters, chests, stairs } =
             MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), statue_depth == Some(1));
 
         let mut game = Self {
             dungeon,
             entities: monsters,
-            consumables,
+            consumables: Vec::new(),
             chests,
             features: Vec::new(),
             tile_registry,
@@ -211,7 +214,8 @@ impl GameState {
             current_turn: 1,
             restart_pending: false,
             map_version: 1,
-            map_version_broadcast: 1,
+            map_edits: 0,
+            map_broadcast: (1, 0),
             capacity: usize::MAX,
             sessions: HashMap::new(),
             away: HashSet::new(),
@@ -360,6 +364,9 @@ impl GameState {
         }) {
             messages.extend(self.player_attacks(idx, target));
             true
+        } else if let Some(secret) = self.dungeon.secret_at(x, y) {
+            messages.push(self.punch_through(idx, secret));
+            true
         } else {
             self.move_entity(idx, dx, dy);
             let moved = (self.entities[idx].x, self.entities[idx].y) != from;
@@ -440,6 +447,33 @@ impl GameState {
         self.consumables.push(Consumable::new(x, y, loot.id.clone()));
         self.spread_drops(dropped_from);
         Some(GameMessage::level_event("Chest opened!".to_string()))
+    }
+
+    /// Player `idx` punches through the cracked wall of sealed alcove `i`. The alcove opens
+    /// (everyone gets the new map) and whatever waited in it is there: a monster still asleep,
+    /// a chest, gold or a potion.
+    fn punch_through(&mut self, idx: usize, i: usize) -> GameMessage {
+        let room = self.dungeon.open_secret(i);
+        self.map_edits += 1;
+        let id = format!("alcove_{}_{}", room.wall.0, room.wall.1);
+        let found = room.contents.as_deref().map_or(AlcoveFind::Nothing, |contents| {
+            MapGenerator::fill_alcove(&self.object_registry, contents, room.middle, &id, self.gold_percent())
+        });
+        match found {
+            AlcoveFind::Monster(sleeper) => self.entities.push(*sleeper),
+            AlcoveFind::Chest(chest) => {
+                self.dungeon.blocked.insert((chest.x, chest.y));
+                self.chests.push(chest);
+            }
+            AlcoveFind::Loot(loot) => self.consumables.push(loot),
+            AlcoveFind::Nothing => {}
+        }
+        let name = self.entities[idx].display_name(&self.object_registry);
+        let mut message = GameMessage::effect("crumble", format!("{name} punches through a cracked wall. Who needs doors?"),
+            name, self.entities[idx].id.clone(), [room.wall.0, room.wall.1]);
+        message.float_text = Some("CRUNCH".into());
+        message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
+        message
     }
 
     /// Player `idx` hits monster `target`, and their items go off. Kills count toward the run,
@@ -727,12 +761,12 @@ impl GameState {
         self.monsters_on_show = false;
 
         let level_config = self.level_config(self.level).cloned();
-        let GeneratedMap { dungeon, mut monsters, consumables, chests, stairs } =
+        let GeneratedMap { dungeon, mut monsters, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
                 self.statue_depth == Some(self.level));
         self.dungeon = dungeon;
         self.map_version += 1;
-        self.consumables = consumables;
+        self.consumables.clear();
         self.chests = chests;
         self.features.clear();
         self.fires.clear();
@@ -1301,7 +1335,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default() };
+        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() };
         g.entities.retain(|e| e.controller == EntityController::Player);
         g.chests.clear();
         g.consumables.clear();
@@ -1538,26 +1572,118 @@ mod tests {
         )
     }
 
+    /// Where a dwarf stands to punch the cracked wall of sealed alcove `i`, and the move that
+    /// punches it
+    fn before_cracked_wall(g: &GameState, i: usize) -> ((usize, usize), &'static str) {
+        let (x, y) = g.dungeon.secrets[i].wall;
+        [((x, y + 1), "move_up"), ((x, y - 1), "move_down"), ((x + 1, y), "move_left"), ((x - 1, y), "move_right")]
+            .into_iter()
+            .find(|&((cx, cy), _)| g.dungeon.tiles[cy][cx].walkable)
+            .expect("a cracked wall is right beside its corridor")
+    }
+
+    /// Our only dwarf, "a", alone on (x, y)
+    fn stand_alone(g: &mut GameState, (x, y): (usize, usize)) {
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        let a = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+        (a.x, a.y) = (x, y);
+    }
+
     #[test]
-    fn alcoves_are_round_caves_off_the_corridors_with_something_in_the_middle() {
+    fn alcoves_are_sealed_behind_cracked_walls_off_the_corridors_and_hide_what_is_in_them() {
         let mut g = game_on_depths();
-        let mut found = 0;
+        let mut sealed = 0;
         for _ in 0..20 {
             g.new_run();
             let d = &g.dungeon;
-            let sleepers = g.entities.iter().filter(|e| e.asleep).map(|e| (e.x, e.y));
-            let loot = g.consumables.iter().map(|c| (c.x, c.y));
-            for (x, y) in sleepers.chain(loot) {
-                found += 1;
-                assert!(!d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)), "({x}, {y}) is in a room");
-                let open_around = (y - 1..=y + 1).all(|y| (x - 1..=x + 1).all(|x| d.tiles[y][x].walkable));
-                assert!(open_around, "({x}, {y}) is in the middle of a cave, floor all round");
+            assert!(d.secrets.len() <= 3, "depth 1 asks for 3");
+            for room in &d.secrets {
+                sealed += 1;
+                let (x, y) = room.wall;
+                assert!(!d.rooms.iter().any(|r| r.contains(x, y)), "({x}, {y}) is beside a corridor, not a room");
+                assert!(room.squares.iter().chain([&room.wall]).all(|&(x, y)| !d.tiles[y][x].walkable), "solid rock until it opens");
+                assert!(room.contents.is_some());
             }
-            assert!(g.entities.iter().filter(|e| e.asleep).count() + g.consumables.len() <= 3, "depth 1 asks for 3");
+            assert!(!g.entities.iter().any(|e| e.asleep), "nobody waits in the open");
+            assert!(g.consumables.is_empty(), "nothing lies about in the open");
+            let update = crate::api::game_state_to_update(&g, false);
+            assert_eq!(update.cracked_walls.len(), g.dungeon.secrets.len(), "every client sees the cracks");
             let (sx, sy) = d.start();
-            assert!(d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&sx) && (r.y..r.y + r.height).contains(&sy)), "players still start in a room");
+            assert!(d.rooms.iter().any(|r| r.contains(sx, sy)), "players still start in a room");
         }
-        assert!(found > 20, "alcoves get carved and filled: {found} in 20 dungeons");
+        assert!(sealed > 20, "alcoves get sealed: {sealed} in 20 dungeons");
+    }
+
+    #[test]
+    fn punching_a_cracked_wall_opens_the_alcove_behind_it_from_whichever_side() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        let mut punched_with = HashSet::new();
+        for _ in 0..100 {
+            g.new_run();
+            if g.dungeon.secrets.is_empty() {
+                continue;
+            }
+            let room = g.dungeon.secrets[0].clone();
+            let (from, punch) = before_cracked_wall(&g, 0);
+            stand_alone(&mut g, from);
+            let (map, edits) = (g.map_version, g.map_edits);
+            g.handle_command(&cmd(punch), "a");
+
+            assert_eq!(pos(&g, "a"), from, "the punch is the move: the dwarf stays put");
+            assert!(g.dungeon.secret_at(room.wall.0, room.wall.1).is_none());
+            assert!(room.squares.iter().chain([&room.wall]).all(|&(x, y)| g.dungeon.tiles[y][x].walkable), "the alcove is open");
+            assert!(g.map_edits > edits, "everyone gets the new map");
+            assert_eq!(g.map_version, map, "it's still the same depth");
+            punched_with.insert(punch);
+        }
+        assert_eq!(punched_with.len(), 4, "walls punched from every side: {punched_with:?}");
+    }
+
+    #[test]
+    fn behind_a_cracked_wall_waits_a_sleeping_monster_a_chest_gold_or_a_potion() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        let mut found = HashSet::new();
+        for _ in 0..200 {
+            g.new_run();
+            let Some(room) = g.dungeon.secrets.first().cloned() else { continue };
+            let (from, punch) = before_cracked_wall(&g, 0);
+            stand_alone(&mut g, from);
+            g.handle_command(&cmd(punch), "a");
+
+            let (x, y) = room.middle;
+            if g.entities.iter().any(|e| (e.x, e.y) == (x, y) && e.asleep) {
+                found.insert("monster");
+            } else if let Some(chest) = g.chests.iter().find(|c| (c.x, c.y) == (x, y)) {
+                assert!(!chest.is_open && !chest.mimic, "a closed chest, and a real one");
+                assert!(g.dungeon.blocked.contains(&(x, y)), "solid until it's opened");
+                found.insert("chest");
+            } else if g.consumables.iter().any(|c| (c.x, c.y) == (x, y) && c.amount > 0) {
+                found.insert("gold");
+            } else if g.consumables.iter().any(|c| (c.x, c.y) == (x, y)) {
+                found.insert("potion");
+            }
+        }
+        assert_eq!(found.len(), 4, "every kind turns up: {found:?}");
+    }
+
+    #[test]
+    fn a_dwarf_punching_a_cracked_wall_in_a_fight_uses_their_action() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.dungeon.secrets.is_empty() {
+            g.new_run();
+        }
+        let wall = g.dungeon.secrets[0].wall;
+        let (from, punch) = before_cracked_wall(&g, 0);
+        stand_alone(&mut g, from);
+        lurker(&mut g, from.0 + 2, from.1 + 2);
+        assert!(g.in_fight("a"));
+        let turn = g.current_turn;
+        g.handle_command(&cmd(punch), "a");
+        assert!(g.dungeon.secret_at(wall.0, wall.1).is_none(), "the wall breaks");
+        assert_eq!(g.current_turn, turn + 1, "the punch was the dwarf's action for the round, and the monsters went");
     }
 
     #[test]
@@ -2374,6 +2500,18 @@ mod tests {
         assert!(g.consumables.iter().all(|c| (c.x, c.y) != start), "nothing is picked up on arrival");
         assert!(player(&g, "b").gold >= 100 && player(&g, "b").items.len() >= 2, "each dwarf arrives equipped");
         assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn the_test_room_has_a_passage_with_a_cracked_wall_off_every_side_and_something_different_behind_each() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config);
+        g.add_player("a".into());
+        assert_eq!(g.dungeon.secrets.len(), 4);
+        let contents: HashSet<String> = g.dungeon.secrets.iter().filter_map(|s| s.contents.clone()).collect();
+        assert_eq!(contents.len(), 4, "one of each: {contents:?}");
+        let punches: HashSet<&str> = (0..4).map(|i| before_cracked_wall(&g, i).1).collect();
+        assert_eq!(punches.len(), 4, "one off each side: {punches:?}");
     }
 
     #[test]

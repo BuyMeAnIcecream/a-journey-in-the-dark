@@ -25,6 +25,14 @@ const GIANT_IDS: [&str; 2] = ["lantern_tree", "giant_fiddleheads"];
 const TREE_IDS: [&str; 2] = ["tree_fern", "dragon_tree"];
 const BUSH_IDS: [&str; 3] = ["lantern_pitcher", "sundew", "fiddlehead"];
 
+/// What a dwarf finds behind a cracked wall (see `MapGenerator::fill_alcove`)
+pub enum AlcoveFind {
+    Monster(Box<Entity>),
+    Chest(Chest),
+    Loot(Consumable),
+    Nothing,
+}
+
 /// The entity ID the boss of a level always has.
 pub const BOSS_ID: &str = "boss";
 
@@ -32,7 +40,6 @@ pub const BOSS_ID: &str = "boss";
 pub struct GeneratedMap {
     pub dungeon: Dungeon,
     pub monsters: Vec<Entity>,
-    pub consumables: Vec<Consumable>,
     pub chests: Vec<Chest>,
     /// None on a depth whose boss stands where the stairs would be
     pub stairs: Option<(usize, usize)>,
@@ -113,10 +120,11 @@ impl MapGenerator {
             stairs = None;
         }
 
-        let mut consumables = Vec::new();
         if let Some(depth) = level_config {
-            let ends = dungeon.carve_alcoves(depth.alcoves as usize);
-            Self::fill_alcoves(&ends, object_registry, depth, &mut monsters, &mut consumables);
+            dungeon.seal_alcoves(depth.alcoves as usize);
+            for room in &mut dungeon.secrets {
+                room.contents = depth.alcove_contents.choose(&mut rng).cloned();
+            }
         }
 
         // Chests: at most one per room, in as many rooms as the level asks for
@@ -124,7 +132,7 @@ impl MapGenerator {
         let taken: Vec<(usize, usize)> = monsters.iter().map(|m| (m.x, m.y)).chain([start]).chain(stairs).collect();
         let chests = Self::place_chests(&mut dungeon, object_registry, target, &taken, &[], "chest_");
 
-        GeneratedMap { dungeon, monsters, consumables, chests, stairs }
+        GeneratedMap { dungeon, monsters, chests, stairs }
     }
 
     /// Up to `count` closed chests, one a room, rooms without a chest first (`existing` are
@@ -178,28 +186,28 @@ impl MapGenerator {
         chests
     }
 
-    /// Put one of `contents` (object ids) at each of `ends`: a monster lies there asleep, gold
-    /// is a pile, and anything else lies there to be picked up. An id the registry doesn't
-    /// know leaves that alcove empty.
-    fn fill_alcoves(
-        ends: &[(usize, usize)],
-        registry: &GameObjectRegistry,
-        depth: &LevelConfig,
-        monsters: &mut Vec<Entity>,
-        consumables: &mut Vec<Consumable>,
-    ) {
-        let mut rng = rand::thread_rng();
-        for (i, &(x, y)) in ends.iter().enumerate() {
-            let Some(object) = depth.alcove_contents.choose(&mut rng).and_then(|id| registry.get_object(id)) else { continue };
-            match object.object_type.as_str() {
-                "character" => {
-                    let mut sleeper = Entity::from_object(object, format!("sleeper_{i}"), x, y, EntityController::AI);
-                    sleeper.asleep = true;
-                    monsters.push(sleeper);
-                }
-                "gold" => consumables.extend(crate::combat::drop_gold(registry, &object.id, x, y, depth.gold_percent)),
-                _ => consumables.push(Consumable::new(x, y, object.id.clone())),
+    /// What waits in an alcove that was just broken open, at its `middle`: a monster (object
+    /// type "character") lies there asleep, a chest stands there closed, gold is a pile, and
+    /// anything else lies there to be picked up. `id` names whatever it makes; an object id the
+    /// registry doesn't know leaves it empty. `gold_percent` is the depth's (see `drop_gold`).
+    pub fn fill_alcove(registry: &GameObjectRegistry, contents: &str, (x, y): (usize, usize), id: &str, gold_percent: u32) -> AlcoveFind {
+        let Some(object) = registry.get_object(contents) else { return AlcoveFind::Nothing };
+        match object.object_type.as_str() {
+            "character" => {
+                let mut sleeper = Entity::from_object(object, id.to_string(), x, y, EntityController::AI);
+                sleeper.asleep = true;
+                AlcoveFind::Monster(Box::new(sleeper))
             }
+            "chest" => AlcoveFind::Chest(Chest {
+                id: id.to_string(),
+                x,
+                y,
+                object_id: object.id.clone(),
+                is_open: false,
+                mimic: false,
+            }),
+            "gold" => crate::combat::drop_gold(registry, &object.id, x, y, gold_percent).map_or(AlcoveFind::Nothing, AlcoveFind::Loot),
+            _ => AlcoveFind::Loot(Consumable::new(x, y, object.id.clone())),
         }
     }
 
