@@ -340,11 +340,9 @@
             ctx.strokeRect(x - 1.5, y - 1.5, SLOT + 3, SLOT + 3);
         }
 
-        const s = choice.objectId && sprite(choice.objectId);
-        if (s && s.sheet && s.sheet.complete) {
-            ctx.filter = choice.ok ? 'none' : 'grayscale(1) brightness(0.55)';
+        const s = choice.objectId && sprite(choice.objectId, !choice.ok);
+        if (s) {
             ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
-            ctx.filter = 'none';
         } else if (!choice.objectId) {
             // A gamble or a blessing: you don't know what you'll get
             ctx.font = `bold 20px ${FONT}`;
