@@ -110,8 +110,8 @@ impl GameState {
         let object_id = self.object_registry.random_of_type(kind.object_type())?.id.clone();
         let rf = &self.room_features;
         let items = match kind {
-            FeatureKind::Shop => self.offer(rf.shop_items, |o| o.price.is_some(), |o| o.price.unwrap_or(0)),
-            FeatureKind::Anvil => self.offer(rf.anvil_items, |o| items::stats(o).is_some(), |_| 0),
+            FeatureKind::Shop => self.offer(rf.shop_items, |o| o.price.is_some() && !items::retired(o), |o| o.price.unwrap_or(0)),
+            FeatureKind::Anvil => self.offer(rf.anvil_items, items::in_play, |_| 0),
             FeatureKind::Dummy => self.object_registry.random_of_type("skill")
                 .filter(|o| Skill::from_id(&o.id).is_some())
                 .map(|o| OfferItem { object_id: o.id.clone(), price: rf.dummy_price })

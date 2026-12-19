@@ -801,7 +801,7 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
 /// What an item costs at a vending machine, on average over all the items
 fn mean_item_price(g: &GameState) -> u32 {
     let prices: Vec<u32> = g.object_registry.get_all_objects().into_iter()
-        .filter(|o| items::stats(o).is_some())
+        .filter(|o| items::in_play(o))
         .filter_map(|o| o.price)
         .collect();
     prices.iter().sum::<u32>() / prices.len().max(1) as u32

@@ -625,6 +625,7 @@ mod tests {
             heal_percent: None,
             description: String::new(),
             broken_description: None,
+            retired: false,
         };
         more(&mut stats);
         o.item = Some(stats);

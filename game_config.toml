@@ -896,6 +896,7 @@ per_stack = 20.0
 damage = 4
 rounds = 4
 burn_rounds = 3
+retired = true
 description = "The floor you leave behind sometimes catches fire. Monsters who follow you learn why that's rude."
 
 

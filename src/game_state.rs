@@ -3120,6 +3120,27 @@ mod tests {
     }
 
     #[test]
+    fn the_smoking_sleepers_are_out_of_the_game_for_now_and_turn_up_nowhere() {
+        let mut g = game();
+        g.add_player("a".into());
+        let sleepers = g.object_registry.get_object("smoking_sleepers").unwrap();
+        assert!(items::retired(sleepers));
+        // An uncommon among a handful turns up in a few percent of rolls, so 2000 would find it
+        for _ in 0..2000 {
+            assert_ne!(items::random_item(&g.object_registry).unwrap().id, "smoking_sleepers");
+        }
+        let room = (0..g.dungeon.rooms.len()).find(|&r| g.feature_spot(r).is_some()).expect("a room with space");
+        let (x, y) = g.feature_spot(room).unwrap();
+        for _ in 0..300 {
+            for kind in [FeatureKind::Shop, FeatureKind::Anvil] {
+                let offer = &g.add_feature(kind, x, y).expect("something to offer").items;
+                assert!(offer.iter().all(|o| o.object_id != "smoking_sleepers"), "{kind:?}");
+            }
+            g.features.clear();
+        }
+    }
+
+    #[test]
     fn items_carry_down_the_stairs_and_a_broken_canary_stays_broken() {
         let mut g = levelled_game();
         g.add_player("a".into());
