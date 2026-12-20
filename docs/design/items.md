@@ -30,6 +30,10 @@ first and makes it stronger. A small chance on one copy becomes a real plan at t
 - **Where the numbers live.** Every item is a game object with `object_type = "item"` in
   `game_config.toml`, and its numbers are in an `[game_objects.item]` table under it. The code in
   `src/items.rs` and `src/combat.rs` only knows the effects; changing a number needs no code.
+- **Retired items.** `retired = true` in an item's table takes it out of the game for now:
+  chests, monster drops, the gambling machine, the vending machine and the anvil all skip it.
+  Its code stays and the test room still shows it, so bringing it back is deleting that line.
+  The smoking sleepers are retired.
 
 ## Item damage
 
@@ -63,7 +67,7 @@ Numbers as tuned in [balance.md](balance.md).
 |---|---|---|---|
 | Match box | common | 7% chance on hit to set the monster burning | curved: 12%, 17% ... 26% at 5, 41% at 10 |
 | Count's tooth | uncommon | A crit heals you 5% of the damage it did | curved: 9%, 13% ... 20% at 5, 33% at 10 |
-| Smoking sleepers | uncommon | 40% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +20% chance |
+| Smoking sleepers (retired) | uncommon | 40% chance the tile you step off burns for 4 rounds. A monster that steps on it, or stands on it at the end of a round, starts burning | +20% chance |
 | Glass of milk | uncommon | 4% chance to take no damage from a blow ("Spilled!") | curved: 7%, 11% ... 17% at 5, 29% at 10 |
 | Gunpowder pouch | uncommon | Every kill blows up, dealing 6 to the 8 tiles around it. A kill from the blast can blow up again, up to 3 in a row | +3 damage |
 | Porcupine vest | uncommon | A monster that hits you takes 1 back | +1 |

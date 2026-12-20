@@ -21,6 +21,10 @@
 // frost, a canary's save, a tooth's heal, an item picked up. A glass of milk's spilled blow
 // still lunges but lands as "Spilled!" with no flash.
 //
+// A dwarf punching through a cracked wall is a blow with nobody on the end of it: the dwarf
+// lunges, and as the fist lands the wall bursts into flying chips and grit, "CRUNCH" pops up and
+// the view gives a short jolt along the punch (shake()).
+//
 // A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
 // dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
 (function () {
@@ -44,7 +48,9 @@
     const BLAST_MS = 380;
     const BOLT_MS = 220;
     const FROST_MS = 500;
-    const RUBBLE_MS = 600;
+    const RUBBLE_MS = 700;
+    const SHAKE_MS = 220;        // the view's jolt as a wall gives way
+    const SHAKE_PX = 2;
     // How each effect's words look. `plus`: a heal, shown as +N. `big`: a bigger word.
     const EFFECT_STYLE = {
         burn: { color: '#ff9a3c' },
@@ -63,7 +69,7 @@
         wake: { color: '#ffe680', big: true },
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
-        crumble: { color: '#e6bdb4', big: true },
+        crumble: { color: '#e6bdb4' },  // a wall's CRUNCH, drawn with the punch
     };
 
     const STONE_LIFT_PX = 6;     // how high a thrown stone arcs
@@ -120,7 +126,8 @@
         const landingAt = start;
         let added = false;
         for (const m of messages) {
-            if (!m.attacker_id || !m.target_id || !m.target_pos) continue;
+            // A wall punched through has a place but nobody to hit
+            if (!m.attacker_id || !m.target_pos) continue;
             const pos = { x: m.target_pos[0], y: m.target_pos[1] };
             const scheduled = scheduleFor(m);
             // A toss's landing or a slam's ram: no swing, the hit lands the moment the body
@@ -138,6 +145,7 @@
                 crit: m.is_crit === true,
                 died: m.target_died === true,
                 spilled: m.effect === 'spilled',
+                wall: m.effect === 'crumble',
                 floatText: m.float_text || null,
                 start: scheduled ? scheduled.start : landing ? landingAt : start,
                 // A throw: where the stone flies from, and how long it's in the air
@@ -333,6 +341,8 @@
                 ctx.stroke();
             }
 
+            if (b.wall && u0 < RUBBLE_MS) drawRubble(ctx, cx, cy, tile, u0 / RUBBLE_MS);
+
             // Dust where a killed character stood
             if (b.died && u0 < PUFF_MS) {
                 const u = u0 / PUFF_MS;
@@ -352,8 +362,47 @@
         drawEffects(ctx, toScreen, tile, t);
     }
 
+    // Chips of stone flying out of a broken wall and falling, with a cloud of grit. `u` runs
+    // from 0 to 1 over the burst.
+    function drawRubble(ctx, cx, cy, tile, u) {
+        ctx.globalAlpha = 1 - u;
+        for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2 + 0.3;
+            const r = 3 + u * tile * 0.7;
+            ctx.fillStyle = i % 3 ? '#a6667e' : '#e6bdb4';
+            const s = i % 2 ? 3 : 2;
+            ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
+        }
+        ctx.globalAlpha = 0.5 * (1 - u);
+        ctx.fillStyle = '#b8b0a0';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5 + u * tile * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // How far to jolt the whole view right now, in whole game pixels: a wall giving way under a
+    // punch shakes it along the punch, fading fast. `seen(x, y)` says whether a square is on
+    // screen; a wall broken out of sight shakes nothing.
+    function shake(seen, t = now()) {
+        const jolt = { dx: 0, dy: 0 };
+        for (const b of blows) {
+            if (!b.wall || !seen(b.pos.x, b.pos.y)) continue;
+            const u = (t - contactTime(b)) / SHAKE_MS;
+            if (u < 0 || u >= 1) continue;
+            const swing = Math.sin(u * Math.PI * 7) * SHAKE_PX * (1 - u);
+            jolt.dx += Math.round(swing * (b.dir.x || 0.5));
+            jolt.dy += Math.round(swing * (b.dir.y || 0.5));
+        }
+        return jolt;
+    }
+
+    // Whether the wall at (x, y) is still standing, waiting for the fist on its way to it
+    function wallStanding(x, y, t = now()) {
+        return blows.some(b => b.wall && b.pos.x === x && b.pos.y === y && t < contactTime(b));
+    }
+
     // The pictures that go with item effects: a blast's ring, a lightning bolt, a ring of frost,
-    // canary feathers, rubble from a wall punched through, and dust where item damage killed
+    // canary feathers, and dust where item damage killed
     function drawEffects(ctx, toScreen, tile, t) {
         for (const e of effects) {
             const u0 = t - e.start;
@@ -405,22 +454,6 @@
                     const r = 6 + u * tile * 1.3;
                     ctx.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r) - 1, 2, 2);
                 }
-            } else if (e.kind === 'crumble' && u0 < RUBBLE_MS) {
-                // Chips of stone flying out of the broken wall and falling, with a cloud of grit
-                const u = u0 / RUBBLE_MS;
-                ctx.globalAlpha = 1 - u;
-                for (let i = 0; i < 10; i++) {
-                    const a = (i / 10) * Math.PI * 2 + 0.3;
-                    const r = 3 + u * tile * 0.7;
-                    ctx.fillStyle = i % 3 ? '#a6667e' : '#e6bdb4';
-                    const s = i % 2 ? 3 : 2;
-                    ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
-                }
-                ctx.globalAlpha = 0.5 * (1 - u);
-                ctx.fillStyle = '#b8b0a0';
-                ctx.beginPath();
-                ctx.arc(cx, cy, 5 + u * tile * 0.5, 0, Math.PI * 2);
-                ctx.fill();
             } else if (e.kind === 'canary' && u0 < LEVEL_MS) {
                 // Yellow feathers drifting down
                 const u = u0 / LEVEL_MS;
@@ -486,11 +519,11 @@
             const rise = 14 * Math.sin(u * Math.PI / 2);
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
-            ctx.font = b.crit ? 'bold 14px monospace' : 'bold 11px monospace';
+            ctx.font = b.crit ? 'bold 14px monospace' : b.wall ? 'bold 13px monospace' : 'bold 11px monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
             const words = b.floatText || (b.crit ? `${b.damage}!` : `${b.damage}`);
-            const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : '#ffffff';
+            const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? EFFECT_STYLE.crumble.color : '#ffffff';
             outlined(words, snap(x + tile / 2), snap(y + 4 - rise), color);
             ctx.restore();
         }
@@ -610,5 +643,5 @@
         onBlow = fn;
     }
 
-    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, drawOverlays, drawText, whiteSprite, setOnBlow };
+    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, shake, wallStanding, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();

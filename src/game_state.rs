@@ -479,8 +479,13 @@ impl GameState {
             AlcoveFind::Nothing => {}
         }
         let name = self.entities[idx].display_name(&self.object_registry);
+        let id = self.entities[idx].id.clone();
         let mut message = GameMessage::effect("crumble", format!("{name} punches through a cracked wall. Who needs doors?"),
-            name, self.entities[idx].id.clone(), [room.wall.0, room.wall.1]);
+            name.clone(), id.clone(), [room.wall.0, room.wall.1]);
+        // It plays as the dwarf's blow, lunge and all, landing on the wall. Nobody is on the
+        // receiving end, so nobody flinches.
+        (message.attacker, message.attacker_id) = (Some(name), Some(id));
+        (message.target, message.target_id) = (None, None);
         message.float_text = Some("CRUNCH".into());
         message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
         message
@@ -1753,6 +1758,24 @@ mod tests {
     }
 
     #[test]
+    fn a_dwarf_punching_a_cracked_wall_swings_at_the_wall_and_nobody_flinches() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.dungeon.secrets.is_empty() {
+            g.new_run();
+        }
+        let wall = g.dungeon.secrets[0].wall;
+        let (from, punch) = before_cracked_wall(&g, 0);
+        stand_alone(&mut g, from);
+        let messages = g.handle_command(&cmd(punch), "a");
+        let crunch = messages.iter().find(|m| m.effect.as_deref() == Some("crumble")).expect("the wall crumbles");
+        assert_eq!(crunch.attacker_id.as_deref(), Some("a"), "the dwarf throws the punch");
+        assert_eq!(crunch.target_pos, Some([wall.0, wall.1]), "it lands on the wall");
+        assert_eq!(crunch.target_id, None, "a wall has nobody to flinch");
+        assert_eq!(crunch.float_text.as_deref(), Some("CRUNCH"));
+    }
+
+    #[test]
     fn behind_a_cracked_wall_waits_a_sleeping_monster_a_chest_gold_or_a_potion() {
         let mut g = game_on_depths();
         g.add_player("a".into());
@@ -3005,6 +3028,17 @@ mod tests {
     }
 
     #[test]
+    fn a_fire_on_the_floor_lights_the_squares_around_it_not_just_its_own() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let fire = config.game_objects.iter().find(|o| o.id == "fire_tile").unwrap();
+        let (radius, intensity) = (fire.light_radius.unwrap_or(2.0), fire.light_intensity.unwrap_or(1.0));
+        // The lighting shader's falloff (webgl_lighting.js): full at the centre, gone at the radius
+        let strength = |squares: f32| intensity * (1.0 - squares / radius).max(0.0).powi(2);
+        assert!(strength(1.0) >= 0.5, "the next square should get a good share of the fire's light, got {}", strength(1.0));
+        assert!(strength(2.0) > 0.1, "the square after that should still be warmed, got {}", strength(2.0));
+    }
+
+    #[test]
     fn a_kill_gives_its_xp_to_every_living_dwarf_but_not_the_fallen() {
         let mut g = game();
         g.add_player("a".into());
@@ -3117,6 +3151,27 @@ mod tests {
         g.handle_command(&cmd("move_down"), "a");
         let loot = g.consumables.iter().find(|c| (c.x, c.y) == (x, y + 1)).expect("something dropped");
         assert!(g.object_registry.get_object(&loot.object_id).and_then(items::stats).is_some(), "{}", loot.object_id);
+    }
+
+    #[test]
+    fn the_smoking_sleepers_are_out_of_the_game_for_now_and_turn_up_nowhere() {
+        let mut g = game();
+        g.add_player("a".into());
+        let sleepers = g.object_registry.get_object("smoking_sleepers").unwrap();
+        assert!(items::retired(sleepers));
+        // An uncommon among a handful turns up in a few percent of rolls, so 2000 would find it
+        for _ in 0..2000 {
+            assert_ne!(items::random_item(&g.object_registry).unwrap().id, "smoking_sleepers");
+        }
+        let room = (0..g.dungeon.rooms.len()).find(|&r| g.feature_spot(r).is_some()).expect("a room with space");
+        let (x, y) = g.feature_spot(room).unwrap();
+        for _ in 0..300 {
+            for kind in [FeatureKind::Shop, FeatureKind::Anvil] {
+                let offer = &g.add_feature(kind, x, y).expect("something to offer").items;
+                assert!(offer.iter().all(|o| o.object_id != "smoking_sleepers"), "{kind:?}");
+            }
+            g.features.clear();
+        }
     }
 
     #[test]
@@ -3480,6 +3535,36 @@ mod tests {
         g.handle_command(&cmd("wait"), "a");
         assert_eq!(pos(&g, "slinger"), (7, 2), "out of reach of a swing");
         assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_goblin_slinger_caught_after_stepping_back_stands_and_fights() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "it hops back once");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "caught, it doesn't hop again");
+        assert!(hurt(&g, "a"), "it swings instead");
+        let health = entity(&g, "slinger").current_health;
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(entity(&g, "slinger").current_health < health, "so the dwarf gets a blow in");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "and it keeps fighting");
+    }
+
+    #[test]
+    fn a_goblin_slinger_that_got_away_can_step_back_again() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "with nobody next to it, it threw instead");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "slinger"), (8, 2), "a new chase, a new hop");
     }
 
     #[test]

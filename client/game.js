@@ -332,7 +332,9 @@ function toScreen(x, y) {
     };
 }
 
+// Whether square (x, y) is on screen, and not still sealed in an alcove being punched open
 function inView(x, y) {
+    if (sealedTile(x, y)) return false;
     return x >= lastViewport.minX && x <= lastViewport.maxX && y >= lastViewport.minY && y <= lastViewport.maxY;
 }
 
@@ -408,6 +410,9 @@ function render() {
 
     const camera = cameraSquare();
     lastViewport = viewAround(camera || { x: 0, y: 0 });
+    const jolt = window.HitEffects.shake(inView);
+    lastViewport.offsetX += jolt.dx;
+    lastViewport.offsetY += jolt.dy;
 
     drawTiles(ctx);
     drawDecor(ctx);
@@ -447,8 +452,34 @@ function drawTiles(ctx) {
     }
 }
 
+// The square as it looks right now: an alcove being punched open still shows its rock until
+// the fist lands
 function tileAt(x, y) {
-    return gameState.map[y] && gameState.map[y][x];
+    return sealedTile(x, y) || (gameState.map[y] && gameState.map[y][x]);
+}
+
+// An alcove a dwarf is punching open: the squares that were rock, as they were, while its
+// cracked wall waits for the fist. The server opens it at once; we show it opening on contact.
+let sealedAlcove = null;  // { wall: [x, y], squares: Map "x,y" -> old tile }
+
+function noticeWallPunched(previousState) {
+    const punch = gameState.messages.find(m => m.effect === 'crumble' && m.target_pos);
+    if (!punch || !previousState || !previousState.map || previousState.map_version !== gameState.map_version) return;
+    const squares = new Map();
+    gameState.map.forEach((row, y) => row.forEach((tile, x) => {
+        const was = previousState.map[y] && previousState.map[y][x];
+        if (was && !was.walkable && tile.walkable) squares.set(`${x},${y}`, was);
+    }));
+    sealedAlcove = { wall: punch.target_pos, squares };
+}
+
+function sealedTile(x, y) {
+    if (!sealedAlcove) return null;
+    if (!window.HitEffects.wallStanding(sealedAlcove.wall[0], sealedAlcove.wall[1])) {
+        sealedAlcove = null;
+        return null;
+    }
+    return sealedAlcove.squares.get(`${x},${y}`) || null;
 }
 
 // Wall, for drawing: off the map counts too. A monument is solid but stands on the floor, so it
@@ -494,7 +525,7 @@ function drawWallShadows(ctx) {
 // rooms stays black, so the rooms stand out.
 // A cracked wall is drawn whole, crack and all, so its crack follows its own joints.
 function drawWall(ctx, tile, x, y) {
-    const cracked = isCracked(x, y);
+    const cracked = isCracked(x, y) || (sealedAlcove && sealedAlcove.wall[0] === x && sealedAlcove.wall[1] === y);
     if (!isRock(x, y + 1)) drawSprite(ctx, wallLook(cracked ? 'crack_face' : 'wall_face', x, y), x, y);
     else if (besideRoom(x, y)) drawSprite(ctx, wallLook(cracked ? 'crack_top' : tile.tile_id, x, y), x, y);
     else return;
@@ -692,6 +723,7 @@ function drawCharacters(ctx) {
     for (const entity of gameState.entities) {
         const step = window.MonsterSteps.pose(entity.id);
         const { x: ex, y: ey } = characterSquare(entity, step);
+        if (sealedTile(ex, ey)) continue;
         // Mid-hop it may be partly in view
         if (ex <= v.minX - 1 || ex >= v.maxX + 1 || ey <= v.minY - 1 || ey >= v.maxY + 1) continue;
 
@@ -780,6 +812,7 @@ function drawLighting() {
     for (const entity of gameState.entities) {
         if (entity.current_health === 0) continue;
         const { x, y } = characterSquare(entity);
+        if (sealedTile(x, y)) continue;
         add(entity.object_id, x, y);
         if (entity.burning) add('burning', x, y);
     }
@@ -1128,13 +1161,14 @@ function isPlayerId(id) {
 
 // The sound of one blow, played as it lands (HitEffects calls this as it queues the blow)
 function blowSound(m) {
+    if (m.effect === 'crumble') return 'crumble';
     const onDwarf = isPlayerId(m.target_id);
     if (m.target_died) return onDwarf ? 'death' : 'kill';
     if (m.is_crit) return 'crit';
     return onDwarf ? 'hurt' : 'hit';
 }
 
-// Gold picked up, potions drunk, level ups and walls punched through in this update's messages
+// Gold picked up, potions drunk and level ups in this update's messages
 function playMessageSounds(messages, levelUpAt) {
     for (const m of messages) {
         if (m.message_type === 'Loot') window.Sound.play('coin');
@@ -1144,7 +1178,6 @@ function playMessageSounds(messages, levelUpAt) {
         const potion = m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null && !m.effect;
         if (potion || m.effect === 'heal' || m.effect === 'canary') window.Sound.play('heal');
         if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
-        if (m.effect === 'crumble') window.Sound.play('crumble');
     }
 }
 
@@ -1301,6 +1334,7 @@ async function handleGameStateUpdate(newGameState) {
     if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities) || window.OwnSteps.active()) {
         startAnimationLoop();
     }
+    noticeWallPunched(previousState);
     playStateSounds(previousState, gameState);
 
     // "You died" screen: shown while we're dead, gone when we're back
