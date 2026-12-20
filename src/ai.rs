@@ -186,14 +186,19 @@ fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
 
 /// One action for the AI entity at `ai_idx`, standing at `at`: what it did, as (kind, from,
 /// to) parts. A slinger throws at a dwarf in its line of fire, or steps back from one next to
-/// it; a charger runs down a dwarf in a straight line and hits them, two parts of one action.
+/// it, but only once: a dwarf who catches up with it gets a fight; a charger runs down a dwarf in a straight line and hits them, two parts of one action.
 /// Otherwise it attacks an adjacent player, steps toward a player in range, or wanders. Empty
 /// if it ended up doing nothing (blocked).
 fn take_ai_action(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Vec<(StepKind, [usize; 2], [usize; 2])> {
     let knack = knack(f, ai_idx);
     if knack.ranged_reach > 0 {
-        if let Some(to) = back_off(f, ai_idx) {
-            return vec![(StepKind::Move, at, to)];
+        if nearest_dwarf(f, at[0], at[1]) > 1 {
+            f.entities[ai_idx].stepped_back = false;
+        } else if !f.entities[ai_idx].stepped_back {
+            if let Some(to) = back_off(f, ai_idx) {
+                f.entities[ai_idx].stepped_back = true;
+                return vec![(StepKind::Move, at, to)];
+            }
         }
         if let Some(t) = dwarf_in_line(f, ai_idx, 2..=knack.ranged_reach, false) {
             // A thrown stone is a blow like any other, so the dwarf's items answer it
@@ -234,19 +239,21 @@ fn dwarf_in_line(f: &Fight, ai_idx: usize, reach: std::ops::RangeInclusive<usize
         .map(|(_, i)| i)
 }
 
+/// How many squares the nearest living dwarf is from (x, y), diagonals counting as one
+fn nearest_dwarf(f: &Fight, x: usize, y: usize) -> usize {
+    f.entities.iter()
+        .filter(|e| e.controller == EntityController::Player && e.is_alive())
+        .map(|e| e.x.abs_diff(x).max(e.y.abs_diff(y)))
+        .min()
+        .unwrap_or(usize::MAX)
+}
+
 /// A slinger with a dwarf right next to it (diagonals too) steps back to a free square no
-/// dwarf stands next to, the one furthest from them. None if there's no dwarf next to it or
-/// nowhere to go: then it fights.
+/// dwarf stands next to, the one furthest from them. None if there's nowhere to go: then it
+/// fights.
 fn back_off(f: &mut Fight, ai_idx: usize) -> Option<[usize; 2]> {
     let (x, y) = (f.entities[ai_idx].x, f.entities[ai_idx].y);
-    let dwarves: Vec<(usize, usize)> = f.entities.iter()
-        .filter(|e| e.controller == EntityController::Player && e.is_alive())
-        .map(|e| (e.x, e.y))
-        .collect();
-    let nearest = |sx: usize, sy: usize| dwarves.iter().map(|&(px, py)| px.abs_diff(sx).max(py.abs_diff(sy))).min().unwrap_or(usize::MAX);
-    if nearest(x, y) > 1 {
-        return None;
-    }
+    let nearest = |sx: usize, sy: usize| nearest_dwarf(f, sx, sy);
     let (dx, dy) = [(0, -1), (0, 1), (-1, 0), (1, 0)].into_iter()
         .filter_map(|(dx, dy): (i32, i32)| {
             let (nx, ny) = (x.checked_add_signed(dx as isize)?, y.checked_add_signed(dy as isize)?);

@@ -59,6 +59,10 @@ pub struct Entity {
     /// gets hurt, and waking takes its turn, so a dwarf who creeps up gets the first blow.
     #[serde(default)]
     pub asleep: bool,
+    /// A slinger that stepped back from a dwarf: if one catches up with it, it stands and fights
+    /// instead of hopping again, until no dwarf is next to it
+    #[serde(default)]
+    pub stepped_back: bool,
     /// The one skill this dwarf has learned at a training dummy, if any
     #[serde(default)]
     pub skill: Option<Skill>,
@@ -172,6 +176,7 @@ impl Entity {
             broken_items: Default::default(),
             trophy_health: 0,
             asleep: false,
+            stepped_back: false,
             skill: None,
             cooldowns: Cooldowns::default(),
         }
