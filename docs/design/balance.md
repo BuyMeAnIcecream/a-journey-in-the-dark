@@ -583,6 +583,21 @@ No change in the win rate. The bot kites badly (a fraction of a kiting step a ru
 runs can't show what the slinger and the charge do to a player who runs from everything; that
 was the point of them, and it needs playing to judge.
 
+Playing it, chasing a slinger was the frustrating part: dwarves move first and it hopped
+away right after, so a dwarf only got a swing on the one round in ten it didn't act, or once
+it was in a corner. Now it hops back only once: a dwarf who catches up with it gets a fight,
+and it hops again only after it got clear (no dwarf next to it on one of its actions).
+3000 runs each, hopping every time against hopping once:
+
+| | Every time | Once |
+|---|---|---|
+| Solo, wins | 10.5% (± 1.1) | 10.6% (± 1.1) |
+| Two dwarves, wins | 14.8% (± 1.3) | 18.0% (± 1.4) |
+| Solo, killed by a goblin slinger | 6.9% | 6.1% |
+
+Solo is no easier, since the bot doesn't chase slingers much; two dwarves win a little more
+often, likely because one of them can now pin a slinger while the other gets there.
+
 ## The Orc butcher's chop, December 2026
 
 The orc with the cleaver became its own monster, the **Orc butcher**, and from depth 2 it

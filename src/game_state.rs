@@ -3515,6 +3515,36 @@ mod tests {
     }
 
     #[test]
+    fn a_goblin_slinger_caught_after_stepping_back_stands_and_fights() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "it hops back once");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "caught, it doesn't hop again");
+        assert!(hurt(&g, "a"), "it swings instead");
+        let health = entity(&g, "slinger").current_health;
+        g.handle_command(&cmd("move_right"), "a");
+        assert!(entity(&g, "slinger").current_health < health, "so the dwarf gets a blow in");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "and it keeps fighting");
+    }
+
+    #[test]
+    fn a_goblin_slinger_that_got_away_can_step_back_again() {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "slinger", "goblin_slinger", 6, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "slinger"), (7, 2), "with nobody next to it, it threw instead");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "slinger"), (8, 2), "a new chase, a new hop");
+    }
+
+    #[test]
     fn a_cornered_goblin_slinger_fights() {
         let mut g = game();
         g.add_player("a".into());
