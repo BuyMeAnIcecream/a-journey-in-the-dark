@@ -479,8 +479,13 @@ impl GameState {
             AlcoveFind::Nothing => {}
         }
         let name = self.entities[idx].display_name(&self.object_registry);
+        let id = self.entities[idx].id.clone();
         let mut message = GameMessage::effect("crumble", format!("{name} punches through a cracked wall. Who needs doors?"),
-            name, self.entities[idx].id.clone(), [room.wall.0, room.wall.1]);
+            name.clone(), id.clone(), [room.wall.0, room.wall.1]);
+        // It plays as the dwarf's blow, lunge and all, landing on the wall. Nobody is on the
+        // receiving end, so nobody flinches.
+        (message.attacker, message.attacker_id) = (Some(name), Some(id));
+        (message.target, message.target_id) = (None, None);
         message.float_text = Some("CRUNCH".into());
         message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
         message
@@ -1750,6 +1755,24 @@ mod tests {
             punched_with.insert(punch);
         }
         assert_eq!(punched_with.len(), 4, "walls punched from every side: {punched_with:?}");
+    }
+
+    #[test]
+    fn a_dwarf_punching_a_cracked_wall_swings_at_the_wall_and_nobody_flinches() {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.dungeon.secrets.is_empty() {
+            g.new_run();
+        }
+        let wall = g.dungeon.secrets[0].wall;
+        let (from, punch) = before_cracked_wall(&g, 0);
+        stand_alone(&mut g, from);
+        let messages = g.handle_command(&cmd(punch), "a");
+        let crunch = messages.iter().find(|m| m.effect.as_deref() == Some("crumble")).expect("the wall crumbles");
+        assert_eq!(crunch.attacker_id.as_deref(), Some("a"), "the dwarf throws the punch");
+        assert_eq!(crunch.target_pos, Some([wall.0, wall.1]), "it lands on the wall");
+        assert_eq!(crunch.target_id, None, "a wall has nobody to flinch");
+        assert_eq!(crunch.float_text.as_deref(), Some("CRUNCH"));
     }
 
     #[test]
