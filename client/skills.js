@@ -120,11 +120,11 @@
     }
 
     function skillKey(e, gameState, myPlayerId, canAct, use) {
-        const key = (e.key || '').toLowerCase();
+        const key = gameKey(e);
         const dwarf = me(gameState, myPlayerId);
         if (aiming) {
-            const direction = DIRECTIONS[e.key] || DIRECTIONS[key];
-            if (key === SKILL_KEY || e.key === 'Escape') {
+            const direction = DIRECTIONS[key];
+            if (key === SKILL_KEY || key === 'Escape') {
                 if (!e.repeat) aiming = false;
             } else if (direction && !e.repeat) {
                 aiming = false;

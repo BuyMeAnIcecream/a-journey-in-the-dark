@@ -1519,6 +1519,18 @@ const keyMap = {
     ' ': 'wait',
 };
 
+// The key a player pressed, as the game names it: a letter in lower case, or the key's name
+// (ArrowUp, Enter, ' '). A letter key typing something other than a-z, as on a Russian or Greek
+// layout, counts as the Latin letter on that key, so WASD and Q still play without switching
+// layouts. A layout that types Latin letters keeps them, so AZERTY's W is still W.
+function gameKey(e) {
+    const key = e.key || '';
+    if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+    const letter = /^Key([A-Z])$/.exec(e.code || '');
+    if (letter) return letter[1].toLowerCase();
+    return key.length === 1 ? key.toLowerCase() : key;
+}
+
 let keysPressed = new Set();
 let movementInterval = null;
 const MOVEMENT_DELAY = 150; // milliseconds between movements when holding a key
@@ -1682,7 +1694,7 @@ function sendMovementCommand() {
     // If no arrow key, use WASD
     if (!action) {
         for (const key of keysPressed) {
-            const mapped = keyMap[key] || keyMap[key.toLowerCase()];
+            const mapped = keyMap[key];
             if (mapped) {
                 action = mapped;
                 break;
@@ -1799,8 +1811,9 @@ function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        const key = gameKey(e);
         // M turns the sound on and off, whatever else is open
-        if ((e.key || '').toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (key === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
             if (!e.repeat) {
                 window.Sound.toggleMuted();
                 updateControlsHint();
@@ -1817,9 +1830,9 @@ function setupInputHandlers() {
         }
         // A key pressed in a feature's menu (Space to use it, say) doesn't wait or walk once the menu
         // closes, even while it's still held
-        if (keysFromMenu.has(e.key) && !window.FeatureMenu.isOpen()) return;
+        if (keysFromMenu.has(key) && !window.FeatureMenu.isOpen()) return;
         // While a feature's menu is open, it has the controls and the game waits
-        if (window.FeatureMenu.isOpen()) keysFromMenu.add(e.key);
+        if (window.FeatureMenu.isOpen()) keysFromMenu.add(key);
         const useFeature = (feature, slot) => sendCommand({ action: 'use_feature', feature, slot });
         if (window.FeatureMenu.handleKey(e, gameState, myPlayerId, useFeature)) {
             e.preventDefault();
@@ -1836,15 +1849,15 @@ function setupInputHandlers() {
             return;
         }
         // Only handle movement keys (and space, which mustn't scroll the page)
-        if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
+        if (!keyMap[key]) return;
         e.preventDefault();
 
         // Ignore if key is already pressed
-        if (keysPressed.has(e.key)) return;
+        if (keysPressed.has(key)) return;
         
         if (!isMyTurn()) return;
         
-        keysPressed.add(e.key);
+        keysPressed.add(key);
         
         // Start continuous movement if this is the first key
         if (keysPressed.size === 1) {
@@ -1853,8 +1866,9 @@ function setupInputHandlers() {
     });
     
     document.addEventListener('keyup', (e) => {
-        keysPressed.delete(e.key);
-        keysFromMenu.delete(e.key);
+        const key = gameKey(e);
+        keysPressed.delete(key);
+        keysFromMenu.delete(key);
         
         // Stop continuous movement if no keys are pressed
         if (keysPressed.size === 0) {

@@ -135,7 +135,7 @@
         // A held key repeats: ignore that, or holding the key you bumped the feature with
         // would spin the selector or pull the machine again and again
         if (e.repeat) return true;
-        const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        const key = gameKey(e);
         const options = choices(feature, findMe(state, myId));
         const count = options.length;
         if ((key === 'a' || key === 'ArrowLeft') && count > 1) {
