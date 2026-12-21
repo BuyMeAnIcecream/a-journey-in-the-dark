@@ -2643,6 +2643,20 @@ mod tests {
     }
 
     #[test]
+    fn no_chest_on_the_first_depth_is_a_mimic() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        for _ in 0..30 {
+            let mut g = GameState::from_config(&config);
+            g.add_player("a".into());
+            assert!(g.chests.iter().all(|c| !c.mimic));
+            for id in ["b", "c", "d"] {
+                g.add_player(id.into());
+            }
+            assert!(g.chests.iter().all(|c| !c.mimic), "nor the chests a bigger party gets");
+        }
+    }
+
+    #[test]
     fn the_test_room_shows_every_feature_chest_monster_item_and_decor_in_the_config() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let mut g = GameState::sandbox(&config);
@@ -2799,13 +2813,17 @@ mod tests {
     }
 
     #[test]
-    fn rats_come_from_the_first_depth_and_trolls_from_the_second() {
+    fn rats_come_from_the_first_depth_and_trolls_from_the_second_and_the_last_has_no_rats() {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         let allows = |depth: u32, id: &str| {
             config.levels.iter().find(|l| l.level_number == depth).unwrap().allowed_monsters.iter().any(|m| m == id)
         };
         assert!(allows(1, "giant_rat") && !allows(1, "troll"));
         assert!(allows(2, "troll") && allows(3, "troll"));
+        let rats_in_alcoves = |depth: u32| {
+            config.levels.iter().find(|l| l.level_number == depth).unwrap().alcove_contents.iter().any(|c| c == "giant_rat")
+        };
+        assert!(!allows(3, "giant_rat") && !rats_in_alcoves(3), "the Warchief's Hall has no rats");
         for level in &config.levels {
             for id in &level.allowed_monsters {
                 let monster = config.game_objects.iter().find(|o| &o.id == id);

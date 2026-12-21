@@ -89,7 +89,9 @@ over like an opened chest. In co-op, decide who gets it before someone bumps it.
 
 ## Mimics
 
-About one chest in five (`mimic_percent`, 20) is a **mimic**. It looks and blocks like any
+About one chest in five (`mimic_percent`, 20) is a **mimic**, from depth 2 on. A depth can set
+its own `mimic_percent`; depth 1 sets 0, so a new party learns what a chest is before one
+bites back. It looks and blocks like any
 closed chest; the server never tells clients which chests are mimics. Try to open it and it
 turns into a monster on the chest's square. Opening it was your action, so you're now in a
 fight and it gets its first bite as soon as the round goes on.

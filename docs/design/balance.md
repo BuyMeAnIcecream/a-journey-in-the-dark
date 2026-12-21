@@ -622,3 +622,22 @@ another orc, even with no chop, made more of every room orcs (7.6%). Solo, 2000 
 The last one is in the config: a butcher hits harder over time and falls sooner, so killing it
 first pays. Two dwarves win 14.8% (± 1.6) with it, down from 18.8%: both of them get chopped.
 Butchers kill 16% of solo runs, and bleeding finishes another 6%.
+
+## No mimics on depth 1, no rats on depth 3, December 2026
+
+Depth 1 lost its mimics (`mimic_percent = 0` on the depth), so a new party meets plain chests
+first. The Warchief's Hall lost its giant rats, from the rooms and the alcoves: rats were a
+quarter of its monsters and the easy ones, so every room got harder and solo wins fell from
+10.3% to 7.4%. Fewer monsters a room on depth 3 won it back. Solo, 4,000 runs each:
+
+| Depth 3 | Wins | Died on depth 1 / 2 / 3 | Depth 3's gold buys |
+|---|---|---|---|
+| Before: rats, mimics on depth 1, 2–3 a room | 10.3% (± 0.9) | 30% / 39% / 21% | 64% |
+| No rats, no depth-1 mimics, 2–3 a room | 7.4% (± 0.8) | 23% / 39% / 30% | 82% |
+| … 1–3 a room | 11.7% (± 1.0) | 20% / 42% / 26% | 67% |
+| … 6–8 rooms instead of 7–9 | 8.6% (± 0.9) | 22% / 40% / 29% | 83% |
+| … 1–3 a room and 6–8 rooms | 12.0% (± 1.0) | 20% / 43% / 26% | 68% |
+| **… 2 a room** | **9.9% (± 0.9)** | 22% / 40% / 28% | 67% |
+
+The last one is in the config. Two dwarves (3,000 runs) win 13.5% (± 1.2), down from 16.6%,
+closer to solo's 10%.
