@@ -69,6 +69,11 @@ pub struct LevelConfig {
     /// hold as much gold as one with few. 100 if left out.
     #[serde(default = "default_gold_percent")]
     pub gold_percent: u32,
+    /// Share of this depth's chests that are mimics, in place of `[room_features]`'s
+    /// `mimic_percent`. 0 lets a new party learn what a chest is before one bites back. The
+    /// room features' share if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mimic_percent: Option<u32>,
 }
 
 fn default_gold_percent() -> u32 {

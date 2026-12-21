@@ -67,10 +67,13 @@ impl GameState {
         }
     }
 
-    /// Each closed chest from index `from` on is a mimic by `room_features.mimic_percent`.
+    /// Each closed chest from index `from` on is a mimic by the depth's `mimic_percent`, or
+    /// `room_features.mimic_percent` when the depth doesn't set one.
     pub(super) fn hide_mimics(&mut self, from: usize) {
         let mut rng = rand::thread_rng();
-        let percent = self.room_features.mimic_percent;
+        let percent = self.level_config(self.level)
+            .and_then(|depth| depth.mimic_percent)
+            .unwrap_or(self.room_features.mimic_percent);
         for chest in self.chests.iter_mut().skip(from).filter(|c| !c.is_open) {
             chest.mimic = rng.gen_range(0..100) < percent;
         }
