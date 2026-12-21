@@ -8,8 +8,12 @@
 //! A dwarf whose player switched recording off (the note in the page's corner) is never in a
 //! recording: while they are in the game nothing is written, and a run they join or switch
 //! off in the middle of is thrown away, since it would have them in it.
+//!
+//! Each dwarf's line also carries the random ID their browser made for itself (`visitor`), so
+//! runs from the same browser can be told apart from a stranger's, across rooms and days. It is
+//! only a random string the page keeps in its own storage: no IP, account or device goes in.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -53,10 +57,12 @@ fn dir() -> Option<&'static Path> {
     DIR.get().and_then(|d| d.as_deref())
 }
 
-/// One room's recordings: the run being written, if any, and who asked not to be recorded.
+/// One room's recordings: the run being written, if any, who asked not to be recorded, and
+/// which browser each dwarf plays from.
 pub struct Recorder {
     room: String,
     said_no: HashSet<String>,
+    visitors: HashMap<String, String>,
     open: Option<Recording>,
     /// A write failed (a full disk, most likely): this room records nothing more, rather than
     /// start a new file on every move that would fail the same way
@@ -66,7 +72,7 @@ pub struct Recorder {
 impl Recorder {
     /// A recorder for a new room, or None when recording is off
     pub fn for_room(room: &str) -> Option<Self> {
-        dir().map(|_| Self { room: room.to_string(), said_no: HashSet::new(), open: None, broken: false })
+        dir().map(|_| Self { room: room.to_string(), said_no: HashSet::new(), visitors: HashMap::new(), open: None, broken: false })
     }
 }
 
@@ -81,10 +87,24 @@ pub fn set_consent(game: &mut GameState, player_id: &str, yes: bool) {
     keep_or_open(game, true);
 }
 
+/// The browser a player connected from, if it sent its ID. A browser that switched recording
+/// off sends none.
+pub fn set_visitor(game: &mut GameState, player_id: &str, visitor: Option<String>) {
+    let Some(rec) = game.recorder.as_mut() else { return };
+    match visitor {
+        Some(v) => rec.visitors.insert(player_id.to_string(), v),
+        None => rec.visitors.remove(player_id),
+    };
+}
+
 /// Someone joined, came back, lost their connection or left: `kind` says which.
 pub fn event(game: &mut GameState, kind: &str, player_id: &str) {
     keep_or_open(game, false);
-    write(game, json!({ "t": kind, "player": player_id }));
+    let mut line = json!({ "t": kind, "player": player_id });
+    if let Some(v) = game.recorder.as_ref().and_then(|r| r.visitors.get(player_id)) {
+        line["visitor"] = json!(v);
+    }
+    write(game, line);
 }
 
 /// A player's command, as they sent it, before the game applies it.
@@ -128,13 +148,14 @@ fn keep_or_open(game: &mut GameState, forget_who_left: bool) {
         .collect();
     if forget_who_left {
         rec.said_no.retain(|p| players.contains(p.as_str()));
+        rec.visitors.retain(|p, _| players.contains(p.as_str()));
     }
     if !rec.said_no.is_empty() {
         if let Some(open) = rec.open.take() {
             open.discard();
         }
     } else if rec.open.is_none() && !rec.broken && !players.is_empty() && !game.victory && !game.are_all_players_dead() {
-        rec.open = Recording::start(&rec.room, game);
+        rec.open = Recording::start(&rec.room, &rec.visitors, game);
         rec.broken = rec.open.is_none();
     }
     game.recorder = Some(rec);
@@ -168,9 +189,10 @@ struct Recording {
 }
 
 impl Recording {
-    /// A new file for the run `game` is playing, starting with what the room is and the whole
-    /// state, map included, so the file can be read on its own.
-    fn start(room: &str, game: &GameState) -> Option<Self> {
+    /// A new file for the run `game` is playing, starting with what the room is, which browser
+    /// each dwarf already in it plays from, and the whole state, map included, so the file can
+    /// be read on its own.
+    fn start(room: &str, visitors: &HashMap<String, String>, game: &GameState) -> Option<Self> {
         let dir = dir()?;
         let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let name = format!("{}-{}-{}", at.as_secs(), room, crate::api::random_token().get(..6).unwrap_or(""));
@@ -186,6 +208,10 @@ impl Recording {
         let start = json!({
             "t": "start", "at": at.as_millis() as u64, "build": crate::api::version(),
             "room": room, "capacity": game.capacity, "sandbox": game.sandbox,
+            "visitors": game.entities.iter()
+                .filter(|e| e.controller == EntityController::Player)
+                .filter_map(|e| Some((e.id.clone(), json!(visitors.get(&e.id)?))))
+                .collect::<serde_json::Map<_, _>>(),
         });
         let full = crate::api::full_state_json(game).unwrap_or_default();
         match rec.line(start).and_then(|()| rec.state(&full)) {
@@ -383,6 +409,40 @@ mod tests {
         let (finished, writing) = files("RECA");
         assert!(writing.is_empty());
         assert_eq!(kinds(&finished[0]), ["start", "state", "join", "cmd", "state", "end"]);
+    }
+
+    fn lines(path: &Path) -> Vec<Value> {
+        let mut text = String::new();
+        GzDecoder::new(File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn every_runs_file_says_which_browser_each_dwarf_plays_from() {
+        let mut game = game_in("RECV");
+        let player = match game.join("token-v-0000000000").unwrap() {
+            crate::game_state::JoinOutcome::New { player_id, .. } => player_id,
+            other => panic!("expected a new player, got {other:?}"),
+        };
+        set_visitor(&mut game, &player, Some("browser-one-0000000".into()));
+        set_consent(&mut game, &player, true);
+        event(&mut game, "join", &player);
+        game.victory = true;
+        broadcast(&mut game);
+
+        // The next run in the room never sees them join, so its first line names the browser
+        game.new_run();
+        broadcast(&mut game);
+        close(&mut game, "everyone left");
+
+        // Both files start in the same second, so their names don't say which came first
+        let runs: Vec<Vec<Value>> = files("RECV").0.iter().map(|p| lines(p)).collect();
+        assert_eq!(runs.len(), 2);
+        for run in &runs {
+            assert_eq!(run[0]["visitors"][&player], "browser-one-0000000");
+        }
+        let join = runs.iter().flatten().find(|l| l["t"] == "join").unwrap();
+        assert_eq!(join["visitor"], "browser-one-0000000");
     }
 
     #[test]

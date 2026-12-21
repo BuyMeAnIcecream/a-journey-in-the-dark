@@ -671,6 +671,8 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     let token = params.get("token").filter(valid_token).cloned().unwrap_or_else(random_token);
     // `record=0`: this player switched recording off (see `recorder`)
     let may_record = params.get("record").map(String::as_str) != Some("0");
+    // `visitor=ID`: the random ID this browser keeps for itself, so its runs can be told apart
+    let visitor = params.get("visitor").filter(valid_token).cloned();
     let room = app.room(&code, capacity);
     let (state, tx) = (room.state.clone(), room.tx.clone());
     let mut rx = tx.subscribe();
@@ -690,6 +692,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 if let Some(old) = game.kickers.insert(player_id.clone(), kick_tx) {
                     let _ = old.send(());
                 }
+                crate::recorder::set_visitor(&mut game, &player_id, visitor);
                 crate::recorder::set_consent(&mut game, &player_id, may_record);
                 crate::recorder::event(&mut game, if rejoined { "rejoin" } else { "join" }, &player_id);
                 let welcome = control_json("welcome", serde_json::json!({
@@ -806,7 +809,11 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                                 let _ = direct_tx.send(full);
                             }
                         }
-                        PlayerCommand::Record { on } => crate::recorder::set_consent(&mut game, &player_id_clone, on),
+                        PlayerCommand::Record { on, ref visitor } => {
+                            let visitor = visitor.clone().filter(|v| on && valid_token(&v));
+                            crate::recorder::set_visitor(&mut game, &player_id_clone, visitor);
+                            crate::recorder::set_consent(&mut game, &player_id_clone, on);
+                        }
                         _ => {
                             crate::recorder::command(&mut game, &player_id_clone, &text);
                             let messages = game.handle_command(&cmd, &player_id_clone);
