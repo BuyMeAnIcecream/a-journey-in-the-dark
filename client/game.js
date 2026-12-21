@@ -702,8 +702,9 @@ function drawFires(ctx) {
     }
 }
 
-// Vending machines, gambling machines, shrines and anvils. A spent one (a vending machine that
-// sold its item, a shrine that gave its blessing) is dimmed like an opened chest.
+// Vending machines, gambling machines, shrines, anvils and training dummies. A spent one (a
+// vending machine that sold its item, a shrine that gave its blessing, a dummy that taught its
+// skill) is dimmed like an opened chest.
 function drawFeatures(ctx) {
     for (const feature of gameState.features || []) {
         if (!inView(feature.x, feature.y)) continue;
