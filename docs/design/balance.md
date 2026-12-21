@@ -639,5 +639,7 @@ quarter of its monsters and the easy ones, so every room got harder and solo win
 | … 1–3 a room and 6–8 rooms | 12.0% (± 1.0) | 20% / 43% / 26% | 68% |
 | **… 2 a room** | **9.9% (± 0.9)** | 22% / 40% / 28% | 67% |
 
-The last one is in the config. Two dwarves (3,000 runs) win 13.5% (± 1.2), down from 16.6%,
-closer to solo's 10%.
+The last one is in the config. Measured again after the training dummy started getting used
+up: solo 10.4% (± 0.9) before, 11.3% (± 1.0) after; two dwarves (3,000 runs) 17.2% (± 1.4)
+before, 16.1% (± 1.3) after. Deaths move from depth 1 to depth 3, where the Warchief's Hall
+is now the hardest stretch rather than the rat-padded one.
