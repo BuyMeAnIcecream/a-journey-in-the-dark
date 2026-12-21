@@ -67,10 +67,13 @@ impl GameState {
         }
     }
 
-    /// Each closed chest from index `from` on is a mimic by `room_features.mimic_percent`.
+    /// Each closed chest from index `from` on is a mimic by the depth's `mimic_percent`, or
+    /// `room_features.mimic_percent` when the depth doesn't set one.
     pub(super) fn hide_mimics(&mut self, from: usize) {
         let mut rng = rand::thread_rng();
-        let percent = self.room_features.mimic_percent;
+        let percent = self.level_config(self.level)
+            .and_then(|depth| depth.mimic_percent)
+            .unwrap_or(self.room_features.mimic_percent);
         for chest in self.chests.iter_mut().skip(from).filter(|c| !c.is_open) {
             chest.mimic = rng.gen_range(0..100) < percent;
         }
@@ -282,8 +285,8 @@ impl GameState {
     }
 
     /// Player `p` pays training dummy `f` to learn its skill, which takes the place of the
-    /// skill they had. Nothing happens if they can't pay or already know it. The dummy never
-    /// runs out.
+    /// skill they had. Nothing happens if they can't pay or already know it. It teaches once:
+    /// after that it's spent for everyone, like a shrine, and can be walked over.
     fn learn(&mut self, p: usize, f: usize, slot: usize) -> Option<GameMessage> {
         let offer = self.features[f].items.get(slot)?.clone();
         let skill = Skill::from_id(&offer.object_id)?;
@@ -293,6 +296,7 @@ impl GameState {
         }
         dwarf.gold -= offer.price;
         dwarf.skill = Some(skill);
+        self.spend(f);
         let name = self.entities[p].display_name(&self.object_registry);
         let skill_name = self.object_name(&offer.object_id);
         let text = format!("{} paid the training dummy {} gold and learned {}", name, offer.price, skill_name);

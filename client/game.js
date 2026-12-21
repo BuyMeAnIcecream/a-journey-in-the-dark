@@ -404,7 +404,7 @@ function render() {
     // Fading to black between levels: keep the old picture until the screen is dark
     if (window.LevelFlow.holdingFrame()) return;
     const ctx = sharpContext(document.getElementById('gameContainer'));
-    ctx.fillStyle = (gameConfig && gameConfig.lighting && gameConfig.lighting.void_color) || '#000000';
+    ctx.fillStyle = currentLocation().void_color || '#000000';
     ctx.fillRect(0, 0, VIEW_PX, VIEW_PX);
     if (!gameState) return;
 
@@ -498,23 +498,37 @@ function drawPlainTile(ctx, tile, x, y) {
     ctx.strokeRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
 }
 
-// A square of decor (fungus, a monument) shows the floor under it; the decor is laid over it
+// Where the party is: the location this depth is in (`locations` in game_config.toml), whose
+// walls, growth and light are drawn. Each piece is an object id; one it leaves out isn't drawn.
+function currentLocation() {
+    const locations = (gameConfig && gameConfig.locations) || [];
+    return locations.find(l => gameState && l.id === gameState.location) || locations[0] || {};
+}
+
+// A square of decor (fungus, a monument) shows the location's floor under it; the decor is laid
+// over it
 function drawFloor(ctx, tile, x, y) {
-    if (tile.tile_id === FLAGSTONE_ID || decorIds.has(tile.tile_id) || monuments.has(tile.tile_id)) {
-        drawSprite(ctx, flagstone(x, y), x, y);
-    } else {
-        drawSprite(ctx, getTileSpriteInfo(tile), x, y);
-    }
+    const underDecor = decorIds.has(tile.tile_id) || monuments.has(tile.tile_id);
+    const floorId = underDecor ? (currentLocation().floors || [])[0] : tile.tile_id;
+    if (floorId === FLAGSTONE_ID) drawSprite(ctx, flagstone(x, y), x, y);
+    else if (underDecor) { if (floorId) drawSprite(ctx, lookAt(floorId, x, y), x, y); }
+    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+}
+
+// One of the location's wall pieces, if it has that piece
+function drawPiece(ctx, pieceId, x, y) {
+    if (pieceId) drawSprite(ctx, lookAt(pieceId, x, y), x, y);
 }
 
 // A wall's face casts a shadow on the floor at its foot, over the fungus growing there too
 function drawWallShadows(ctx) {
     const v = lastViewport;
+    const shadow = currentLocation().wall_shadow;
     for (let y = v.minY; y <= v.maxY; y++) {
         for (let x = v.minX; x <= v.maxX; x++) {
             const tile = tileAt(x, y);
             if (tile && tile.walkable && isRock(x, y - 1) && spriteSource(getTileSpriteInfo(tile))) {
-                drawSprite(ctx, getSpriteInfo('wall_shadow'), x, y);
+                drawPiece(ctx, shadow, x, y);
             }
         }
     }
@@ -526,10 +540,11 @@ function drawWallShadows(ctx) {
 // A cracked wall is drawn whole, crack and all, so its crack follows its own joints.
 function drawWall(ctx, tile, x, y) {
     const cracked = isCracked(x, y) || (sealedAlcove && sealedAlcove.wall[0] === x && sealedAlcove.wall[1] === y);
-    if (!isRock(x, y + 1)) drawSprite(ctx, wallLook(cracked ? 'crack_face' : 'wall_face', x, y), x, y);
-    else if (besideRoom(x, y)) drawSprite(ctx, wallLook(cracked ? 'crack_top' : tile.tile_id, x, y), x, y);
+    const place = currentLocation();
+    if (!isRock(x, y + 1)) drawPiece(ctx, cracked ? place.crack_face : place.wall_face, x, y);
+    else if (besideRoom(x, y)) drawPiece(ctx, cracked ? place.crack_top : tile.tile_id, x, y);
     else return;
-    drawWallRims(ctx, x, y);
+    drawWallRims(ctx, place, x, y);
 }
 
 // A wall with a sealed alcove behind it, which a dwarf can punch through
@@ -540,10 +555,10 @@ function isCracked(x, y) {
 // A lit rim runs along every side of a wall that meets the floor. A face gets one too: a wall
 // one square thick, or the steps of a diagonal wall, would otherwise float as loose bricks
 // with no edge where the floor meets them.
-function drawWallRims(ctx, x, y) {
-    if (!isRock(x, y - 1)) drawSprite(ctx, getSpriteInfo('wall_rim_north'), x, y);
-    if (!isRock(x - 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_west'), x, y);
-    if (!isRock(x + 1, y)) drawSprite(ctx, getSpriteInfo('wall_rim_east'), x, y);
+function drawWallRims(ctx, place, x, y) {
+    if (!isRock(x, y - 1)) drawPiece(ctx, place.wall_rim_north, x, y);
+    if (!isRock(x - 1, y)) drawPiece(ctx, place.wall_rim_west, x, y);
+    if (!isRock(x + 1, y)) drawPiece(ctx, place.wall_rim_east, x, y);
 }
 
 function besideRoom(x, y) {
@@ -570,9 +585,9 @@ function flagstone(x, y) {
     return getVariantSpriteInfo(FLAGSTONE_ID, look * 4 + (y & 1) * 2 + (across & 1));
 }
 
-// A wall's look (cracked, mossy...) comes from where it stands, so neighbours differ and a
-// wall keeps its look as the view moves
-function wallLook(objectId, x, y) {
+// A wall's or floor's look (cracked, mossy...) comes from where it stands, so neighbours differ
+// and it keeps its look as the view moves
+function lookAt(objectId, x, y) {
     const looks = spriteFrames.get(objectId) || 1;
     const spot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
     return getVariantSpriteInfo(objectId, (spot >>> 0) % looks);
@@ -583,7 +598,7 @@ function wallLook(objectId, x, y) {
 // walls' shadows and everything else on the floor.
 function drawDecor(ctx) {
     window.Decor.update(lastViewport, LIGHT_REACH_SQUARES, TILE_SIZE, tileAt, isRock,
-        tile => decorIds.has(tile.tile_id), id => ({
+        tile => decorIds.has(tile.tile_id), currentLocation().wall_glow, id => ({
             frames: spriteFrames.get(id) || 0,
             scatterPercent: scatterPercents.get(id) || 0,
             sporeColor: sporeColors.get(id),
@@ -687,8 +702,9 @@ function drawFires(ctx) {
     }
 }
 
-// Vending machines, gambling machines, shrines and anvils. A spent one (a vending machine that
-// sold its item, a shrine that gave its blessing) is dimmed like an opened chest.
+// Vending machines, gambling machines, shrines, anvils and training dummies. A spent one (a
+// vending machine that sold its item, a shrine that gave its blessing, a dummy that taught its
+// skill) is dimmed like an opened chest.
 function drawFeatures(ctx) {
     for (const feature of gameState.features || []) {
         if (!inView(feature.x, feature.y)) continue;
@@ -828,7 +844,7 @@ function drawLighting() {
         }
     }
     const lighting = gameConfig && gameConfig.lighting;
-    webglLighting.render(hexToRgb(lighting ? lighting.base_light : '#ffffff'), lighting ? lighting.light_steps : 8,
+    webglLighting.render(hexToRgb(currentLocation().base_light || '#ffffff'), lighting ? lighting.light_steps : 8,
         lighting ? lighting.edge_dark : 0, lights);
 }
 
@@ -1290,8 +1306,9 @@ function spriteSheetsFor(state) {
     }
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);
-    for (const piece of ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow', 'crack_face', 'crack_top']) {
-        names.add(getSpriteInfo(piece).sprite_sheet);
+    const place = currentLocation();
+    for (const piece of [place.wall_face, place.wall_rim_north, place.wall_rim_west, place.wall_rim_east, place.wall_shadow, place.crack_face, place.crack_top]) {
+        if (piece) names.add(getSpriteInfo(piece).sprite_sheet);
     }
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);
@@ -1400,7 +1417,9 @@ function connect() {
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
     if (s.players) params.set('players', String(s.players));
+    const visitor = window.Recording.isOn() && window.Recording.visitor();
     if (!window.Recording.isOn()) params.set('record', '0');
+    else if (visitor) params.set('visitor', visitor);
     // Next to the page, like its scripts: at the root or in the game's folder on a shared domain
     const wsUrl = new URL(`ws?${params}`, document.baseURI);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1518,6 +1537,18 @@ const keyMap = {
     'd': 'move_right',
     ' ': 'wait',
 };
+
+// The key a player pressed, as the game names it: a letter in lower case, or the key's name
+// (ArrowUp, Enter, ' '). A letter key typing something other than a-z, as on a Russian or Greek
+// layout, counts as the Latin letter on that key, so WASD and Q still play without switching
+// layouts. A layout that types Latin letters keeps them, so AZERTY's W is still W.
+function gameKey(e) {
+    const key = e.key || '';
+    if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+    const letter = /^Key([A-Z])$/.exec(e.code || '');
+    if (letter) return letter[1].toLowerCase();
+    return key.length === 1 ? key.toLowerCase() : key;
+}
 
 let keysPressed = new Set();
 let movementInterval = null;
@@ -1682,7 +1713,7 @@ function sendMovementCommand() {
     // If no arrow key, use WASD
     if (!action) {
         for (const key of keysPressed) {
-            const mapped = keyMap[key] || keyMap[key.toLowerCase()];
+            const mapped = keyMap[key];
             if (mapped) {
                 action = mapped;
                 break;
@@ -1799,8 +1830,9 @@ function setupInputHandlers() {
     document.addEventListener('keydown', (e) => {
         // Typing in a text box (the room code) is not moving
         if (e.target && e.target.tagName === 'INPUT') return;
+        const key = gameKey(e);
         // M turns the sound on and off, whatever else is open
-        if ((e.key || '').toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (key === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
             if (!e.repeat) {
                 window.Sound.toggleMuted();
                 updateControlsHint();
@@ -1817,9 +1849,9 @@ function setupInputHandlers() {
         }
         // A key pressed in a feature's menu (Space to use it, say) doesn't wait or walk once the menu
         // closes, even while it's still held
-        if (keysFromMenu.has(e.key) && !window.FeatureMenu.isOpen()) return;
+        if (keysFromMenu.has(key) && !window.FeatureMenu.isOpen()) return;
         // While a feature's menu is open, it has the controls and the game waits
-        if (window.FeatureMenu.isOpen()) keysFromMenu.add(e.key);
+        if (window.FeatureMenu.isOpen()) keysFromMenu.add(key);
         const useFeature = (feature, slot) => sendCommand({ action: 'use_feature', feature, slot });
         if (window.FeatureMenu.handleKey(e, gameState, myPlayerId, useFeature)) {
             e.preventDefault();
@@ -1836,15 +1868,15 @@ function setupInputHandlers() {
             return;
         }
         // Only handle movement keys (and space, which mustn't scroll the page)
-        if (!keyMap[e.key] && !keyMap[e.key.toLowerCase()]) return;
+        if (!keyMap[key]) return;
         e.preventDefault();
 
         // Ignore if key is already pressed
-        if (keysPressed.has(e.key)) return;
+        if (keysPressed.has(key)) return;
         
         if (!isMyTurn()) return;
         
-        keysPressed.add(e.key);
+        keysPressed.add(key);
         
         // Start continuous movement if this is the first key
         if (keysPressed.size === 1) {
@@ -1853,8 +1885,9 @@ function setupInputHandlers() {
     });
     
     document.addEventListener('keyup', (e) => {
-        keysPressed.delete(e.key);
-        keysFromMenu.delete(e.key);
+        const key = gameKey(e);
+        keysPressed.delete(key);
+        keysFromMenu.delete(key);
         
         // Stop continuous movement if no keys are pressed
         if (keysPressed.size === 0) {

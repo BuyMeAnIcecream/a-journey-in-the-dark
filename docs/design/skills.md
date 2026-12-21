@@ -19,8 +19,8 @@ shoved.
 - **Learning is a choice.** Esc walks away, as at any feature.
 
 Proposed, mine to tune: a dummy turns up as often as a vending machine or an anvil
-(`dummy_weight = 2`), costs 20 gold (`dummy_price`), never runs out, and learning doesn't use the
-turn, like every feature. The skill is kept down the stairs and when you fall, and lost when the
+(`dummy_weight = 2`), costs 20 gold (`dummy_price`), and learning doesn't use the turn, like
+every feature. It teaches once, then it's used up for everyone, like an opened chest. The skill is kept down the stairs and when you fall, and lost when the
 whole party falls and the run starts over. A dummy won't sell you the skill you already have.
 
 **Cooldowns (agreed).** Each skill has a cooldown in fight rounds: Toss 6, Slam 8 to start

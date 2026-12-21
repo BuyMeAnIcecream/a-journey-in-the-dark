@@ -13,6 +13,10 @@ pub struct LevelConfig {
     pub max_monsters_per_room: u32,
     pub chest_count: u32,
     pub allowed_monsters: Vec<String>,  // IDs of monster characters that can spawn
+    /// The `id` of the location this depth is in: its walls, floor, what grows there and its
+    /// light. Left out, the first location.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub location: String,
     /// Shown on the card between levels ("The Deep Mines")
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -34,30 +38,28 @@ pub struct LevelConfig {
     /// anything else to pick up, like a potion
     #[serde(default)]
     pub alcove_contents: Vec<String>,
-    /// Chance in percent that a room's floor square beside a wall grows glowing fungus (the
-    /// `fungus` object). None if left out.
+    /// Chance in percent that a room's floor square beside a wall grows the location's
+    /// `fungus`. None if left out.
     #[serde(default)]
     pub fungus_percent: u32,
-    /// Chance in percent that a big room gets a pair of pillars (each a `pillar` or a
-    /// `pillar_broken`) either side of its middle. None if left out.
+    /// Chance in percent that a big room gets a pair of the location's `pillars` either side of
+    /// its middle. None if left out.
     #[serde(default)]
     pub pillar_percent: u32,
-    /// Chance in percent that a room's floor square grows a glowing tree (a `tree_fern` or a
-    /// `dragon_tree`), all of it near the walls, half in the open. Trees are solid and need floor
-    /// all round. None if left out.
-    #[serde(default)]
-    pub tree_percent: u32,
-    /// Chance in percent that a room grows one giant glowing tree (a `lantern_tree` or
-    /// `giant_fiddleheads`), two squares across and four tall, solid like a monument. None if
+    /// Chance in percent that a room's floor square grows one of the location's `trees`, all of
+    /// it near the walls, half in the open. Trees are solid and need floor all round. None if
     /// left out.
     #[serde(default)]
+    pub tree_percent: u32,
+    /// Chance in percent that a room grows one of the location's `giants`, solid like a
+    /// monument. None if left out.
+    #[serde(default)]
     pub giant_percent: u32,
-    /// Chance in percent that a bare room floor square grows a glowing bush (a
-    /// `lantern_pitcher`, a `sundew` or a `fiddlehead`), all of it near the walls, half in the
-    /// open. Bushes are walked through. None if left out.
+    /// Chance in percent that a bare room floor square grows one of the location's `bushes`,
+    /// all of it near the walls, half in the open. Bushes are walked through. None if left out.
     #[serde(default)]
     pub bush_percent: u32,
-    /// Whether this depth may hold the king's statue (the `statue` object). A run has one: it
+    /// Whether this depth may hold the location's `statue`. A run has one: it
     /// stands in a room of one of these depths, picked at random when the run starts. False if
     /// left out.
     #[serde(default)]
@@ -67,6 +69,11 @@ pub struct LevelConfig {
     /// hold as much gold as one with few. 100 if left out.
     #[serde(default = "default_gold_percent")]
     pub gold_percent: u32,
+    /// Share of this depth's chests that are mimics, in place of `[room_features]`'s
+    /// `mimic_percent`. 0 lets a new party learn what a chest is before one bites back. The
+    /// room features' share if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mimic_percent: Option<u32>,
 }
 
 fn default_gold_percent() -> u32 {
@@ -87,11 +94,67 @@ impl LevelConfig {
     }
 }
 
+/// A place the dungeon passes through, like the halls of depths 1 to 3: what it's built from,
+/// what grows in it and the light over it, so a later stretch of depths can look like somewhere
+/// else entirely. Every piece is an object id from `game_objects`; a piece left out (or an id
+/// nothing has) isn't there. How much of each grows is up to each depth (`fungus_percent`...).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Location {
+    pub id: String,
+    /// Solid rock (a tile that isn't walkable). A wall beside a room that isn't a face shows it
+    /// from above.
+    pub wall: String,
+    /// The floor tiles, one picked at random for each square
+    pub floors: Vec<String>,
+    /// The wall pieces the client draws round the rooms: the front of a wall with a room south
+    /// of it, the lit rims on each side that meets the floor, the shadow a face casts on the
+    /// floor at its foot, and the cracked face and top of a wall with a sealed alcove behind it
+    pub wall_face: String,
+    pub wall_rim_north: String,
+    pub wall_rim_west: String,
+    pub wall_rim_east: String,
+    pub wall_shadow: String,
+    pub crack_face: String,
+    pub crack_top: String,
+    /// Grows along the room walls, and the smaller growth scattered round it (as much as its
+    /// own `scatter_percent`)
+    pub fungus: String,
+    pub fungus_sprig: String,
+    /// Glow on the wall faces above the fungus (on the share of them its `scatter_percent` says)
+    pub wall_glow: String,
+    /// The monument that stands on one depth a run, and the pairs of pillars in big rooms, each
+    /// one of these at random
+    pub statue: String,
+    pub pillars: Vec<String>,
+    /// What pushes up through the floor: a giant in a room, solid trees, walk-through bushes,
+    /// each one of its list at random
+    pub giants: Vec<String>,
+    pub trees: Vec<String>,
+    pub bushes: Vec<String>,
+    /// The light where no light falls, as a colour, #RRGGBB: how much red, green and blue is
+    /// left of what's drawn. Darker is a darker place; bluer is a colder one.
+    pub base_light: String,
+    /// The colour of solid rock and of everything off the map
+    pub void_color: String,
+}
+
+impl Location {
+    /// The location called `id` among `locations`, or the first one when nothing is called
+    /// that (a depth that names none). With no locations at all, a place with nothing in it.
+    pub fn find(locations: &[Location], id: &str) -> Location {
+        locations.iter().find(|l| l.id == id).or(locations.first()).cloned().unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct GameConfig {
     pub game_objects: Vec<GameObject>,
     #[serde(default)]
     pub levels: Vec<LevelConfig>,
+    /// The places the depths are in (see `LevelConfig::location`)
+    #[serde(default)]
+    pub locations: Vec<Location>,
     #[serde(default)]
     pub progression: Progression,
     #[serde(default)]
@@ -138,33 +201,22 @@ impl Default for Skills {
     }
 }
 
-/// The light everywhere, before any torch or fire. The dungeon is dim, not black: the base light
-/// shows the whole room and the coloured lights pool on top of it (docs/art/style-guide.md).
-/// Lights themselves are on the objects that carry them (`light_color` and friends).
+/// How light looks everywhere: the way it falls off and the darker edges of the view. How dim
+/// each place is, is its location's (`base_light`, `void_color`), and the lights themselves
+/// are on the objects that carry them (`light_color` and friends). See docs/art/style-guide.md.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Lighting {
-    /// The base light as a colour, #RRGGBB: how much red, green and blue is left of what's drawn.
-    /// Darker is a darker dungeon; bluer is a colder one.
-    pub base_light: String,
     /// Light falls off in this many visible steps, like pixel art, rather than smoothly
     pub light_steps: u32,
     /// How much darker the edges of the view are than its middle, from 0 (not at all) to 1
     /// (black), so the eye goes to the middle of the room
     pub edge_dark: f32,
-    /// The colour of solid rock and of everything off the map: the dungeon's darkest violet
-    /// rather than black, so the dark parts of the screen still belong to the picture
-    #[serde(default = "default_void_color")]
-    pub void_color: String,
-}
-
-fn default_void_color() -> String {
-    "#1C1433".to_string()
 }
 
 impl Default for Lighting {
     fn default() -> Self {
-        Self { base_light: "#B8C0E8".to_string(), light_steps: 16, edge_dark: 0.15, void_color: default_void_color() }
+        Self { light_steps: 16, edge_dark: 0.15 }
     }
 }
 

@@ -170,6 +170,10 @@ pub struct GameUpdate {
     pub final_level: u32,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub level_name: Option<String>,
+    /// The `id` of the location this depth is in, whose walls, light and growth the client
+    /// draws (`locations` in the config)
+    #[serde(default)]
+    pub location: String,
     /// Who took the party down to this level, for the card between levels
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub descended_by: Option<String>,
@@ -318,6 +322,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         level: game.level,
         final_level: game.final_level(),
         level_name: game.level_name(),
+        location: game.location().id,
         descended_by: game.descended_by.clone(),
         boss_name: game.boss_name(),
         victory: game.victory,
@@ -428,7 +433,7 @@ pub async fn generate_map_endpoint(
         .and_then(|n| config.levels.iter().find(|l| l.level_number == n))
         .map(|level| vec![crate::config::LevelConfig { level_number: 1, ..level.clone() }])
         .unwrap_or_default();
-    let mut game_state = GameState::new_with_levels(tile_registry, object_registry, levels);
+    let mut game_state = GameState::new_with_levels(tile_registry, object_registry, levels, config.locations.clone());
     // A preview player shows where the party would start
     game_state.add_player("preview_player".to_string());
     let update = game_state_to_update(&game_state, true);
@@ -671,6 +676,8 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     let token = params.get("token").filter(valid_token).cloned().unwrap_or_else(random_token);
     // `record=0`: this player switched recording off (see `recorder`)
     let may_record = params.get("record").map(String::as_str) != Some("0");
+    // `visitor=ID`: the random ID this browser keeps for itself, so its runs can be told apart
+    let visitor = params.get("visitor").filter(valid_token).cloned();
     let room = app.room(&code, capacity);
     let (state, tx) = (room.state.clone(), room.tx.clone());
     let mut rx = tx.subscribe();
@@ -690,6 +697,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                 if let Some(old) = game.kickers.insert(player_id.clone(), kick_tx) {
                     let _ = old.send(());
                 }
+                crate::recorder::set_visitor(&mut game, &player_id, visitor);
                 crate::recorder::set_consent(&mut game, &player_id, may_record);
                 crate::recorder::event(&mut game, if rejoined { "rejoin" } else { "join" }, &player_id);
                 let welcome = control_json("welcome", serde_json::json!({
@@ -806,7 +814,11 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                                 let _ = direct_tx.send(full);
                             }
                         }
-                        PlayerCommand::Record { on } => crate::recorder::set_consent(&mut game, &player_id_clone, on),
+                        PlayerCommand::Record { on, ref visitor } => {
+                            let visitor = visitor.clone().filter(|v| on && valid_token(&v));
+                            crate::recorder::set_visitor(&mut game, &player_id_clone, visitor);
+                            crate::recorder::set_consent(&mut game, &player_id_clone, on);
+                        }
                         _ => {
                             crate::recorder::command(&mut game, &player_id_clone, &text);
                             let messages = game.handle_command(&cmd, &player_id_clone);
@@ -856,6 +868,7 @@ mod tests {
             crate::tile_registry::TileRegistry::load_from_config(&config),
             crate::game_object::GameObjectRegistry::load_from_config(&config),
             Vec::new(),
+            config.locations.clone(),
         )
     }
 

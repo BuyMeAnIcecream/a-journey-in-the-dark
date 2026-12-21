@@ -102,15 +102,17 @@ dark is just hard to look at; what makes it beautiful is the glow of fungus, run
 orc steel. Light falls off in visible steps, like pixel art, not in a smooth gradient, and it
 can lift what it falls on above how it's drawn.
 
-**The halls are dim, not dark.** `[lighting]` in `game_config.toml` sets it:
+**The halls are dim, not dark.** The halls' entry in `[[locations]]` in `game_config.toml`
+sets how dim, and `[lighting]` how light looks everywhere:
 
-- `base_light = "#B8C0E8"`: where no light falls, a cool lavender light is left. You see the
-  whole room; the lights are pools of colour on top of it, not the only way to see.
+- `base_light = "#B8C0E8"` (the location's): where no light falls, a cool lavender light is
+  left. You see the whole room; the lights are pools of colour on top of it, not the only way
+  to see.
+- `void_color = "#1C1433"` (the location's): solid rock and everything off the map, the darkest
+  violet, never black.
 - `light_steps = 16`: how many steps a light falls off in.
 - `edge_dark = 0.15`: the edges of the view are a little darker than the middle, so the eye
   rests on the dwarf and the room around them.
-- `void_color = "#1C1433"`: solid rock and everything off the map, the darkest violet, never
-  black.
 
 Most of the mood is in the colours rather than the light. The game was darker (`#3C4A78`,
 `edge_dark` 0.4, navy floors and near-black shadows), and turning the light up alone didn't

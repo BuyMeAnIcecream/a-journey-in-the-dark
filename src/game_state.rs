@@ -13,7 +13,7 @@ use crate::map_generator::{AlcoveFind, GeneratedMap, MapGenerator, BOSS_ID};
 use crate::combat::{self, Fight, Kill};
 use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RANGE};
 use crate::items::{self, Effect, FireTile};
-use crate::config::{GameConfig, LevelConfig, PartyScaling, Progression, RoomFeatures, Skills};
+use crate::config::{GameConfig, LevelConfig, Location, PartyScaling, Progression, RoomFeatures, Skills};
 
 mod features;
 mod sandbox;
@@ -118,6 +118,8 @@ pub struct GameState {
     pub level: u32,
     /// Every depth's config, from the game config. Empty means one depth with default settings.
     pub levels: Vec<LevelConfig>,
+    /// The places the depths are in, from the game config
+    pub locations: Vec<Location>,
     /// The depth the king's statue stands on this run (one of those with `statue = true`), or
     /// None if no depth may hold it. See `pick_statue_depth`.
     pub statue_depth: Option<u32>,
@@ -191,12 +193,13 @@ pub enum JoinError {
 }
 
 impl GameState {
-    /// A game on depth 1 of `levels` (see `level_config`).
-    pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>) -> Self {
+    /// A game on depth 1 of `levels` (see `level_config`), whose depths are in `locations`.
+    pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>, locations: Vec<Location>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
+        let location = Location::find(&locations, level_config.as_ref().map_or("", |l| &l.location));
         let statue_depth = pick_statue_depth(&levels);
         let GeneratedMap { dungeon, monsters, chests, stairs } =
-            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), statue_depth == Some(1));
+            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), &location, statue_depth == Some(1));
 
         let mut game = Self {
             dungeon,
@@ -225,6 +228,7 @@ impl GameState {
             monster_steps: Vec::new(),
             level: 1,
             levels,
+            locations,
             statue_depth,
             victory: false,
             descended_by: None,
@@ -253,6 +257,7 @@ impl GameState {
             TileRegistry::load_from_config(config),
             GameObjectRegistry::load_from_config(config),
             config.levels.clone(),
+            config.locations.clone(),
         );
         game.progression = config.progression.clone();
         game.party_scaling = config.party.clone();
@@ -266,6 +271,11 @@ impl GameState {
     /// The config for depth `n`, if the game config has one.
     pub fn level_config(&self, n: u32) -> Option<&LevelConfig> {
         self.levels.iter().find(|l| l.level_number == n)
+    }
+
+    /// Where the party is: the location this depth is in (see `LevelConfig::location`)
+    pub fn location(&self) -> Location {
+        Location::find(&self.locations, self.level_config(self.level).map_or("", |l| &l.location))
     }
 
     /// How much of their usual gold monsters drop on this depth (see `LevelConfig::gold_percent`)
@@ -817,7 +827,7 @@ impl GameState {
         let level_config = self.level_config(self.level).cloned();
         let GeneratedMap { dungeon, mut monsters, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
-                self.statue_depth == Some(self.level));
+                &self.location(), self.statue_depth == Some(self.level));
         self.dungeon = dungeon;
         self.map_version += 1;
         self.consumables.clear();
@@ -1154,6 +1164,7 @@ mod tests {
                 TileRegistry::load_from_config(&config),
                 GameObjectRegistry::load_from_config(&config),
                 config.levels.clone(),
+                config.locations.clone(),
             );
             let mut statues = Vec::new();
             for depth in 1..=config.levels.len() as u32 {
@@ -1177,6 +1188,7 @@ mod tests {
                 TileRegistry::load_from_config(&config),
                 GameObjectRegistry::load_from_config(&config),
                 config.levels.clone(),
+                config.locations.clone(),
             );
             for depth in 1..=config.levels.len() as u32 {
                 if depth > 1 {
@@ -1207,6 +1219,7 @@ mod tests {
             TileRegistry::load_from_config(&config),
             GameObjectRegistry::load_from_config(&config),
             Vec::new(),
+            config.locations.clone(),
         )
     }
 
@@ -1366,7 +1379,7 @@ mod tests {
         use crate::dungeon::Corridors;
         let g = game();
         for _ in 0..20 {
-            let d = Dungeon::new_with_room_count(80, 50, &g.tile_registry, 6, 9, Corridors { extra: 2, wide_percent: 100 });
+            let d = Dungeon::new_with_room_count(80, 50, g.tile_registry.location_tiles(&g.location()), 6, 9, Corridors { extra: 2, wide_percent: 100 });
             let in_room = |x: usize, y: usize| d.rooms.iter().any(|r| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y));
             let floor = |x: usize, y: usize| d.tiles[y][x].walkable;
             let square_from = |x: usize, y: usize| floor(x, y) && floor(x + 1, y) && floor(x, y + 1) && floor(x + 1, y + 1);
@@ -1686,6 +1699,7 @@ mod tests {
             TileRegistry::load_from_config(&config),
             GameObjectRegistry::load_from_config(&config),
             config.levels,
+            config.locations.clone(),
         )
     }
 
@@ -2536,7 +2550,26 @@ mod tests {
         assert!(messages[0].text.contains("learned Shoulder slam"), "{}", messages[0].text);
         assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
         assert_eq!(player(&g, "a").gold, 5);
-        assert!(!g.features[0].spent, "it teaches anyone who pays");
+    }
+
+    #[test]
+    fn a_training_dummy_teaches_once_and_is_then_used_up_like_a_chest() {
+        let price = game().room_features.dummy_price;
+        let (mut g, dummy) = at_a(FeatureKind::Dummy, price);
+        g.features[0].items[0].object_id = Skill::Slam.id().to_string();
+        g.add_player("b".into());
+        player_mut(&mut g, "b").gold = price;
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.features[0].spent);
+        assert!(g.dungeon.is_walkable(dummy.0, dummy.1), "it can be walked over now");
+
+        // Your friend, next to it too, finds nothing left to learn
+        let (b_x, b_y) = (dummy.0 + 1, dummy.1);
+        player_mut(&mut g, "b").x = b_x;
+        player_mut(&mut g, "b").y = b_y;
+        assert!(g.handle_command(&use_feature(0, 0), "b").is_empty());
+        assert_eq!(player(&g, "b").skill, None);
+        assert_eq!(player(&g, "b").gold, price);
     }
 
     #[test]
@@ -2545,10 +2578,11 @@ mod tests {
         let mut g = at_a_dummy(Skill::Toss, price - 1);
         assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
         assert_eq!(player(&g, "a").skill, None);
-        player_mut(&mut g, "a").gold = price * 2;
-        g.handle_command(&use_feature(0, 0), "a");
-        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying twice");
+        teach(&mut g, "a", Skill::Toss);
+        player_mut(&mut g, "a").gold = price;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying for what you know");
         assert_eq!(player(&g, "a").gold, price);
+        assert!(!g.features[0].spent, "still there for someone who needs it");
     }
 
     #[test]
@@ -2606,6 +2640,20 @@ mod tests {
         assert!((0.1..=0.3).contains(&share), "{share} of chests are mimics");
         let sent = serde_json::to_string(&g.chests).unwrap();
         assert!(!sent.contains("mimic"), "{sent}");
+    }
+
+    #[test]
+    fn no_chest_on_the_first_depth_is_a_mimic() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        for _ in 0..30 {
+            let mut g = GameState::from_config(&config);
+            g.add_player("a".into());
+            assert!(g.chests.iter().all(|c| !c.mimic));
+            for id in ["b", "c", "d"] {
+                g.add_player(id.into());
+            }
+            assert!(g.chests.iter().all(|c| !c.mimic), "nor the chests a bigger party gets");
+        }
     }
 
     #[test]
@@ -2732,6 +2780,7 @@ mod tests {
             TileRegistry::load_from_config(&config),
             GameObjectRegistry::load_from_config(&config),
             config.levels.clone(),
+            config.locations.clone(),
         )
     }
 
@@ -2764,13 +2813,17 @@ mod tests {
     }
 
     #[test]
-    fn rats_come_from_the_first_depth_and_trolls_from_the_second() {
+    fn rats_come_from_the_first_depth_and_trolls_from_the_second_and_the_last_has_no_rats() {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         let allows = |depth: u32, id: &str| {
             config.levels.iter().find(|l| l.level_number == depth).unwrap().allowed_monsters.iter().any(|m| m == id)
         };
         assert!(allows(1, "giant_rat") && !allows(1, "troll"));
         assert!(allows(2, "troll") && allows(3, "troll"));
+        let rats_in_alcoves = |depth: u32| {
+            config.levels.iter().find(|l| l.level_number == depth).unwrap().alcove_contents.iter().any(|c| c == "giant_rat")
+        };
+        assert!(!allows(3, "giant_rat") && !rats_in_alcoves(3), "the Warchief's Hall has no rats");
         for level in &config.levels {
             for id in &level.allowed_monsters {
                 let monster = config.game_objects.iter().find(|o| &o.id == id);
@@ -3012,12 +3065,58 @@ mod tests {
     }
 
     #[test]
+    fn every_depth_is_in_a_location_built_from_objects_the_config_has() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        for depth in &config.levels {
+            assert!(config.locations.iter().any(|l| l.id == depth.location),
+                "depth {} is in {:?}, which isn't a location", depth.level_number, depth.location);
+        }
+        let has = |id: &String| config.game_objects.iter().any(|o| &o.id == id);
+        for l in &config.locations {
+            let one = [&l.wall, &l.wall_face, &l.wall_rim_north, &l.wall_rim_west, &l.wall_rim_east, &l.wall_shadow,
+                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow, &l.statue];
+            let lists = [&l.floors, &l.pillars, &l.giants, &l.trees, &l.bushes];
+            for id in one.into_iter().chain(lists.into_iter().flatten()) {
+                assert!(has(id), "{} is built from {:?}, which no object is", l.id, id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_depth_in_another_location_is_cut_from_that_locations_rock_and_floor() {
+        let mut config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        // The caves: the halls' pieces, but their own rock and floor
+        for (from, to) in [("wall_dirt_top", "cave_rock"), ("floor_stone", "cave_floor")] {
+            let mut object = config.game_objects.iter().find(|o| o.id == from).unwrap().clone();
+            object.id = to.to_string();
+            config.game_objects.push(object);
+        }
+        let mut caves = config.locations[0].clone();
+        (caves.id, caves.wall, caves.floors) = ("caves".into(), "cave_rock".into(), vec!["cave_floor".into()]);
+        config.locations.push(caves);
+        config.levels.iter_mut().find(|l| l.level_number == 2).unwrap().location = "caves".into();
+
+        let mut g = GameState::from_config(&config);
+        let ground = |g: &GameState| -> HashSet<String> {
+            let bare = ["wall_dirt_top", "floor_stone", "cave_rock", "cave_floor"];
+            g.dungeon.tiles.iter().flatten().map(|t| t.tile_id.clone()).filter(|id| bare.contains(&id.as_str())).collect()
+        };
+        assert_eq!(g.location().id, "halls");
+        assert_eq!(ground(&g), HashSet::from(["wall_dirt_top".to_string(), "floor_stone".to_string()]));
+        g.descend(None);
+        assert_eq!(g.location().id, "caves");
+        assert_eq!(ground(&g), HashSet::from(["cave_rock".to_string(), "cave_floor".to_string()]));
+    }
+
+    #[test]
     fn dwarves_orcs_and_fire_carry_light_the_client_can_read() {
         let config = crate::config::GameConfig::load("game_config.toml").unwrap();
         assert_eq!(config.lighting, crate::config::Lighting::default(), "the code's defaults are the config's");
         let is_colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
-        assert!(is_colour(&config.lighting.base_light));
-        assert!(is_colour(&config.lighting.void_color));
+        for location in &config.locations {
+            assert!(is_colour(&location.base_light), "{}'s base light should be #RRGGBB", location.id);
+            assert!(is_colour(&location.void_color), "{}'s void colour should be #RRGGBB", location.id);
+        }
         for id in ["player", "orc", "goblin_slinger", "orc_warchief", "fire_tile", "burning"] {
             let o = config.game_objects.iter().find(|o| o.id == id).unwrap();
             let colour = o.light_color.as_deref().unwrap_or_else(|| panic!("{} should give light", id));
