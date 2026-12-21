@@ -96,15 +96,17 @@ RUNS_DIR=runs RUNS_KEY=some-long-secret cargo run
 
 Each file is `<unix time it started>-<room>-<random>.jsonl.gz`: gzipped JSON, one line per thing that happened, each with `t` (what it is) and `ms` (milliseconds since the run began):
 
-- `start`: when the run began (`at`, Unix milliseconds), the build (`v0.2.4 · 8679836`), the room, its seats and whether it was the test room.
+- `start`: when the run began (`at`, Unix milliseconds), the build (`v0.2.4 · 8679836`), the room, its seats, whether it was the test room, and `visitors`: the browser ID of each dwarf already in the game (see below).
 - `state`: the whole game right after something changed, in `update`: exactly what the players were sent (`GameUpdate` in `src/api.rs`), with the messages and monster steps. The first one, and the first on each new depth, carries the map.
 - `cmd`: a command, in `cmd`, as the `player` sent it, before the game applied it (`{"action":"move_up","exploring":true}`).
-- `join`, `rejoin`, `disconnect`, `left`: a `player` came, came back, lost their connection or ran out of time to come back.
+- `join`, `rejoin`, `disconnect`, `left`: a `player` came, came back, lost their connection or ran out of time to come back, with their browser's `visitor` ID.
 - `end`: why the run ended (`won`, `wiped`, `everyone left`, `server stopped`, or `server stopped without warning` for a file a crash left open, which the next server closes as it starts), with the depth reached and `run` (rounds, kills, falls).
 
-That is enough to replay a run step by step. A new run in the same room (after a wipe, or Play again) starts a new file. Players are only `player_3` and the random dwarf name the game gave them: no IP address, account or rejoin token goes in. A file is written to as the run goes, ending in `.jsonl.gz.part`, and gets its final name when the run ends.
+That is enough to replay a run step by step. A new run in the same room (after a wipe, or Play again) starts a new file. Players are only `player_3`, the random dwarf name the game gave them, and their browser's visitor ID: no IP address, account or rejoin token goes in.
 
-Players are told: the page's corner says "We record runs." with a **Don't record mine** switch, kept in the browser. A browser that switched it off connects with `record=0`. While a dwarf who said no is in the game nothing is written, and the run they join or switch off in is thrown away, so they're never in a file; switching back on records from then.
+The visitor ID tells runs from the same browser apart from a stranger's, across rooms and days, which the room code can't (a new game is a new room). The page makes it the first time it connects, as 32 random hex characters kept in the browser's `localStorage` (`ajitd:visitor`), and sends it as `visitor=` when it joins. It is a random string and nothing else: clearing the site's data, a private window or another browser makes a new one. A browser that switched recording off sends none. To find your own, run `localStorage.getItem('ajitd:visitor')` in the browser's console on the game's page. A file is written to as the run goes, ending in `.jsonl.gz.part`, and gets its final name when the run ends.
+
+Players are told: the page's corner says "We record runs." (hovering it explains the visitor ID) with a **Don't record mine** switch, kept in the browser. A browser that switched it off connects with `record=0` and no visitor ID. While a dwarf who said no is in the game nothing is written, and the run they join or switch off in is thrown away, so they're never in a file; switching back on records from then.
 
 To download the finished runs, the server needs `RUNS_KEY` too: `GET /api/runs` lists them (name, tab, size in bytes) and `GET /api/runs/<name>` sends one, both only with `Authorization: Bearer <RUNS_KEY>`. Without `RUNS_KEY`, or with recording off, they're a 404. `tools/fetch_runs.sh` downloads every run the folder doesn't have yet, into `runs/` (which git ignores):
 

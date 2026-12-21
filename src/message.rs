@@ -196,7 +196,7 @@ impl GameMessage {
 
 /// What a client can ask for, as JSON with its name in "action": `{"action":"move_up"}`,
 /// `{"action":"use_feature","feature":2,"slot":1}`. Anything else doesn't parse and is ignored.
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PlayerCommand {
     /// Step one square, or bump what is there (see `GameState::player_step`). `exploring` says
@@ -229,8 +229,9 @@ pub enum PlayerCommand {
     /// Make a solo game one for two, so a friend can join this run with the link
     InviteFriend,
     /// Whether my runs may be recorded (the switch in the page's corner; see `recorder`):
-    /// `{"action":"record","on":false}`
-    Record { on: bool },
+    /// `{"action":"record","on":false}`. Switching it on also sends the browser's ID, as
+    /// joining does: `{"action":"record","on":true,"visitor":"..."}`
+    Record { on: bool, visitor: Option<String> },
 }
 
 /// Which way a skill goes: the four ways a dwarf can step

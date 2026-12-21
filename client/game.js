@@ -1416,7 +1416,9 @@ function connect() {
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
     if (s.players) params.set('players', String(s.players));
+    const visitor = window.Recording.isOn() && window.Recording.visitor();
     if (!window.Recording.isOn()) params.set('record', '0');
+    else if (visitor) params.set('visitor', visitor);
     // Next to the page, like its scripts: at the root or in the game's folder on a shared domain
     const wsUrl = new URL(`ws?${params}`, document.baseURI);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
