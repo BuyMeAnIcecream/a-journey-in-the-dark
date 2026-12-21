@@ -127,9 +127,7 @@ impl GameState {
 
     /// Walls all round, floor inside, each floor square one of the floor tiles at random.
     fn empty_hall(&self) -> Dungeon {
-        let wall = self.tile_registry.get_wall_tiles().first().cloned()
-            .unwrap_or_else(|| self.tile_registry.get_wall_dirt_top());
-        let floors = self.tile_registry.get_walkable_tiles();
+        let (wall, floors) = self.tile_registry.location_tiles(&self.location());
         let mut rng = rand::thread_rng();
         let inside = |x: usize, y: usize| ROOM.contains(x, y)
             || (y == PASSAGE_ROW && (ROOM.x..=PASSAGE_X).contains(&x))

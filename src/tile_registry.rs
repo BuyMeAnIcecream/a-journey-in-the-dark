@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use crate::config::Location;
 use crate::game_object::GameObject;
 use crate::tile::Tile;
 
@@ -32,63 +33,16 @@ impl TileRegistry {
         self.objects.get(id)
     }
     
-    /// Get all walkable tiles (floors)
-    pub fn get_walkable_tiles(&self) -> Vec<Tile> {
-        self.objects
-            .values()
-            .filter(|obj| obj.walkable && obj.object_type == "tile")
-            .map(Tile::from)
-            .collect()
-    }
-    
-    /// Get all non-walkable tiles (walls)
-    pub fn get_wall_tiles(&self) -> Vec<Tile> {
-        self.objects
-            .values()
-            .filter(|obj| !obj.walkable && obj.object_type == "tile")
-            .map(Tile::from)
-            .collect()
-    }
-
-    // Fallbacks for a config without these tiles: cells of the default sheet, dungeon.png
-    // (the wall first, then the floors)
-    pub fn get_wall_dirt_top(&self) -> Tile {
-        self.get_tile("wall_dirt_top")
-            .unwrap_or_else(|| Tile::new(false, 0, 0))
-    }
-
-    pub fn get_floor_dark(&self) -> Tile {
-        self.get_tile("floor_dark")
-            .unwrap_or_else(|| Tile::new(true, 1, 0))
-    }
-
-    pub fn get_floor_stone(&self) -> Tile {
-        self.get_tile("floor_stone")
-            .unwrap_or_else(|| {
-                // Fallback: create tile with multiple stone sprites
-                use crate::game_object::SpriteCoord;
-                Tile::with_sprites(true, vec![
-                    SpriteCoord { x: 1, y: 0 },
-                    SpriteCoord { x: 2, y: 0 },
-                    SpriteCoord { x: 3, y: 0 },
-                ])
-            })
-    }
-
-    // Legacy methods for backward compatibility
-    #[allow(dead_code)]
-    pub fn get_floor_stone1(&self) -> Tile {
-        self.get_floor_stone()  // Use the randomized version
-    }
-
-    #[allow(dead_code)]
-    pub fn get_floor_stone2(&self) -> Tile {
-        self.get_floor_stone()  // Use the randomized version
-    }
-
-    #[allow(dead_code)]
-    pub fn get_floor_stone3(&self) -> Tile {
-        self.get_floor_stone()  // Use the randomized version
+    /// What `location` is built from: its wall, and its floors (at least one). A piece the
+    /// config has no tile for is a cell of the default sheet, dungeon.png: the wall the first,
+    /// the floor the second.
+    pub fn location_tiles(&self, location: &Location) -> (Tile, Vec<Tile>) {
+        let wall = self.get_tile(&location.wall).unwrap_or_else(|| Tile::new(false, 0, 0));
+        let mut floors: Vec<Tile> = location.floors.iter().filter_map(|id| self.get_tile(id)).collect();
+        if floors.is_empty() {
+            floors.push(Tile::new(true, 1, 0));
+        }
+        (wall, floors)
     }
 }
 

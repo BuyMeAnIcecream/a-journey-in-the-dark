@@ -1275,6 +1275,7 @@ heal_percent = 25
 
 [[levels]]
 level_number = 1
+location = "halls"
 gold_percent = 195
 tree_percent = 8
 giant_percent = 25
@@ -1296,6 +1297,7 @@ allowed_monsters = [ "orc", "goblin_slinger", "giant_rat",]
 
 [[levels]]
 level_number = 2
+location = "halls"
 gold_percent = 140
 tree_percent = 9
 giant_percent = 30
@@ -1317,6 +1319,7 @@ allowed_monsters = [ "orc_butcher", "goblin_slinger", "giant_rat", "troll",]
 
 [[levels]]
 level_number = 3
+location = "halls"
 gold_percent = 78
 tree_percent = 10
 giant_percent = 35
@@ -1363,11 +1366,31 @@ shrine_defense = 2
 shrine_max_health = 15
 shrine_speed = 0.1
 
-[lighting]
+[[locations]]
+id = "halls"
+wall = "wall_dirt_top"
+floors = [ "floor_stone",]
+wall_face = "wall_face"
+wall_rim_north = "wall_rim_north"
+wall_rim_west = "wall_rim_west"
+wall_rim_east = "wall_rim_east"
+wall_shadow = "wall_shadow"
+crack_face = "crack_face"
+crack_top = "crack_top"
+fungus = "fungus"
+fungus_sprig = "fungus_sprig"
+wall_glow = "wall_glow"
+statue = "statue"
+pillars = [ "pillar", "pillar_broken",]
+giants = [ "lantern_tree", "giant_fiddleheads",]
+trees = [ "tree_fern", "dragon_tree",]
+bushes = [ "lantern_pitcher", "sundew", "fiddlehead",]
 base_light = "#B8C0E8"
+void_color = "#1C1433"
+
+[lighting]
 light_steps = 16
 edge_dark = 0.15
-void_color = "#1C1433"
 
 [skills]
 toss_reach = 4

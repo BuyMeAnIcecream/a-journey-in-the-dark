@@ -170,6 +170,10 @@ pub struct GameUpdate {
     pub final_level: u32,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub level_name: Option<String>,
+    /// The `id` of the location this depth is in, whose walls, light and growth the client
+    /// draws (`locations` in the config)
+    #[serde(default)]
+    pub location: String,
     /// Who took the party down to this level, for the card between levels
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub descended_by: Option<String>,
@@ -318,6 +322,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         level: game.level,
         final_level: game.final_level(),
         level_name: game.level_name(),
+        location: game.location().id,
         descended_by: game.descended_by.clone(),
         boss_name: game.boss_name(),
         victory: game.victory,
@@ -428,7 +433,7 @@ pub async fn generate_map_endpoint(
         .and_then(|n| config.levels.iter().find(|l| l.level_number == n))
         .map(|level| vec![crate::config::LevelConfig { level_number: 1, ..level.clone() }])
         .unwrap_or_default();
-    let mut game_state = GameState::new_with_levels(tile_registry, object_registry, levels);
+    let mut game_state = GameState::new_with_levels(tile_registry, object_registry, levels, config.locations.clone());
     // A preview player shows where the party would start
     game_state.add_player("preview_player".to_string());
     let update = game_state_to_update(&game_state, true);
@@ -856,6 +861,7 @@ mod tests {
             crate::tile_registry::TileRegistry::load_from_config(&config),
             crate::game_object::GameObjectRegistry::load_from_config(&config),
             Vec::new(),
+            config.locations.clone(),
         )
     }
 
