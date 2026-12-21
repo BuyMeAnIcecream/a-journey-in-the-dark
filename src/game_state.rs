@@ -2550,7 +2550,26 @@ mod tests {
         assert!(messages[0].text.contains("learned Shoulder slam"), "{}", messages[0].text);
         assert_eq!(player(&g, "a").skill, Some(Skill::Slam));
         assert_eq!(player(&g, "a").gold, 5);
-        assert!(!g.features[0].spent, "it teaches anyone who pays");
+    }
+
+    #[test]
+    fn a_training_dummy_teaches_once_and_is_then_used_up_like_a_chest() {
+        let price = game().room_features.dummy_price;
+        let (mut g, dummy) = at_a(FeatureKind::Dummy, price);
+        g.features[0].items[0].object_id = Skill::Slam.id().to_string();
+        g.add_player("b".into());
+        player_mut(&mut g, "b").gold = price;
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.features[0].spent);
+        assert!(g.dungeon.is_walkable(dummy.0, dummy.1), "it can be walked over now");
+
+        // Your friend, next to it too, finds nothing left to learn
+        let (b_x, b_y) = (dummy.0 + 1, dummy.1);
+        player_mut(&mut g, "b").x = b_x;
+        player_mut(&mut g, "b").y = b_y;
+        assert!(g.handle_command(&use_feature(0, 0), "b").is_empty());
+        assert_eq!(player(&g, "b").skill, None);
+        assert_eq!(player(&g, "b").gold, price);
     }
 
     #[test]
@@ -2559,10 +2578,11 @@ mod tests {
         let mut g = at_a_dummy(Skill::Toss, price - 1);
         assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
         assert_eq!(player(&g, "a").skill, None);
-        player_mut(&mut g, "a").gold = price * 2;
-        g.handle_command(&use_feature(0, 0), "a");
-        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying twice");
+        teach(&mut g, "a", Skill::Toss);
+        player_mut(&mut g, "a").gold = price;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty(), "no paying for what you know");
         assert_eq!(player(&g, "a").gold, price);
+        assert!(!g.features[0].spent, "still there for someone who needs it");
     }
 
     #[test]

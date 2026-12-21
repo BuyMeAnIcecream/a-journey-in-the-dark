@@ -13,7 +13,7 @@ pub enum FeatureKind {
     Shrine,
     /// The anvil: pick one of its items, and it takes a random item of yours for it. Never runs out
     Anvil,
-    /// The training dummy: pay gold to learn its skill, in place of the one you had. Never runs out
+    /// The training dummy: pay gold to learn its skill, in place of the one you had. Teaches once
     Dummy,
 }
 
@@ -64,7 +64,8 @@ pub struct Feature {
     /// Items a gambling machine still has to pay out; 0 for the others
     pub prizes_left: u32,
     /// Used up: a vending machine that sold its item, a gambling machine that paid out all its
-    /// prizes, a shrine that gave its blessing. It's greyed out and can be walked over.
+    /// prizes, a shrine that gave its blessing, a training dummy that taught its skill. It's
+    /// greyed out and can be walked over.
     pub spent: bool,
 }
 

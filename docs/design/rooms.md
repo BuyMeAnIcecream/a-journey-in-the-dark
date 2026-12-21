@@ -45,7 +45,7 @@ update's `features`. The server checks you're next to it and can pay.
 | Gambling machine | Pull | 5 gold, doubling with every pull: 5, 10, 20, 40… | until it has paid out 2 items |
 | Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
 | Anvil | Trade for its one item | one random item of yours | as often as you have items |
-| Training dummy | Learn its one skill, in place of yours | 20 gold (`dummy_price`) | never runs out |
+| Training dummy | Learn its one skill, in place of yours | 20 gold (`dummy_price`) | once, for the whole party |
 
 ### Gambling machine
 
@@ -83,8 +83,9 @@ it your odds and ends to grow that stack. With nothing else to give, the choice 
 It teaches one skill, picked at random when the depth is made from the objects with
 `object_type = "skill"` (Toss and Shoulder slam). Its menu shows the skill's icon and price
 beside a card with its name and `description`. Learning it replaces the skill you had; a dwarf
-has one at a time. It won't sell you the skill you already have, and it never runs out, so
-your friend can learn from it too. The skills themselves are in [skills.md](skills.md).
+has one at a time. It won't sell you the skill you already have. It teaches once: the first
+dwarf to learn uses it up for everyone, and it stays in the room, dimmed, and can be walked
+over like an opened chest. In co-op, decide who gets it before someone bumps it. The skills themselves are in [skills.md](skills.md).
 
 ## Mimics
 

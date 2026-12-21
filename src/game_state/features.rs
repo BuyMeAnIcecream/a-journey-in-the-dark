@@ -282,8 +282,8 @@ impl GameState {
     }
 
     /// Player `p` pays training dummy `f` to learn its skill, which takes the place of the
-    /// skill they had. Nothing happens if they can't pay or already know it. The dummy never
-    /// runs out.
+    /// skill they had. Nothing happens if they can't pay or already know it. It teaches once:
+    /// after that it's spent for everyone, like a shrine, and can be walked over.
     fn learn(&mut self, p: usize, f: usize, slot: usize) -> Option<GameMessage> {
         let offer = self.features[f].items.get(slot)?.clone();
         let skill = Skill::from_id(&offer.object_id)?;
@@ -293,6 +293,7 @@ impl GameState {
         }
         dwarf.gold -= offer.price;
         dwarf.skill = Some(skill);
+        self.spend(f);
         let name = self.entities[p].display_name(&self.object_registry);
         let skill_name = self.object_name(&offer.object_id);
         let text = format!("{} paid the training dummy {} gold and learned {}", name, offer.price, skill_name);
