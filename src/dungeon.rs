@@ -1,7 +1,6 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
 use crate::tile::Tile;
-use crate::tile_registry::TileRegistry;
 use crate::game_object::GameObject;
 
 #[derive(Clone)]
@@ -78,12 +77,9 @@ pub struct SecretRoom {
 }
 
 impl Dungeon {
-    pub fn new_with_room_count(width: usize, height: usize, registry: &TileRegistry, min_rooms: u32, max_rooms: u32, corridors: Corridors) -> Self {
-        let wall = registry.get_wall_tiles().into_iter().next().unwrap_or_else(|| registry.get_wall_dirt_top());
-        let mut floors = registry.get_walkable_tiles();
-        if floors.is_empty() {
-            floors.push(registry.get_floor_dark());
-        }
+    /// Solid `wall` with rooms and corridors cut in it, each floor square one of `floors` (at
+    /// least one) at random
+    pub fn new_with_room_count(width: usize, height: usize, (wall, floors): (Tile, Vec<Tile>), min_rooms: u32, max_rooms: u32, corridors: Corridors) -> Self {
         let mut tiles = vec![vec![wall; width]; height];
         let rooms = Self::generate_rooms(&mut tiles, width, height, &floors, min_rooms, max_rooms);
         let mut rng = rand::thread_rng();

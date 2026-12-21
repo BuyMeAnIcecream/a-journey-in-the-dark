@@ -7,7 +7,6 @@
 // moves.
 (function () {
     const ART_PX = BLOCK;        // one art pixel in game pixels (webgl_lighting.js): every shift lands on the art's grid
-    const WALL_GLOW_ID = 'wall_glow';
     // How far growth may slide off its square, in art pixels, across and up or down, and how
     // far a wall's glow slides along its face
     const SHIFT_ACROSS = 5;
@@ -52,13 +51,14 @@
     // many squares further to look (their light reaches in; at least a monument's height less
     // its depth, so a monument whose picture rises into the view is found), `square` a square's
     // size in game pixels, `isWall(x, y)` whether a square is wall, `isDecor(tile)` whether a
-    // floor square grows decor (fungus, sprigs), and `object(id)` what an object needs here:
+    // floor square grows decor (fungus, sprigs), `glowId` the location's wall glow (none if
+    // it has none), and `object(id)` what an object needs here:
     // { frames, scatterPercent, sporeColor, shape } (`shape` a monument's { width, depth,
     // height }; `scatterPercent` for the wall glow, the share of wall faces with fungus at
     // their foot that glow).
-    function update(view, reach, square, tileAt, isWall, isDecor, object) {
+    function update(view, reach, square, tileAt, isWall, isDecor, glowId, object) {
         placed = [];
-        const glow = object(WALL_GLOW_ID);
+        const glow = object(glowId);
         for (let y = view.minY - reach; y <= view.maxY + reach; y++) {
             for (let x = view.minX - reach; x <= view.maxX + reach; x++) {
                 const tile = tileAt(x, y);
@@ -69,9 +69,9 @@
                         placed.push({ objectId: tile.tile_id, variant: tile.variant, x, y, kind: 'monument', ...shape });
                     }
                 } else if (isWall(x, y)) {
-                    if (!isWall(x, y + 1) && fungusBelow(x, y, tileAt, isDecor) && spot(x, y, 11) % 100 < glow.scatterPercent) {
+                    if (glowId && !isWall(x, y + 1) && fungusBelow(x, y, tileAt, isDecor) && spot(x, y, 11) % 100 < glow.scatterPercent) {
                         placed.push({
-                            objectId: WALL_GLOW_ID,
+                            objectId: glowId,
                             variant: spot(x, y, 13) % Math.max(1, glow.frames),
                             x: x + shift(x, y, 12, WALL_GLOW_SHIFT) / square,
                             y,

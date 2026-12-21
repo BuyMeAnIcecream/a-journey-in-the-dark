@@ -48,24 +48,6 @@ impl Tile {
         }
     }
 
-    pub fn with_sprites(walkable: bool, sprites: Vec<SpriteCoord>) -> Self {
-        let selected = if !sprites.is_empty() {
-            let mut rng = rand::thread_rng();
-            let idx = rng.gen_range(0..sprites.len());
-            sprites[idx]  // Copy trait allows this
-        } else {
-            SpriteCoord { x: 0, y: 0 }
-        };
-        
-        Self {
-            walkable,
-            tile_id: format!("tile_{}_{}", selected.x, selected.y),  // Fallback ID
-            sprite_x: selected.x,
-            sprite_y: selected.y,
-            sprites,
-        }
-    }
-
     pub fn randomize_sprite(&mut self) {
         if !self.sprites.is_empty() {
             let mut rng = rand::thread_rng();

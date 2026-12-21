@@ -7,23 +7,8 @@ use crate::game_object::{GameObject, GameObjectRegistry};
 use crate::entity::{Entity, EntityController};
 use crate::consumable::Consumable;
 use crate::chest::Chest;
-use crate::config::LevelConfig;
+use crate::config::{LevelConfig, Location};
 use crate::ai::AGGRO_RANGE;
-
-/// The object that grows along the walls of rooms, as much as each depth's `fungus_percent`
-const FUNGUS_ID: &str = "fungus";
-/// The monuments that stand in big rooms: the king's statue on one depth a run, and pillars as
-/// much as `pillar_percent`, each one of these at random
-const STATUE_ID: &str = "statue";
-const PILLAR_IDS: [&str; 2] = ["pillar", "pillar_broken"];
-/// The smaller growth scattered around the fungus, as much as its own `scatter_percent`
-const SPRIG_ID: &str = "fungus_sprig";
-/// The glowing plants pushing up through the floor: a giant tree in a room as often as each
-/// depth's `giant_percent`, solid trees as much as its `tree_percent`, walk-through bushes as
-/// much as its `bush_percent`, each one of these at random
-const GIANT_IDS: [&str; 2] = ["lantern_tree", "giant_fiddleheads"];
-const TREE_IDS: [&str; 2] = ["tree_fern", "dragon_tree"];
-const BUSH_IDS: [&str; 3] = ["lantern_pitcher", "sundew", "fiddlehead"];
 
 /// What a dwarf finds behind a cracked wall (see `MapGenerator::fill_alcove`)
 pub enum AlcoveFind {
@@ -48,39 +33,39 @@ pub struct GeneratedMap {
 pub struct MapGenerator;
 
 impl MapGenerator {
-    /// A new map with its monsters, chests and stairs (or boss) placed. Closed chests are in
-    /// `dungeon.blocked`, so monsters walk around them. With `statue`, the run's king's statue
-    /// stands in one of its rooms.
+    /// A new map with its monsters, chests and stairs (or boss) placed, cut from `location`'s
+    /// rock with its floor, and grown with its plants. Closed chests are in `dungeon.blocked`,
+    /// so monsters walk around them. With `statue`, the run's statue stands in one of its rooms.
     pub fn generate_map(
         tile_registry: &TileRegistry,
         object_registry: &GameObjectRegistry,
         level_config: Option<&LevelConfig>,
+        location: &Location,
         statue: bool,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
-        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry, min_rooms, max_rooms, corridors);
+        let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry.location_tiles(location), min_rooms, max_rooms, corridors);
         // Monuments first, so fungus grows at their feet
         if let Some(depth) = level_config {
-            let pillars = objects(object_registry, &PILLAR_IDS);
-            let statue = object_registry.get_object(STATUE_ID).filter(|_| statue);
+            let pillars = objects(object_registry, &location.pillars);
+            let statue = object_registry.get_object(&location.statue).filter(|_| statue);
             dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
         }
         // Then the trees, giants first while there is room, which keep clear of the monuments, and
         // the fungus and bushes round them
         if let Some(depth) = level_config {
-            dungeon.plant_giants(&objects(object_registry, &GIANT_IDS), depth.giant_percent);
-            dungeon.plant_trees(&objects(object_registry, &TREE_IDS), depth.tree_percent);
+            dungeon.plant_giants(&objects(object_registry, &location.giants), depth.giant_percent);
+            dungeon.plant_trees(&objects(object_registry, &location.trees), depth.tree_percent);
         }
-        if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(FUNGUS_ID)) {
+        if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(&location.fungus)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);
-            if let Some(sprig) = object_registry.get_object(SPRIG_ID) {
-                dungeon.scatter_around(FUNGUS_ID, sprig, sprig.scatter_percent.unwrap_or(0));
+            if let Some(sprig) = object_registry.get_object(&location.fungus_sprig) {
+                dungeon.scatter_around(&location.fungus, sprig, sprig.scatter_percent.unwrap_or(0));
             }
         }
         if let Some(depth) = level_config {
-            let floors: Vec<String> = tile_registry.get_walkable_tiles().into_iter().map(|t| t.tile_id).collect();
-            dungeon.grow_bushes(&objects(object_registry, &BUSH_IDS), depth.bush_percent, |t| floors.contains(&t.tile_id));
+            dungeon.grow_bushes(&objects(object_registry, &location.bushes), depth.bush_percent, |t| location.floors.contains(&t.tile_id));
         }
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
@@ -278,7 +263,7 @@ impl MapGenerator {
 }
 
 /// The objects with these ids that the config has
-fn objects<'a>(registry: &'a GameObjectRegistry, ids: &[&str]) -> Vec<&'a GameObject> {
+fn objects<'a>(registry: &'a GameObjectRegistry, ids: &[String]) -> Vec<&'a GameObject> {
     ids.iter().filter_map(|id| registry.get_object(id)).collect()
 }
 
