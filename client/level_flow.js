@@ -13,6 +13,7 @@
     const FADE_TO_BLACK_MS = 450;   // #levelCard.dark's transition
     const CARD_MS = 2000;           // how long the card stays up once the screen is black
     const WORDS_DELAY_MS = 150;
+    const ART_WAIT_MS = 5000;       // the longest a card waits for late art; then you play, and it pops in when it lands
     const BOSS_SIGHT = 6;           // squares from you at which the boss's bar appears
 
     let send = () => {};
@@ -101,7 +102,8 @@
         el('levelCard').classList.add('instant', 'dark', 'loading');
     }
 
-    // Black out the view, show the card, then let the new level fade in once its art is here.
+    // Black out the view, show the card, then let the new level fade in once its art is here
+    // (or ART_WAIT_MS is up).
     // `fromBlack` starts already dark with the words up (the first level, when there's no old
     // picture to fade from), so joining never shows a black view with nothing on it.
     function playCard(text, fromBlack) {
@@ -114,7 +116,8 @@
         card.querySelector('.leader').textContent = text.leader;
         card.classList.remove('words');
         card.classList.add('loading');
-        artLoaded.then(() => card.classList.remove('loading'));
+        const artWaited = Promise.race([artLoaded, new Promise(resolve => after(ART_WAIT_MS, resolve))]);
+        artWaited.then(() => { if (thisCard === cards) card.classList.remove('loading'); });
         let blackAt;
         if (fromBlack) {
             card.classList.add('instant', 'dark', 'words');
@@ -130,7 +133,7 @@
             after(blackAt + WORDS_DELAY_MS, () => card.classList.add('words'));
         }
         const cardRead = new Promise(resolve => after(blackAt + CARD_MS, resolve));
-        Promise.all([cardRead, artLoaded]).then(() => {
+        Promise.all([cardRead, artWaited]).then(() => {
             if (thisCard !== cards) return;
             card.classList.remove('dark', 'words');
             phase = 'idle';
