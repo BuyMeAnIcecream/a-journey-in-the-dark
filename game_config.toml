@@ -1347,6 +1347,7 @@ extra_monsters_percent = 60
 extra_health_percent = 20
 extra_chests_percent = 75
 extra_shops_percent = 50
+skip_idle_after_secs = 20
 
 [room_features]
 percent = 85

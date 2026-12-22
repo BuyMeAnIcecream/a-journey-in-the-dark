@@ -218,6 +218,8 @@ pub enum PlayerCommand {
     /// Charge in `direction`, ramming the first monster in the way (see `GameState::slam`):
     /// `{"action":"slam","direction":"left"}`
     Slam { direction: Direction },
+    /// Fight on without the dwarves who have held up this fight too long (see `GameState::skip_idle`)
+    SkipIdle,
     /// Take the whole party down the stairs you stand on
     ConfirmStairs,
     /// After a win: start a new run

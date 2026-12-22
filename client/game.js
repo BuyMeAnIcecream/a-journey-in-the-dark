@@ -1245,7 +1245,7 @@ function turnState() {
     if (!me.in_fight) return { kind: 'exploring', waitingFor: [] };
     if (isMyTurn()) return { kind: 'mine', waitingFor: [] };
     const waitingFor = gameState.players
-        .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && p.in_fight && !p.has_acted_this_turn)
+        .filter(p => p.id !== myPlayerId && p.is_alive && !p.away && !p.skipped && p.in_fight && !p.has_acted_this_turn)
         .map(p => p.name);
     return { kind: 'waiting', waitingFor };
 }
@@ -1337,6 +1337,7 @@ async function handleGameStateUpdate(newGameState) {
 
     updateHealthBar();
     window.Party.update(gameState, myPlayerId);
+    window.IdlePartner.update(gameState, myPlayerId);
     window.PhoneLayout.update(gameState, myPlayerId);
     updateStatus();
     if (!isMyTurn()) {
@@ -1931,6 +1932,7 @@ function init() {
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand);
+    window.IdlePartner.init(sendCommand);
     window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
     setInterval(() => { if (gameState) render(); }, REDRAW_MS);
