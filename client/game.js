@@ -139,25 +139,26 @@ let sporeColors = new Map();  // object_id -> the colour of the spores that drif
 let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
 let webglLighting = null;  // WebGL lighting overlay
 
-// Load a sprite sheet
+// Load a sprite sheet, once: everyone who asks while it's on its way waits for the same
+// request. One that failed is asked for again the next time something needs it.
+const sheetRequests = new Map();
 function loadSpriteSheet(name) {
-    return new Promise((resolve, reject) => {
-        if (spriteSheets[name]) {
-            resolve(spriteSheets[name]);
-            return;
-        }
-        
-        const img = new Image();
-        img.onload = () => {
-            spriteSheets[name] = img;
-            resolve(img);
-        };
-        img.onerror = (e) => {
-            console.error(`Failed to load sprite sheet "${name}":`, e);
-            reject(e);
-        };
-        img.src = `assets/${name}`;
-    });
+    if (!sheetRequests.has(name)) {
+        sheetRequests.set(name, new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                spriteSheets[name] = img;
+                resolve(img);
+            };
+            img.onerror = (e) => {
+                console.error(`Failed to load sprite sheet "${name}":`, e);
+                sheetRequests.delete(name);
+                reject(e);
+            };
+            img.src = `assets/${name}`;
+        }));
+    }
+    return sheetRequests.get(name);
 }
 
 // Get sprite sheet by name, with fallback
@@ -279,10 +280,16 @@ function getSpriteInfo(objectId, isOpen = false) {
     return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET };
 }
 
-// Load the config (for sprite lookups) and the tile sheet, then draw what we have
-async function loadDefaultSpriteSheet() {
+// Load the config and every sprite sheet it names, so they're here by the time you've picked a
+// game on the start screen. Finishes even if a sheet fails: its sprites come off the
+// default sheet, which looks wrong but plays.
+async function loadArt() {
     await loadGameConfig();
-    await loadSpriteSheet(DEFAULT_SPRITE_SHEET).catch(() => {});  // without it, squares
+    const names = new Set([DEFAULT_SPRITE_SHEET]);
+    for (const obj of gameConfig?.game_objects || []) {
+        for (const name of [obj.sprite_sheet, obj.menu_sprite_sheet]) if (name) names.add(name);
+    }
+    await Promise.allSettled([...names].map(loadSpriteSheet));
     render();
 }
 
@@ -1414,6 +1421,7 @@ function connect() {
     }
     const s = window.Session.session;
     reconnectEnabled = true;
+    if (!gameState) window.LevelFlow.showLoading();
 
     const params = new URLSearchParams({ room: s.room, token: s.token });
     // Only the player creating the game says how many seats it has
@@ -1927,11 +1935,10 @@ function init() {
         console.warn('[Client] WebGL lighting not available:', error);
     }
     
-    // Load default sprite sheet and start connection
-    loadDefaultSpriteSheet();
+    const artLoaded = loadArt();
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
-    window.LevelFlow.init(sendCommand);
+    window.LevelFlow.init(sendCommand, artLoaded);
     window.IdlePartner.init(sendCommand);
     window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse
