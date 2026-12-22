@@ -6,11 +6,12 @@
     let send = () => {};
 
     // The names of the dwarves we could stop waiting for right now: none unless we've had our
-    // own move and are the one left waiting
+    // own move this round. We needn't still be in the fight: a dwarf who stepped out of it can't
+    // step back in until the round is over, so the idle one holds them up too.
     function names(gameState, myPlayerId) {
         const players = (gameState && gameState.players) || [];
         const me = players.find(p => p.id === myPlayerId);
-        if (!me || !me.is_alive || !me.in_fight || !me.has_acted_this_turn) return [];
+        if (!me || !me.is_alive || !me.has_acted_this_turn) return [];
         return players.filter(p => p.idle && p.id !== myPlayerId).map(p => p.name);
     }
 

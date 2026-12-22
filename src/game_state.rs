@@ -1100,6 +1100,7 @@ impl GameState {
             if self.entities.iter().any(|e| e.id == player_id) {
                 self.away.remove(&player_id);
                 self.skipped.remove(&player_id);
+                self.held_up_since.remove(&player_id);
                 let epoch = self.connection_epoch.entry(player_id.clone()).or_insert(0);
                 *epoch += 1;
                 return Ok(JoinOutcome::Rejoined { player_id, epoch: *epoch });
@@ -2043,6 +2044,36 @@ mod tests {
         assert_eq!(g.current_turn, turn, "and b is counted again, so the round waits for a");
         g.handle_command(&cmd("wait"), "a");
         assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn a_dwarf_who_stepped_out_of_the_fight_can_skip_an_idle_one_and_walk_back_in() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        g.handle_command(&cmd("move_left"), "a");
+        assert!(!g.in_fight("a"));
+        g.time_waits();
+        g.held_up_since.insert("b".into(), std::time::Instant::now() - std::time::Duration::from_secs(20));
+        g.handle_command(&cmd("skip_idle"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2), "the round b was holding up is over");
+    }
+
+    #[test]
+    fn opening_the_game_in_another_tab_starts_the_idle_clock_over() {
+        let mut g = game();
+        let JoinOutcome::New { player_id: a, .. } = g.join("aaaaaaaaaaaaaaaaaaaa").unwrap() else { panic!() };
+        let JoinOutcome::New { player_id: b, .. } = g.join("bbbbbbbbbbbbbbbbbbbb").unwrap() else { panic!() };
+        hall(&mut g, &[(a.as_str(), 5, 2), (b.as_str(), 6, 2)]);
+        lurker(&mut g, 10, 2);
+        g.handle_command(&cmd("move_down"), &a);
+        g.held_up_since.insert(b.clone(), std::time::Instant::now() - std::time::Duration::from_secs(20));
+        assert!(g.is_idle(&b));
+        g.join("bbbbbbbbbbbbbbbbbbbb").unwrap();
+        assert!(!g.is_idle(&b));
     }
 
     #[test]

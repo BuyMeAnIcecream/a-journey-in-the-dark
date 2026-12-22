@@ -134,9 +134,9 @@
         if (window.Skills.isAiming()) {
             return note('Touch a way to slam') + button('skill', 'Cancel', '', 'aiming');
         }
+        const idle = window.IdlePartner.names(state, myId);
+        if (idle.length) return note(`Waiting for ${idle.join(', ')}…`) + button('skipIdle', "Don't wait", '', 'act');
         if (turn.kind === 'waiting') {
-            const idle = window.IdlePartner.names(state, myId);
-            if (idle.length) return note(`Waiting for ${idle.join(', ')}…`) + button('skipIdle', "Don't wait", '', 'act');
             const who = turn.waitingFor.length ? `Waiting for ${turn.waitingFor.join(', ')}` : "Monsters' move";
             return note(`${who}…`, true);
         }
