@@ -87,8 +87,17 @@
         return { depth, name, leader };
     }
 
-    // Before the first update there's nothing to draw: a dark card that says it's loading
+    // Before a game's first update there's nothing to draw: a dark card that says it's loading.
+    // It may not be this page's first game (your seat was taken while you were away), so forget
+    // the last one: the new game's first update has to play its own card, which lifts this one.
     function showLoading() {
+        timers.forEach(clearTimeout);
+        timers = [];
+        cards++;
+        phase = 'idle';
+        mapVersion = null;
+        wasVictory = false;
+        el('levelCard').classList.remove('words');
         el('levelCard').classList.add('instant', 'dark', 'loading');
     }
 
@@ -227,7 +236,8 @@
             if (e.key === 'Enter' && !e.repeat) send({ action: 'play_again' });
             return true;  // the game is over until someone plays again
         }
-        if (busy()) return true;
+        // Except the browser's own shortcuts: reloading is what you'd try when it's slow to load
+        if (busy()) return !(e.metaKey || e.ctrlKey || e.altKey || /^F\d+$/.test(e.key));
         if (promptShown && !e.repeat) {
             if (e.key === 'Enter') {
                 descend();
