@@ -6,20 +6,24 @@
 // - Between levels (and when a run starts over) the view fades to black, the level's card
 //   shows ("DEPTH 2 OF 3 / The Deep Mines / Bivor led the party down."), then the new level
 //   fades in. The old picture stays on screen while it darkens, so the new map never flashes.
+//   When you join, the card also covers the wait for the game and its art, and says so.
 // - The boss's health bar, once he's in sight.
 // - The victory screen, with the run's totals and a button to play again.
 (function () {
     const FADE_TO_BLACK_MS = 450;   // #levelCard.dark's transition
     const CARD_MS = 2000;           // how long the card stays up once the screen is black
     const WORDS_DELAY_MS = 150;
+    const ART_WAIT_MS = 5000;       // the longest a card waits for late art; then you play, and it pops in when it lands
     const BOSS_SIGHT = 6;           // squares from you at which the boss's bar appears
 
     let send = () => {};
+    let artLoaded = Promise.resolve();  // done once every sprite sheet has loaded (or failed)
     let mapVersion = null;
     let level = null;
     let wasVictory = false;
     let phase = 'idle';             // 'fading': holding the old picture while it darkens; 'card'; 'idle'
     let timers = [];
+    let cards = 0;                  // cards shown so far, so one that waited for art can't lift a newer one
     let stairsDismissed = false;    // Escape on the stairs hides the prompt until you step off
     let bossSeen = false;
     let promptShown = false;
@@ -40,9 +44,10 @@
         return div.innerHTML;
     }
 
-    // `sendCommand(obj)` sends a command to the server
-    function init(sendCommand) {
+    // `sendCommand(obj)` sends a command to the server; `art` is a promise for the sprite sheets
+    function init(sendCommand, art) {
         send = sendCommand;
+        artLoaded = art;
         el('playAgain').addEventListener('click', () => send({ action: 'play_again' }));
         const prompt = el('stairsPrompt');
         prompt.querySelector('.go').addEventListener('click', e => { e.currentTarget.blur(); descend(); });
@@ -83,21 +88,40 @@
         return { depth, name, leader };
     }
 
-    // Black out the view, show the card, then let the new level fade in. `fromBlack` starts
-    // already dark (the first level, when there's no old picture to fade from).
+    // Before a game's first update there's nothing to draw: a dark card that says it's loading.
+    // It may not be this page's first game (your seat was taken while you were away), so forget
+    // the last one: the new game's first update has to play its own card, which lifts this one.
+    function showLoading() {
+        timers.forEach(clearTimeout);
+        timers = [];
+        cards++;
+        phase = 'idle';
+        mapVersion = null;
+        wasVictory = false;
+        el('levelCard').classList.remove('words');
+        el('levelCard').classList.add('instant', 'dark', 'loading');
+    }
+
+    // Black out the view, show the card, then let the new level fade in once its art is here
+    // (or ART_WAIT_MS is up).
+    // `fromBlack` starts already dark with the words up (the first level, when there's no old
+    // picture to fade from), so joining never shows a black view with nothing on it.
     function playCard(text, fromBlack) {
         timers.forEach(clearTimeout);
         timers = [];
+        const thisCard = ++cards;
         const card = el('levelCard');
         card.querySelector('.depth').textContent = text.depth;
         card.querySelector('.name').textContent = text.name;
         card.querySelector('.leader').textContent = text.leader;
         card.classList.remove('words');
-        const words = () => card.classList.add('words');
+        card.classList.add('loading');
+        const artWaited = Promise.race([artLoaded, new Promise(resolve => after(ART_WAIT_MS, resolve))]);
+        artWaited.then(() => { if (thisCard === cards) card.classList.remove('loading'); });
         let blackAt;
         if (fromBlack) {
-            card.classList.add('instant', 'dark');
-            void card.offsetWidth;  // apply the instant black before turning transitions back on
+            card.classList.add('instant', 'dark', 'words');
+            void card.offsetWidth;  // apply them at once, before turning transitions back on
             card.classList.remove('instant');
             phase = 'card';
             blackAt = 0;
@@ -106,9 +130,11 @@
             card.classList.add('dark');
             blackAt = FADE_TO_BLACK_MS;
             after(blackAt, () => { phase = 'card'; });
+            after(blackAt + WORDS_DELAY_MS, () => card.classList.add('words'));
         }
-        after(blackAt + WORDS_DELAY_MS, words);
-        after(blackAt + CARD_MS, () => {
+        const cardRead = new Promise(resolve => after(blackAt + CARD_MS, resolve));
+        Promise.all([cardRead, artWaited]).then(() => {
+            if (thisCard !== cards) return;
             card.classList.remove('dark', 'words');
             phase = 'idle';
             if (last) updateOverlays(last.state, last.myId);  // the stairs prompt, the boss bar
@@ -213,7 +239,8 @@
             if (e.key === 'Enter' && !e.repeat) send({ action: 'play_again' });
             return true;  // the game is over until someone plays again
         }
-        if (busy()) return true;
+        // Except the browser's own shortcuts: reloading is what you'd try when it's slow to load
+        if (busy()) return !(e.metaKey || e.ctrlKey || e.altKey || /^F\d+$/.test(e.key));
         if (promptShown && !e.repeat) {
             if (e.key === 'Enter') {
                 descend();
@@ -227,5 +254,5 @@
         return false;
     }
 
-    window.LevelFlow = { init, update, handleKey, holdingFrame, busy };
+    window.LevelFlow = { init, showLoading, update, handleKey, holdingFrame, busy };
 })();

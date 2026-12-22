@@ -1021,6 +1021,20 @@
             font-size: 12px;
             color: #9a9284;
         }
+        #levelCard .waiting {
+            position: absolute;
+            bottom: 24px;
+            font-size: 12px;
+            color: #b89b5e;
+            opacity: 0;
+            transition: none;
+        }
+        #levelCard.loading .waiting {
+            opacity: 1;
+        }
+        #levelCard.instant > * {
+            transition: none;
+        }
 
         /* The party won */
         #victoryScreen {
@@ -1671,7 +1685,7 @@
                     <button id="playAgain">Play again</button>
                     <div class="or">or press <kbd>Enter</kbd></div>
                 </div>
-                <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div></div>
+                <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div><div class="waiting">Loading. Lighting the torches…</div></div>
             </div>
             <div id="underView">
                 <div class="skill-slot" id="skillSlot">No skill</div>
