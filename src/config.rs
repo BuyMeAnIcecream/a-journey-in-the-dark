@@ -310,11 +310,13 @@ pub struct PartyScaling {
     /// More vending machines on each depth, in rooms that have no feature, so a bigger party's
     /// gold has a little more to buy
     pub extra_shops_percent: u32,
+    /// Seconds a dwarf may hold up a fight before the others may go on without them
+    pub skip_idle_after_secs: u64,
 }
 
 impl Default for PartyScaling {
     fn default() -> Self {
-        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75, extra_shops_percent: 50 }
+        Self { extra_monsters_percent: 60, extra_health_percent: 20, extra_chests_percent: 75, extra_shops_percent: 50, skip_idle_after_secs: 20 }
     }
 }
 

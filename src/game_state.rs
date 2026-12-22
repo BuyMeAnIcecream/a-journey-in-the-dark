@@ -16,6 +16,7 @@ use crate::items::{self, Effect, FireTile};
 use crate::config::{GameConfig, LevelConfig, Location, PartyScaling, Progression, RoomFeatures, Skills};
 
 mod features;
+mod idle;
 mod sandbox;
 mod skills;
 
@@ -104,6 +105,11 @@ pub struct GameState {
     pub sessions: HashMap<String, String>,
     /// Players whose connection dropped; kept for a while so they can rejoin
     pub away: HashSet<String>,
+    /// Players who went quiet in a fight and whom the others chose to stop waiting for, until
+    /// they do something. See `idle`.
+    pub skipped: HashSet<String>,
+    /// Dwarves this round is waiting for, and since when
+    held_up_since: HashMap<String, std::time::Instant>,
     /// Bumped on every (re)connection of a player, so an old connection closing changes nothing
     pub connection_epoch: HashMap<String, u64>,
     /// Closes a player's current connection when a newer one takes over
@@ -222,6 +228,8 @@ impl GameState {
             capacity: usize::MAX,
             sessions: HashMap::new(),
             away: HashSet::new(),
+            skipped: HashSet::new(),
+            held_up_since: HashMap::new(),
             connection_epoch: HashMap::new(),
             kickers: HashMap::new(),
             recorder: None,
@@ -304,7 +312,11 @@ impl GameState {
     /// dwarf stopped walking, and at what.
     pub fn handle_command(&mut self, cmd: &PlayerCommand, player_id: &str) -> Vec<GameMessage> {
         let fighting_before = self.dwarves_in_fight();
-        let mut messages = self.apply_command(cmd, player_id);
+        let mut messages: Vec<GameMessage> = match cmd {
+            PlayerCommand::Leave => Vec::new(),  // they're going, not coming back
+            _ => self.stir(player_id).into_iter().collect(),
+        };
+        messages.extend(self.apply_command(cmd, player_id));
         let spotting = self.monsters_spotting(&fighting_before, &messages);
         messages.extend(spotting);
         messages
@@ -341,6 +353,7 @@ impl GameState {
             MoveLeft { .. } => (-1, 0),
             MoveRight { .. } => (1, 0),
             Wait { .. } => return self.wait(player_id),
+            SkipIdle => return self.skip_idle(player_id),
             // Neither of these uses up the turn, so they work whenever you're alive
             ConfirmStairs => return self.confirm_stairs(player_id).into_iter().collect(),
             UseFeature { feature, slot } => return self.use_feature(player_id, feature, slot).into_iter().collect(),
@@ -630,10 +643,12 @@ impl GameState {
         marks
     }
 
-    /// Living dwarves who are connected: the ones whose moves the game waits on or counts.
+    /// Living dwarves who are connected and haven't been skipped for going quiet: the ones whose
+    /// moves the game waits on or counts.
     fn active_players(&self) -> Vec<String> {
         self.entities.iter()
-            .filter(|e| e.controller == EntityController::Player && e.is_alive() && !self.away.contains(&e.id))
+            .filter(|e| e.controller == EntityController::Player && e.is_alive()
+                && !self.away.contains(&e.id) && !self.skipped.contains(&e.id))
             .map(|e| e.id.clone())
             .collect()
     }
@@ -652,15 +667,10 @@ impl GameState {
     }
 
     /// If every dwarf in a fight has acted this round, let the monsters act and start the next
-    /// round. Dwarves out of a fight and dwarves who are away (connection dropped) don't hold it
-    /// up. Called after a dwarf acts and after one leaves, so a departure can't strand the others.
+    /// round. Dwarves out of a fight, away (connection dropped) or skipped don't hold it up.
+    /// Called after a dwarf acts and after one leaves, so a departure can't strand the others.
     pub fn advance_turn_if_ready(&mut self) -> Vec<GameMessage> {
-        if self.players_acted_this_turn.is_empty() {
-            return Vec::new();
-        }
-        let waiting_on_someone = self.active_players().iter()
-            .any(|p| self.in_fight(p) && !self.players_acted_this_turn.contains(p));
-        if waiting_on_someone {
+        if self.players_acted_this_turn.is_empty() || !self.holding_up().is_empty() {
             return Vec::new();
         }
         self.monster_phase()
@@ -687,6 +697,7 @@ impl GameState {
         self.tick_cooldowns();
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.held_up_since.clear();
         self.fight_actions_left.clear();
         self.free_moves = 0;
         self.current_turn += 1;
@@ -818,6 +829,7 @@ impl GameState {
         self.restart_pending = false;
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
+        self.held_up_since.clear();
         self.fight_actions_left.clear();
         self.free_moves = 0;
         self.current_turn = 1;
@@ -1047,6 +1059,8 @@ impl GameState {
         self.players_acted_this_turn.remove(player_id);
         self.fight_actions_left.remove(player_id);
         self.away.remove(player_id);
+        self.skipped.remove(player_id);
+        self.held_up_since.remove(player_id);
         self.sessions.retain(|_, pid| pid != player_id);
         self.connection_epoch.remove(player_id);
         self.kickers.remove(player_id);
@@ -1085,6 +1099,8 @@ impl GameState {
         if let Some(player_id) = self.sessions.get(token).cloned() {
             if self.entities.iter().any(|e| e.id == player_id) {
                 self.away.remove(&player_id);
+                self.skipped.remove(&player_id);
+                self.held_up_since.remove(&player_id);
                 let epoch = self.connection_epoch.entry(player_id.clone()).or_insert(0);
                 *epoch += 1;
                 return Ok(JoinOutcome::Rejoined { player_id, epoch: *epoch });
@@ -1973,6 +1989,100 @@ mod tests {
         assert_eq!(name, b_name);
         assert_eq!(g.player_count(), 1);
         assert!(g.sessions.values().all(|pid| pid != &b));
+    }
+
+    /// Two dwarves in a fight, "a" having moved and "b" having held up the round for `secs`
+    fn b_holds_up_the_fight(secs: u64) -> GameState {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 6, 2)]);
+        lurker(&mut g, 10, 2);
+        g.handle_command(&cmd("move_down"), "a");
+        assert!(g.time_waits(), "the clock starts once a has moved");
+        g.held_up_since.insert("b".into(), std::time::Instant::now() - std::time::Duration::from_secs(secs));
+        g
+    }
+
+    #[test]
+    fn a_dwarf_who_goes_quiet_in_a_fight_can_be_skipped_and_the_fight_goes_on() {
+        let mut g = b_holds_up_the_fight(20);
+        let turn = g.current_turn;
+        assert!(g.is_idle("b") && !g.is_idle("a"));
+        g.handle_command(&cmd("skip_idle"), "a");
+        assert_eq!(g.current_turn, turn + 1, "the round a was stuck in ends");
+        g.handle_command(&cmd("move_up"), "a");
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(g.current_turn, turn + 3, "and the next ones don't wait for b either");
+    }
+
+    #[test]
+    fn a_dwarf_who_is_only_thinking_cannot_be_skipped() {
+        let mut g = b_holds_up_the_fight(10);
+        let turn = g.current_turn;
+        assert!(g.handle_command(&cmd("skip_idle"), "a").is_empty());
+        assert_eq!(g.current_turn, turn, "still waiting on b");
+        assert!(!g.skipped.contains("b"));
+    }
+
+    #[test]
+    fn only_a_dwarf_who_has_moved_and_is_waiting_can_skip_someone() {
+        let mut g = b_holds_up_the_fight(20);
+        assert!(g.handle_command(&cmd("skip_idle"), "b").is_empty(), "b can't skip themself");
+        assert!(!g.is_idle("b"), "asking showed b is there after all");
+        assert!(g.skipped.is_empty());
+    }
+
+    #[test]
+    fn a_skipped_dwarf_who_moves_again_is_back_in_the_fight() {
+        let mut g = b_holds_up_the_fight(20);
+        g.handle_command(&cmd("skip_idle"), "a");
+        let turn = g.current_turn;
+        let messages = g.handle_command(&cmd("move_down"), "b");
+        assert!(messages.iter().any(|m| m.text.ends_with("is back.")));
+        assert_eq!(pos(&g, "b"), (6, 3), "the key that brought b back also moves them");
+        assert_eq!(g.current_turn, turn, "and b is counted again, so the round waits for a");
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(g.current_turn, turn + 1);
+    }
+
+    #[test]
+    fn a_dwarf_who_stepped_out_of_the_fight_can_skip_an_idle_one_and_walk_back_in() {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 9, 1)]);
+        lurker(&mut g, 10, 2);
+        g.handle_command(&cmd("move_left"), "a");
+        assert!(!g.in_fight("a"));
+        g.time_waits();
+        g.held_up_since.insert("b".into(), std::time::Instant::now() - std::time::Duration::from_secs(20));
+        g.handle_command(&cmd("skip_idle"), "a");
+        g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (5, 2), "the round b was holding up is over");
+    }
+
+    #[test]
+    fn opening_the_game_in_another_tab_starts_the_idle_clock_over() {
+        let mut g = game();
+        let JoinOutcome::New { player_id: a, .. } = g.join("aaaaaaaaaaaaaaaaaaaa").unwrap() else { panic!() };
+        let JoinOutcome::New { player_id: b, .. } = g.join("bbbbbbbbbbbbbbbbbbbb").unwrap() else { panic!() };
+        hall(&mut g, &[(a.as_str(), 5, 2), (b.as_str(), 6, 2)]);
+        lurker(&mut g, 10, 2);
+        g.handle_command(&cmd("move_down"), &a);
+        g.held_up_since.insert(b.clone(), std::time::Instant::now() - std::time::Duration::from_secs(20));
+        assert!(g.is_idle(&b));
+        g.join("bbbbbbbbbbbbbbbbbbbb").unwrap();
+        assert!(!g.is_idle(&b));
+    }
+
+    #[test]
+    fn a_dwarf_gets_the_full_time_to_think_every_round() {
+        let mut g = b_holds_up_the_fight(20);
+        g.handle_command(&cmd("wait"), "b");
+        g.handle_command(&cmd("wait"), "a");
+        assert!(g.time_waits(), "a new round, a new clock");
+        assert!(!g.is_idle("b"));
     }
 
     #[test]

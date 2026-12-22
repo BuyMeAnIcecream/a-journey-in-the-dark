@@ -11,6 +11,17 @@
     const VISITOR_KEY = 'ajitd:visitor';
     let on = true;
     try { on = localStorage.getItem(KEY) !== '0'; } catch (e) { /* storage blocked: recorded, as the note says */ }
+    // A page that shows the game inside itself (Newgrounds) asks its players first and passes the
+    // answer in the address, so a dwarf who said no is never recorded, not even for one turn
+    const asked = new URLSearchParams(location.search).get('record');
+    if (asked === '0' || asked === '1') {
+        on = asked === '1';
+        remember();
+    }
+
+    function remember() {
+        try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage blocked: this page only */ }
+    }
 
     function show() {
         const note = document.getElementById('recordingNote');
@@ -25,7 +36,7 @@
         show();
         document.getElementById('recordingToggle').onclick = () => {
             on = !on;
-            try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage blocked: this page only */ }
+            remember();
             sendCommand(on ? { action: 'record', on, visitor: visitor() } : { action: 'record', on });
             show();
         };

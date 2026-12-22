@@ -14,7 +14,8 @@
 // - The thumb bar: Wait, your skill (dimmed with the rounds left while it cools down; Cancel
 //   while a slam waits), and the bag, which opens your sheet (phone_layout.js). With a
 //   feature's menu open it has the menu's verb (Buy, Pull...) and Leave instead. In a fight
-//   while it isn't your move, it says whom you're waiting for.
+//   while it isn't your move, it says whom you're waiting for, with a button to stop waiting
+//   once they've gone quiet (idle_partner.js).
 //
 // Every touch goes on as the key it stands for (an arrow, Space, Q, Escape), through the
 // same handler as the keyboard, so the menus, the slam, the stairs and the rules for a held
@@ -133,6 +134,8 @@
         if (window.Skills.isAiming()) {
             return note('Touch a way to slam') + button('skill', 'Cancel', '', 'aiming');
         }
+        const idle = window.IdlePartner.names(state, myId);
+        if (idle.length) return note(`Waiting for ${idle.join(', ')}…`) + button('skipIdle', "Don't wait", '', 'act');
         if (turn.kind === 'waiting') {
             const who = turn.waitingFor.length ? `Waiting for ${turn.waitingFor.join(', ')}` : "Monsters' move";
             return note(`${who}…`, true);
@@ -193,7 +196,8 @@
             const button = e.target.closest('button');
             if (!button) return;
             button.blur();  // a clicked button keeps the keyboard's focus; Space would press it again
-            if (KEYS[button.dataset.do]) press(KEYS[button.dataset.do]);
+            if (button.dataset.do === 'skipIdle') window.IdlePartner.skip();
+            else if (KEYS[button.dataset.do]) press(KEYS[button.dataset.do]);
         });
         el('touchSheet').addEventListener('click', e => {
             e.currentTarget.blur();
