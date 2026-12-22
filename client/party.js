@@ -103,10 +103,11 @@
         return button;
     }
 
-    // What they're doing: away, fallen, exploring, or in a fight whether they still have to move
+    // What they're doing: away, fallen, gone quiet, exploring, or in a fight whether they still have to move
     function turnTag(gameState, p) {
         if (p.away) return { text: 'away' };
         if (!p.is_alive) return { text: 'fallen' };
+        if (p.skipped) return { text: 'miles away' };
         if (!p.in_fight) return { text: 'exploring' };
         if (p.has_acted_this_turn) return { text: 'acted' };
         if (gameState.turn_phase === 'player') return { text: 'to move', toMove: true };

@@ -111,6 +111,8 @@ pub struct PlayerData {
     /// Otherwise they walk freely.
     pub in_fight: bool,
     pub away: bool,  // Disconnected but can still rejoin; does not hold up the turn
+    pub idle: bool,  // Has held up the fight so long that whoever is waiting may skip them
+    pub skipped: bool,  // Was skipped for that; does not hold up the turn until they do something
 }
 
 // Lightweight tile data for transmission (without sprites array)
@@ -287,6 +289,8 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 has_acted_this_turn: has_acted,
                 in_fight: game.in_fight(&entity.id),
                 away: game.away.contains(&entity.id),
+                idle: game.is_idle(&entity.id),
+                skipped: game.skipped.contains(&entity.id),
             }
         })
         .collect();
@@ -482,6 +486,24 @@ fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx)
     });
 }
 
+/// If a fight has started waiting for someone, look again once they've had their time, and if
+/// it is still waiting tell everyone, so the dwarf left waiting is offered to go on without them.
+fn watch_for_idle(game: &mut GameState, state: &SharedState, tx: &Tx) {
+    if !game.time_waits() {
+        return;
+    }
+    let limit = game.idle_limit();
+    let state = state.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(limit).await;
+        let mut game = state.lock().unwrap();
+        if game.entities.iter().any(|e| game.is_idle(&e.id)) {
+            broadcast_state(&mut game, &tx, Vec::new());
+        }
+    });
+}
+
 /// Random id for this run of the server. A page that reconnects and sees a different one
 /// knows the server was restarted, likely with new code, and reloads itself.
 pub fn server_id() -> &'static str {
@@ -606,6 +628,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
         crate::recorder::event(&mut game, "disconnect", player_id);
         messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
         broadcast_state(&mut game, &room.tx, messages);
+        watch_for_idle(&mut game, &room.state, &room.tx);
     }
 
     let app = app.clone();
@@ -622,6 +645,7 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
                 messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
                 broadcast_state(&mut game, &room.tx, messages);
                 schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
+                watch_for_idle(&mut game, &room.state, &room.tx);
             }
         }
         app.drop_room_if_empty(&code);
@@ -729,6 +753,8 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
             let text = if rejoined { format!("{} is back.", name) } else { format!("{} joined the game.", name) };
             broadcast_state(&mut game, &tx, vec![GameMessage::level_event(text)]);
         }
+        // Someone coming back mid-fight may be who the round now waits for
+        watch_for_idle(&mut game, &state, &tx);
     }
 
     // Messages for this client only (a resync it asked for)
@@ -825,6 +851,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                             broadcast_state(&mut game, &tx_for_recv, messages);
                             // If that turn killed the last living player, restart after a short pause
                             schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
+                            watch_for_idle(&mut game, &state_for_recv, &tx_for_recv);
                         }
                     }
                     if cmd == PlayerCommand::Leave {

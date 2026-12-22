@@ -455,6 +455,28 @@
         #status.fighting {
             color: var(--fight);
         }
+        /* Go on without a dwarf who went quiet in a fight (idle_partner.js); a touch screen has
+           this in its thumb bar instead */
+        #skipIdle {
+            display: none;
+            margin-top: 6px;
+            padding: 4px 10px;
+            font: 11px ui-monospace, monospace;
+            color: var(--text);
+            background: #1e1828;
+            border: 1px solid var(--fight);
+            border-bottom-width: 2px;
+            cursor: pointer;
+        }
+        #skipIdle.shown {
+            display: inline-block;
+        }
+        #skipIdle:hover {
+            border-color: var(--gold);
+        }
+        body.touch #skipIdle, body.phone #skipIdle {
+            display: none;
+        }
         #controls {
             margin-top: 8px;
             color: #7a7390;
@@ -1655,6 +1677,7 @@
                 <div class="skill-slot" id="skillSlot">No skill</div>
                 <div>
                     <div id="status">Connecting...</div>
+                    <button id="skipIdle"></button>
                     <div id="controls"></div>
                 </div>
                 <div id="phoneStrip"></div>
@@ -1712,6 +1735,7 @@
     <script src="client/decor.js"></script>
     <script src="client/skills.js"></script>
     <script src="client/party.js"></script>
+    <script src="client/idle_partner.js"></script>
     <script src="client/phone_layout.js"></script>
     <script src="client/touch_controls.js"></script>
     <script src="client/recording.js"></script>
