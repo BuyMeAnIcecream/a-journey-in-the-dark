@@ -877,7 +877,9 @@ function drawUi() {
     }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
     window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
     const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
-    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, me && characterSquare(me));
+    const mySquare = me && characterSquare(me);
+    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, mySquare);
+    window.MoveHint.draw(uiCtx, mySquare && toScreen(mySquare.x, mySquare.y), openWays(), TILE_SIZE);
     window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
 }
 
@@ -1355,6 +1357,7 @@ async function handleGameStateUpdate(newGameState) {
     // Combat, level events and the like go to the log, and the blows and steps play out
     if (gameState.messages.length > 0) window.GameConsole.processMessages(gameState.messages);
     window.OwnSteps.update(gameState, myPlayerId);
+    window.MoveHint.update(gameState, myPlayerId);
     window.Skills.update(gameState, myPlayerId);
     if (playRound(gameState.messages, gameState.monster_steps || [], gameState.entities) || window.OwnSteps.active()) {
         startAnimationLoop();
@@ -1657,6 +1660,15 @@ function punchesWall(action) {
     const me = ownSquareAhead();
     const [dx, dy] = STEPS[action] || [0, 0];
     return !!me && isCracked(me.x + dx, me.y + dy);
+}
+
+// The ways, as [dx, dy], a touch or a key would walk us right now: none while it isn't our move
+// or a card, a menu or a slam has the controls
+function openWays() {
+    if (!isMyTurn() || window.LevelFlow.busy() || window.FeatureMenu.isOpen() || window.Skills.isAiming()) return [];
+    return Object.keys(STEPS)
+        .filter(action => !isBlockedMove(action) && !punchesWall(action) && featureInTheWay(action) < 0)
+        .map(action => STEPS[action]);
 }
 
 // The key hint under the game: how to move, or, while a feature's menu is open, how to
