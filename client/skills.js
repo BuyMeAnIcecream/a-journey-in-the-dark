@@ -184,17 +184,22 @@
         ctx.restore();
     }
 
-    function drawArrows(ctx, at, tile, t) {
+    const ALL_WAYS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+
+    // Pulsing arrows round the dwarf whose square's top-left is `at`, one for each [dx, dy] in
+    // `ways`, starting `from` game pixels from the dwarf's middle
+    function drawArrows(ctx, at, tile, t, ways = ALL_WAYS, from = tile * 0.62) {
         const cx = at.x + tile / 2;
         const cy = at.y + tile / 2;
         const pulse = (Math.sin((t / PULSE_MS) * Math.PI * 2) + 1) / 2;
-        const reach = tile * 0.62 + pulse * 2;
+        const reach = from + pulse * 2;
         ctx.fillStyle = ARROW_COLOR;
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 1.5;
         ctx.lineJoin = 'round';
-        ctx.globalAlpha = 0.65 + 0.35 * pulse;
-        for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const alpha = ctx.globalAlpha;
+        ctx.globalAlpha = alpha * (0.65 + 0.35 * pulse);
+        for (const [dx, dy] of ways) {
             const tipX = cx + dx * (reach + 5);
             const tipY = cy + dy * (reach + 5);
             const baseX = cx + dx * reach;
@@ -207,7 +212,7 @@
             ctx.stroke();
             ctx.fill();
         }
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = alpha;
     }
 
     // Three little stars going round above the head. `off` runs 0 to 1 as the stun wears off:
@@ -243,5 +248,5 @@
         ctx.globalAlpha = 1;
     }
 
-    window.Skills = { setObjects, info, update, handleKey, hint, draw, isAiming, cooldownOf };
+    window.Skills = { setObjects, info, update, handleKey, hint, draw, drawArrows, isAiming, cooldownOf };
 })();
