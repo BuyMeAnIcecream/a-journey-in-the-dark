@@ -46,7 +46,9 @@
         ctx.fillStyle = 'rgba(255, 210, 63, 0.18)';
         for (const [dx, dy] of ways) {
             ctx.beginPath();
-            ctx.roundRect(at.x + dx * tile + 2, at.y + dy * tile + 2, tile - 4, tile - 4, 5);
+            const square = [at.x + dx * tile + 2, at.y + dy * tile + 2, tile - 4, tile - 4];
+            if (ctx.roundRect) ctx.roundRect(...square, 5);
+            else ctx.rect(...square);  // iOS 15 has no roundRect
             ctx.fill();
         }
         window.Skills.drawArrows(ctx, at, tile, t, ways, tile - 3);
