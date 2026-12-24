@@ -526,8 +526,9 @@
     }
 
     // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
-    // the lighting, so the dark never dims them.
-    function drawText(ctx, toScreen, tile, t = now()) {
+    // the lighting, so the dark never dims them. `headRise(id)` is how far a character's head is
+    // above its square: what is about it starts from there.
+    function drawText(ctx, toScreen, tile, headRise, t = now()) {
         const scale = ctx.getTransform().a || 1;
         const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer
         const outlined = (text, x, y, fill) => {
@@ -553,7 +554,7 @@
             ctx.textBaseline = 'bottom';
             const words = b.floatText || (b.crit ? `${b.damage}!` : `${b.damage}`);
             const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? b.wall.word : '#ffffff';
-            outlined(words, snap(x + tile / 2), snap(y + 4 - rise), color);
+            outlined(words, snap(x + tile / 2), snap(y + 4 - rise - headRise(b.targetId)), color);
             ctx.restore();
         }
 
@@ -563,7 +564,7 @@
             if (u0 < 0 || u0 >= EFFECT_MS || !e.text) continue;
             const u = u0 / EFFECT_MS;
             const rise = 14 * Math.sin(u * Math.PI / 2);
-            const spot = wordSpot(e, toScreen, tile, rise);
+            const spot = wordSpot(e, toScreen, tile, rise + headRise(e.targetId));
             if (!spot) continue;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
@@ -656,15 +657,16 @@
 
     // A white copy of a sprite, for the hit flash (one small canvas, reused)
     const flashCanvas = document.createElement('canvas');
-    function whiteSprite(sheet, sx, sy, size, alpha) {
-        flashCanvas.width = flashCanvas.height = size;
+    function whiteSprite(sheet, sx, sy, w, h, alpha) {
+        flashCanvas.width = w;
+        flashCanvas.height = h;
         const f = flashCanvas.getContext('2d');
         f.imageSmoothingEnabled = false;
-        f.clearRect(0, 0, size, size);
-        f.drawImage(sheet, sx, sy, size, size, 0, 0, size, size);
+        f.clearRect(0, 0, w, h);
+        f.drawImage(sheet, sx, sy, w, h, 0, 0, w, h);
         f.globalCompositeOperation = 'source-atop';
         f.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-        f.fillRect(0, 0, size, size);
+        f.fillRect(0, 0, w, h);
         return flashCanvas;
     }
 

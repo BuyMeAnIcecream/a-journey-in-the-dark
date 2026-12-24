@@ -837,6 +837,111 @@ y = 0
 
 
 [[game_objects]]
+id = "corrupt_tree"
+name = "Corrupt tree"
+object_type = "character"
+walkable = false
+health = 90
+attack = 16
+monster = true
+sprite_sheet = "garden_monsters.png"
+width = 3
+height = 2
+defense = 4
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 0.6
+gold_min = 5
+gold_max = 10
+xp = 8
+potion_drop_percent = 15
+heavy = true
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
+id = "spiky_flower"
+name = "Spiky flower"
+object_type = "character"
+walkable = false
+health = 26
+attack = 8
+monster = true
+sprite_sheet = "garden_monsters.png"
+width = 2
+height = 2
+defense = 1
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 0.8
+gold_min = 1
+gold_max = 4
+xp = 3
+potion_drop_percent = 15
+[[game_objects.sprites]]
+x = 6
+y = 0
+
+
+[[game_objects]]
+id = "werewolf"
+name = "Werewolf"
+object_type = "character"
+walkable = false
+health = 48
+attack = 12
+monster = true
+sprite_sheet = "garden_monsters.png"
+width = 2
+height = 2
+defense = 3
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 1.0
+gold_min = 3
+gold_max = 6
+xp = 5
+potion_drop_percent = 15
+[[game_objects.sprites]]
+x = 10
+y = 0
+
+
+[[game_objects]]
+id = "hound"
+name = "Hound"
+object_type = "character"
+walkable = false
+health = 20
+attack = 8
+monster = true
+sprite_sheet = "garden_monsters.png"
+width = 2
+height = 2
+defense = 0
+healing_power = 0
+attack_spread_percent = 20
+crit_chance_percent = 10
+crit_damage_percent = 200
+speed = 1.5
+gold_min = 0
+gold_max = 2
+xp = 2
+potion_drop_percent = 15
+[[game_objects.sprites]]
+x = 0
+y = 2
+
+
+[[game_objects]]
 id = "stairs"
 name = "Stairs Down"
 object_type = "goal"

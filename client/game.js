@@ -117,7 +117,7 @@ function playerColor(entityId) {
 }
 
 let gameConfig = null;  // Game config for sprite lookups
-let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet }
+let spriteLookup = new Map();  // object_id -> { sprite_x, sprite_y, sprite_sheet, size }
 let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, for animated ones)
 let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
 // How far outside the view to look for squares that give light (fungus), so their light
@@ -209,34 +209,18 @@ async function loadGameConfig() {
                     if (obj.interactable || obj.object_type === 'chest') {
                         // Before state (sprites[0])
                         if (sprites[0]) {
-                            spriteLookup.set(`${obj.id}_before`, {
-                                sprite_x: sprites[0].x,
-                                sprite_y: sprites[0].y,
-                                sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
-                            });
+                            spriteLookup.set(`${obj.id}_before`, spriteInfo(obj, sprites[0]));
                         }
                         // After state (sprites[1])
                         if (sprites[1]) {
-                            spriteLookup.set(`${obj.id}_after`, {
-                                sprite_x: sprites[1].x,
-                                sprite_y: sprites[1].y,
-                                sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
-                            });
+                            spriteLookup.set(`${obj.id}_after`, spriteInfo(obj, sprites[1]));
                         }
                     }
                     // Default state (first sprite)
-                    spriteLookup.set(obj.id, {
-                        sprite_x: sprites[0].x,
-                        sprite_y: sprites[0].y,
-                        sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
-                    });
+                    spriteLookup.set(obj.id, spriteInfo(obj, sprites[0]));
                     // Tiles with several sprites (floor stones) say which one they show
                     sprites.forEach((s, i) => {
-                        spriteLookup.set(`${obj.id}#${i}`, {
-                            sprite_x: s.x,
-                            sprite_y: s.y,
-                            sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET
-                        });
+                        spriteLookup.set(`${obj.id}#${i}`, spriteInfo(obj, s));
                     });
                 }
             }
@@ -245,6 +229,17 @@ async function loadGameConfig() {
     } catch (error) {
         console.error('[Client] Failed to load game config:', error);
     }
+}
+
+// Where one of an object's sprites is, and how many squares across and down its picture is
+// (more than one for a monument or a big monster)
+function spriteInfo(obj, { x, y }) {
+    return {
+        sprite_x: x,
+        sprite_y: y,
+        sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET,
+        size: [obj.width || 1, obj.height || 1],
+    };
 }
 
 // Sprite for a map tile or character: the variant the server picked for it
@@ -261,7 +256,7 @@ function getTileSpriteInfo(tile) {
 function getSpriteInfo(objectId, isOpen = false) {
     if (!objectId) {
         console.warn('[CLIENT] getSpriteInfo called with undefined objectId');
-        return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET };
+        return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET, size: [1, 1] };
     }
     
     // For interactable objects, use state-specific lookup
@@ -277,7 +272,7 @@ function getSpriteInfo(objectId, isOpen = false) {
         return result;
     }
     console.warn('[CLIENT] Sprite not found for objectId:', objectId, 'isOpen:', isOpen);
-    return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET };
+    return { sprite_x: 0, sprite_y: 0, sprite_sheet: DEFAULT_SPRITE_SHEET, size: [1, 1] };
 }
 
 // Load the config and every sprite sheet it names, so they're here by the time you've picked a
@@ -735,10 +730,13 @@ function drawFeatures(ctx) {
 // stack, a big stack.
 function drawItems(ctx) {
     for (const item of gameState.consumables) {
-        if (!inView(item.x, item.y)) continue;
-        drawSprite(ctx, getVariantSpriteInfo(item.object_id, item.variant), item.x, item.y,
-            { fallback: '#00ffff', glow: ITEM_GLOW, passes: ITEM_GLOW_PASSES });
+        if (inView(item.x, item.y)) drawItem(ctx, item);
     }
+}
+
+function drawItem(ctx, item) {
+    drawSprite(ctx, getVariantSpriteInfo(item.object_id, item.variant), item.x, item.y,
+        { fallback: '#00ffff', glow: ITEM_GLOW, passes: ITEM_GLOW_PASSES });
 }
 
 // Every living player and monster, on top of everything on the floor. Each stands on its
@@ -752,66 +750,126 @@ function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
     return own ? { x: own.x, y: own.y } : { x: entity.x, y: entity.y };
 }
 
+// A monster's picture can be bigger than the one square it stands on (`width` and `height` in
+// the config): it stands in the middle of its bottom edge and rises over the squares behind.
+// It never hides anyone there: the big ones are drawn first, then the smaller ones over them,
+// and among the same size whoever stands nearer to us is on top.
 function drawCharacters(ctx) {
-    const v = lastViewport;
-    for (const entity of gameState.entities) {
-        const step = window.MonsterSteps.pose(entity.id);
-        const { x: ex, y: ey } = characterSquare(entity, step);
-        if (sealedTile(ex, ey)) continue;
-        // Mid-hop it may be partly in view
-        if (ex <= v.minX - 1 || ex >= v.maxX + 1 || ey <= v.minY - 1 || ey >= v.maxY + 1) continue;
-
-        const at = toScreen(ex, ey);
-        const src = spriteSource(getVariantSpriteInfo(entity.object_id, entity.variant));
-        if (!src) {
-            ctx.fillStyle = entity.controller === 'Player' ? playerColor(entity.id) : MONSTER_COLOR;
-            ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
-            continue;
-        }
-
-        ctx.save();
-        // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
-        const pose = window.HitEffects.pose(entity.id);
-        const lift = step ? step.lift : bopOffset(entity);
-        ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
-        ctx.rotate(pose.angle);
-        // Sprites face left, so flip the ones facing right
-        const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
-        if (facingRight) ctx.scale(-1, 1);
-        const x = -TILE_SIZE / 2;
-        const y = -TILE_SIZE;
-
-        // The canvas shadow follows the sprite's shape, which gives the glow. Each pass with
-        // the shadow on adds to it; the sprite itself is the same every time.
-        const glow = glowFor(entity);
-        ctx.shadowColor = glow.color;
-        ctx.shadowBlur = GLOW_BLUR * screenScale();
-        for (let pass = 0; pass < glow.passes; pass++) {
-            ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE, x, y, TILE_SIZE, TILE_SIZE);
-        }
-        drawStatuses(ctx, entity, x, y);
-        // Flash white when hit
-        if (pose.flash > 0) {
-            ctx.shadowBlur = 0;
-            ctx.shadowColor = 'transparent';
-            const white = window.HitEffects.whiteSprite(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, 0.85 * pose.flash);
-            ctx.drawImage(white, x, y, TILE_SIZE, TILE_SIZE);
-        }
-        ctx.restore();
+    const standing = gameState.entities.map(standingCharacter).filter(characterInView)
+        .sort((a, b) => pictureArea(b) - pictureArea(a) || a.y - b.y);
+    for (const character of standing) {
+        drawCharacter(ctx, character);
+        if (pictureArea(character) > 1) drawItemsBehind(ctx, character);
     }
 }
 
-// Flames licking up a burning character, drops falling from a bleeding one. Drawn in the
-// character's own frame, so they tip and flip with it.
-function drawStatuses(ctx, entity, x, y) {
+// Potions and gold on the squares a big monster's picture has just covered, again, over it
+function drawItemsBehind(ctx, { x, y, info }) {
+    const [width, height] = info.size;
+    for (const item of gameState.consumables) {
+        const covered = Math.abs(item.x - x) < (width + 1) / 2 && item.y <= y && item.y > y - height;
+        const underfoot = Math.hypot(item.x - x, item.y - y) < 1;
+        if (covered && !underfoot && inView(item.x, item.y)) drawItem(ctx, item);
+    }
+}
+
+// A character with its sprite and the square it is drawn on, which mid-step is between two
+function standingCharacter(entity) {
+    const step = window.MonsterSteps.pose(entity.id);
+    const info = getVariantSpriteInfo(entity.object_id, entity.variant);
+    return { entity, step, info, ...characterSquare(entity, step) };
+}
+
+function pictureArea({ info }) {
+    return info.size[0] * info.size[1];
+}
+
+// Whether any of its picture is in the view. Mid-hop it may be partly in.
+function characterInView({ x, y, info }) {
+    if (sealedTile(x, y)) return false;
+    const v = lastViewport;
+    const [width, height] = info.size;
+    const side = (width - 1) / 2;
+    return x + side > v.minX - 1 && x - side < v.maxX + 1 && y > v.minY - 1 && y - (height - 1) < v.maxY + 1;
+}
+
+function drawCharacter(ctx, { entity, step, info, x: ex, y: ey }) {
+    const at = toScreen(ex, ey);
+    const src = spriteSource(info);
+    if (!src) {
+        ctx.fillStyle = entity.controller === 'Player' ? playerColor(entity.id) : MONSTER_COLOR;
+        ctx.fillRect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+        return;
+    }
+
+    ctx.save();
+    // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
+    const pose = window.HitEffects.pose(entity.id);
+    const lift = step ? step.lift : bopOffset(entity);
+    ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
+    ctx.rotate(pose.angle);
+    // Sprites face left, so flip the ones facing right
+    const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+    if (facingRight) ctx.scale(-1, 1);
+    const [w, h] = info.size.map(squares => squares * TILE_SIZE);
+    const drawPicture = (sheet, sx, sy) => ctx.drawImage(sheet, sx, sy, w, h, -w / 2, -h, w, h);
+
+    // The canvas shadow follows the sprite's shape, which gives the glow. Each pass with
+    // the shadow on adds to it; the sprite itself is the same every time.
+    const glow = glowFor(entity);
+    ctx.shadowColor = glow.color;
+    ctx.shadowBlur = GLOW_BLUR * screenScale();
+    for (let pass = 0; pass < glow.passes; pass++) drawPicture(src.sheet, src.sx, src.sy);
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
+    drawStatuses(ctx, entity, -TILE_SIZE / 2, -TILE_SIZE, headRise(entity.id));
+    // Flash white when hit
+    if (pose.flash > 0) {
+        drawPicture(window.HitEffects.whiteSprite(src.sheet, src.sx, src.sy, w, h, 0.85 * pose.flash), 0, 0);
+    }
+    ctx.restore();
+}
+
+// How far a character's head is above its square, in game pixels, for what floats over it
+// (damage numbers, stun stars, a sleeper's z). 0 for anyone no taller than the square. Kept by
+// id, so a blow that kills still knows how tall its target was.
+const headRises = new Map();
+function headRise(entityId) {
+    const entity = gameState.entities.find(e => e.id === entityId);
+    if (entity) headRises.set(entityId, spriteRise(getVariantSpriteInfo(entity.object_id, entity.variant)));
+    return headRises.get(entityId) || 0;
+}
+
+// The same for a sprite: its picture's height less the empty rows at its top, less a square
+function spriteRise(info) {
+    if (info.size[1] === 1) return 0;
+    if (info.rise !== undefined) return info.rise;
+    const src = spriteSource(info);
+    if (!src) return 0;
+    const [w, h] = info.size.map(squares => squares * SPRITE_SHEET_TILE_SIZE);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    c.drawImage(src.sheet, src.sx, src.sy, w, h, 0, 0, w, h);
+    const alpha = c.getImageData(0, 0, w, h).data.filter((_, i) => i % 4 === 3);
+    const top = Math.floor(Math.max(0, alpha.findIndex(a => a > 0)) / w);
+    info.rise = Math.max(0, h - top - SPRITE_SHEET_TILE_SIZE);
+    return info.rise;
+}
+
+// Flames licking up a burning character, drops falling from a bleeding one. Drawn in the
+// character's own frame, so they tip and flip with it. One whose head is well above its square,
+// by `rise`, burns up there too.
+function drawStatuses(ctx, entity, x, y, rise) {
     if (entity.burning) {
         const src = spriteSource(getVariantSpriteInfo('burning', flameFrame('burning', entity.id.length)));
         if (src) {
             ctx.globalAlpha = 0.9;
-            ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
-                x + 4, y + 8, TILE_SIZE - 8, TILE_SIZE - 8);
+            for (const up of rise >= TILE_SIZE / 4 ? [rise, 0] : [0]) {
+                ctx.drawImage(src.sheet, src.sx, src.sy, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE,
+                    x + 4, y + 8 - up, TILE_SIZE - 8, TILE_SIZE - 8);
+            }
             ctx.globalAlpha = 1;
         }
     }
@@ -886,12 +944,12 @@ function drawUi() {
         if (!src || !greyed) return src;
         return shadedSprite(src, SPRITE_SHEET_TILE_SIZE, SPRITE_SHEET_TILE_SIZE, { grey: true, brightness: GREYED_BRIGHTNESS });
     }, objectId => itemInfo.get(objectId) || { name: objectName(objectId) });
-    window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE);
+    window.SleepMarks.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, headRise);
     const me = gameState.entities.find(e => e.id === myPlayerId && e.current_health > 0);
     const mySquare = me && characterSquare(me);
-    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, mySquare);
+    window.Skills.draw(uiCtx, gameState, toScreen, inView, TILE_SIZE, mySquare, headRise);
     window.MoveHint.draw(uiCtx, mySquare && toScreen(mySquare.x, mySquare.y), openWays(), TILE_SIZE);
-    window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE);
+    window.HitEffects.drawText(uiCtx, toScreen, TILE_SIZE, headRise);
 }
 
 // Lay the page out for the window (the phone layout or the desktop's three columns, see

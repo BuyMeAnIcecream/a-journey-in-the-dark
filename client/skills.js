@@ -161,7 +161,8 @@
 
     // The arrows round our dwarf at `square` while the slam waits, the stars over every
     // stunned monster in view and the glint on every ready cleaver. On the UI canvas, in game pixels.
-    function draw(ctx, gameState, toScreen, inView, tile, square) {
+    // `headRise(id)` is how far a monster's head is above its square.
+    function draw(ctx, gameState, toScreen, inView, tile, square, headRise) {
         const t = performance.now();
         ctx.save();
         if (aiming && square) drawArrows(ctx, toScreen(square.x, square.y), tile, t);
@@ -179,7 +180,9 @@
             }
             if (!entity.stunned && !skipped) continue;
             const u = skipped && t >= skipped.start ? (t - skipped.start) / (skipped.end - skipped.start) : 0;
-            drawStars(ctx, toScreen(at.x, at.y), tile, t, Math.max(0, (u - STARS_HOLD) / (1 - STARS_HOLD)));
+            const spot = toScreen(at.x, at.y);
+            const head = { x: spot.x, y: spot.y - headRise(entity.id) };
+            drawStars(ctx, head, tile, t, Math.max(0, (u - STARS_HOLD) / (1 - STARS_HOLD)));
         }
         ctx.restore();
     }

@@ -3047,6 +3047,36 @@ mod tests {
     }
 
     #[test]
+    fn a_monster_with_a_big_picture_still_takes_up_one_square() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let tree = g.object_registry.get_object("corrupt_tree").expect("the garden's tree").clone();
+        assert!(tree.width > Some(1) && tree.height > Some(1), "its picture is bigger than its square");
+        g.monsters_on_show = true;  // it stands still
+        g.entities.push(Entity::from_object(&tree, "tree".into(), x, y + 2, EntityController::AI));
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (x, y + 1), "the square its picture rises over is free to stand on");
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (x, y + 1), "the one it stands on isn't: that's a blow");
+        assert!(g.entities.iter().any(|e| e.id == "tree" && e.current_health < e.max_health));
+    }
+
+    #[test]
+    fn every_monsters_whole_picture_is_on_its_sheet() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        for o in config.game_objects.iter().filter(|o| o.monster == Some(true)) {
+            let sheet = o.sprite_sheet.as_deref().unwrap_or("dungeon.png");
+            let png = std::fs::read(format!("assets/{sheet}")).unwrap_or_else(|_| panic!("{} needs {sheet}", o.id));
+            // A PNG says its size at the start: width, then height
+            let squares = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) / 32;
+            for s in o.get_sprites_vec() {
+                assert!(s.x + o.width.unwrap_or(1) <= squares(16) && s.y + o.height.unwrap_or(1) <= squares(20), "{} runs off {sheet}", o.id);
+            }
+        }
+    }
+
+    #[test]
     fn one_dwarf_on_the_stairs_takes_the_whole_party_down() {
         let mut g = levelled_game();
         g.add_player("a".into());

@@ -119,13 +119,13 @@ pub struct GameObject {
     pub spore_color: Option<String>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub width: Option<u32>,  // Squares across a monument (a statue, a pillar) stands, and its picture is (1 when missing)
+    pub width: Option<u32>,  // Squares across a monument (a statue, a pillar) stands, and its picture is; for a monster only its picture, as it always stands on one square (1 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,  // Rows of floor a monument stands on, all solid (1 when missing)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub height: Option<u32>,  // Squares tall a monument's picture is: what's above its depth rises over the squares behind (1 when missing)
+    pub height: Option<u32>,  // Squares tall a monument's or a monster's picture is: what's above the squares it stands on rises over those behind (1 when missing)
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]
