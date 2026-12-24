@@ -1,0 +1,5 @@
+Gemini app (Nano Banana). The answer is art/garden-tree-sprite-source.png (and garden-tree-swing-sprite-source.png). It was read off at one pixel a block, any dark rim on the outside was removed, and the result is in art/garden-monsters-draft.png.
+
+Attached: the finished werewolf on a 48 by 32 grid, a rough of the tree on the same grid from an earlier try, and the painting (B). One pose a picture.
+
+What made it work: a rough on the right grid at the size we want (36 by 25), and asking for a hunched giant of old dead wood with a ragged cloak of autumn leaves, a long gaunt skull-like face low on its chest, a heavy brow, two single green eye pixels sunk in black shadow, a beard of three uneven roots, massive arms with knotted fists, and a trunk that is clearly a separate log with a splintered end and two broken stubs, so nobody takes it for a tail. The second picture: the same, the trunk raised over its shoulder in both fists. Then the usual lines: same coarse grid, never smaller pixels, serious and frightening, not a kindly old tree, no outline, dark pixels only inside the body, no noise, no gradients, no text, no ground.
