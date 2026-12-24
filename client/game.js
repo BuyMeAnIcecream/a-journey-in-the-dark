@@ -420,19 +420,11 @@ function render() {
     drawDecor(ctx);
     drawWallShadows(ctx);
     window.Hedges.draw(ctx, currentLocation(), lastViewport, wallSide, drawPiece);
-    // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
-    // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
-    if (gameState.stairs_position) {
-        const [x, y] = gameState.stairs_position;
-        if (inView(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
-    }
-    drawChests(ctx);
-    drawFires(ctx);
-    drawFeatures(ctx);
-    drawItems(ctx);
+    drawFloorThings(ctx, inView);
     window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
-    drawCharacters(ctx);
-    drawMonuments(ctx);
+    const standing = standingCharacters();
+    drawCharacters(ctx, standing);
+    drawMonuments(ctx, standing);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
 
@@ -624,8 +616,9 @@ function drawDecor(ctx) {
 
 // Monuments, over the characters: a statue rises over the squares behind it, nearer to us than
 // whoever stands there. Around anyone or anything it would hide, a window opens in the stone,
-// so a monument never hides an orc, a chest or the stairs, and the rest of it stays solid.
-function drawMonuments(ctx) {
+// so a monument never hides an orc, a chest or the stairs, and the rest of it stays solid. A big
+// monster in front of one rises over it in turn.
+function drawMonuments(ctx, standing) {
     for (const d of window.Decor.all()) {
         if (d.kind !== 'monument') continue;
         const top = monumentTop(d);
@@ -633,14 +626,33 @@ function drawMonuments(ctx) {
         const behind = thingsBehind(d, top);
         if (behind.length === 0) {
             drawSprite(ctx, ...picture);
-            continue;
+        } else {
+            monumentCanvas = monumentCanvas || document.createElement('canvas');
+            const stone = sharpContext(monumentCanvas);
+            drawSprite(stone, ...picture);
+            cutWindows(stone, top, behind);
+            ctx.drawImage(monumentCanvas, 0, 0, VIEW_PX, VIEW_PX);
         }
-        monumentCanvas = monumentCanvas || document.createElement('canvas');
-        const stone = sharpContext(monumentCanvas);
-        drawSprite(stone, ...picture);
-        cutWindows(stone, top, behind);
-        ctx.drawImage(monumentCanvas, 0, 0, VIEW_PX, VIEW_PX);
+        drawInFrontOf(ctx, d, top, standing);
     }
+}
+
+// Everyone no further back than monument `d`'s front row, again, where its picture has just
+// covered them. Only a big monster's picture reaches that far up.
+function drawInFrontOf(ctx, d, top, standing) {
+    const frontRow = d.y + d.depth - 1;
+    const middle = d.x + (d.width - 1) / 2;
+    const inFront = standing.filter(c => c.y >= frontRow);
+    const covered = inFront.some(({ x, y, info: { size: [width, height] } }) =>
+        width * height > 1 && Math.abs(x - middle) < (width + d.width) / 2 && y - height < frontRow);
+    if (!covered) return;
+    const at = toScreen(top.x, top.y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(at.x, at.y, d.width * TILE_SIZE, d.height * TILE_SIZE);
+    ctx.clip();
+    drawCharacters(ctx, inFront);
+    ctx.restore();
 }
 
 // The square at the top left of a monument's picture: its picture stands on its footprint's
@@ -693,10 +705,24 @@ function thingSquares() {
     return things;
 }
 
+// What lies or stands on the floor, on the squares where `shows(x, y)`, from the bottom up:
+// stairs, chests, room features (a vending machine under the item a purchase drops onto it),
+// then items (a chest's potion shows on the chest)
+function drawFloorThings(ctx, shows) {
+    if (gameState.stairs_position) {
+        const [x, y] = gameState.stairs_position;
+        if (shows(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
+    }
+    drawChests(ctx, shows);
+    drawFires(ctx, shows);
+    drawFeatures(ctx, shows);
+    drawItems(ctx, shows);
+}
+
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
-function drawChests(ctx) {
+function drawChests(ctx, shows) {
     for (const chest of gameState.chests) {
-        if (!inView(chest.x, chest.y)) continue;
+        if (!shows(chest.x, chest.y)) continue;
         drawSprite(ctx, getSpriteInfo(chest.object_id, chest.is_open), chest.x, chest.y, chest.is_open
             ? { fallback: '#8b4513', brightness: OPEN_CHEST_BRIGHTNESS }
             : { fallback: '#654321' });
@@ -704,9 +730,9 @@ function drawChests(ctx) {
 }
 
 // Burning tiles (smoking sleepers): animated flames on the floor, fainter on their last round
-function drawFires(ctx) {
+function drawFires(ctx, shows) {
     for (const fire of gameState.fires || []) {
-        if (!inView(fire.x, fire.y)) continue;
+        if (!shows(fire.x, fire.y)) continue;
         const info = getVariantSpriteInfo('fire_tile', flameFrame('fire_tile', fire.x * 3 + fire.y * 5));
         ctx.save();
         ctx.globalAlpha = fire.rounds <= 1 ? 0.55 : 0.95;
@@ -718,9 +744,9 @@ function drawFires(ctx) {
 // Vending machines, gambling machines, shrines, anvils, training dummies and wardrums. A spent one (a
 // vending machine that sold its item, a shrine that gave its blessing, a dummy that taught its
 // skill) is dimmed like an opened chest.
-function drawFeatures(ctx) {
+function drawFeatures(ctx, shows) {
     for (const feature of gameState.features || []) {
-        if (!inView(feature.x, feature.y)) continue;
+        if (!shows(feature.x, feature.y)) continue;
         drawSprite(ctx, getSpriteInfo(feature.object_id), feature.x, feature.y,
             { brightness: feature.spent ? OPEN_CHEST_BRIGHTNESS : 1 });
     }
@@ -728,15 +754,12 @@ function drawFeatures(ctx) {
 
 // Potions and gold, with a warm glow. Gold piles pick their sprite by size: a coin, a small
 // stack, a big stack.
-function drawItems(ctx) {
+function drawItems(ctx, shows) {
     for (const item of gameState.consumables) {
-        if (inView(item.x, item.y)) drawItem(ctx, item);
+        if (!shows(item.x, item.y)) continue;
+        drawSprite(ctx, getVariantSpriteInfo(item.object_id, item.variant), item.x, item.y,
+            { fallback: '#00ffff', glow: ITEM_GLOW, passes: ITEM_GLOW_PASSES });
     }
-}
-
-function drawItem(ctx, item) {
-    drawSprite(ctx, getVariantSpriteInfo(item.object_id, item.variant), item.x, item.y,
-        { fallback: '#00ffff', glow: ITEM_GLOW, passes: ITEM_GLOW_PASSES });
 }
 
 // Every living player and monster, on top of everything on the floor. Each stands on its
@@ -752,25 +775,27 @@ function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
 
 // A monster's picture can be bigger than the one square it stands on (`width` and `height` in
 // the config): it stands in the middle of its bottom edge and rises over the squares behind.
-// It never hides anyone there: the big ones are drawn first, then the smaller ones over them,
-// and among the same size whoever stands nearer to us is on top.
-function drawCharacters(ctx) {
-    const standing = gameState.entities.map(standingCharacter).filter(characterInView)
+// It never hides anyone or anything there: the big ones are drawn first, then the smaller ones
+// over them, and among the same size whoever stands nearer to us is on top.
+function standingCharacters() {
+    return gameState.entities.map(standingCharacter).filter(characterInView)
         .sort((a, b) => pictureArea(b) - pictureArea(a) || a.y - b.y);
-    for (const character of standing) {
-        drawCharacter(ctx, character);
-        if (pictureArea(character) > 1) drawItemsBehind(ctx, character);
-    }
 }
 
-// Potions and gold on the squares a big monster's picture has just covered, again, over it
-function drawItemsBehind(ctx, { x, y, info }) {
+function drawCharacters(ctx, standing) {
+    standing.forEach((character, i) => {
+        drawCharacter(ctx, character);
+        if (pictureArea(character) > 1) drawThingsBehind(ctx, character, standing.slice(0, i + 1));
+    });
+}
+
+// The chests, potions, stairs and the rest on the squares a big monster's picture has just
+// covered, again, over it. Not what's under the feet of anyone in `drawn` so far.
+function drawThingsBehind(ctx, { x, y, info }, drawn) {
     const [width, height] = info.size;
-    for (const item of gameState.consumables) {
-        const covered = Math.abs(item.x - x) < (width + 1) / 2 && item.y <= y && item.y > y - height;
-        const underfoot = Math.hypot(item.x - x, item.y - y) < 1;
-        if (covered && !underfoot && inView(item.x, item.y)) drawItem(ctx, item);
-    }
+    drawFloorThings(ctx, (tx, ty) => inView(tx, ty)
+        && Math.abs(tx - x) < (width + 1) / 2 && ty <= y && ty > y - height
+        && !drawn.some(c => Math.hypot(tx - c.x, ty - c.y) < 1));
 }
 
 // A character with its sprite and the square it is drawn on, which mid-step is between two
