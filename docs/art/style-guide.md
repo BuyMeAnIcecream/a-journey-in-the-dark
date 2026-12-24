@@ -106,6 +106,210 @@ What's in the halls:
 - **What the orcs brought:** iron barricades, chains, braziers, furnaces, banners of black
   metal. Angular and ugly next to the dwarves' calm stonework, and lit red.
 
+## Where: the King's Garden (depths 4 to 6)
+
+Status: a first draft, December 2026. Decided: an English garden in autumn, golden and brown
+and warm, just before the leaves fall; one look and one set of colours for all three depths;
+that it's drawn in the same style as the halls; the thick, leafy golden hedges for walls; and
+the four monsters below, with the look they have in `art/garden-monsters-draft.png`. The story,
+the exact colours and the numbers are proposals until we've seen a mock room in the game.
+The hedges are drawn (`tools/draw_garden.py`; `SANDBOX=garden` shows them, on the halls' floor
+for now); the rest isn't in the game yet. The concept art is `art/garden-*-concept.png`, with
+its prompts beside it.
+
+In one sentence: a dwarf king once saw an English garden and ordered one for downstairs, and
+it has been kept at its golden best ever since, because nobody told the leaves they may fall.
+
+**The feeling** is the last warm afternoon of the year, underground. The halls are grand and
+sad; the garden is lovely and a little wrong. It's too tidy, too quiet and too golden, and
+something in it has gone bad.
+
+### Same hand, different place
+
+The garden has to look like the next level of the same game, not another game. **Only the place
+and the colours change; how things are drawn doesn't.** Put a garden room next to a halls room and
+these must match:
+
+![A halls room and a garden room side by side](garden-concept.png)
+
+*Left, the halls' own sprites. Right, a garden room by Gemini put on our pixel grid, with the
+four monsters in it: a picture of where this is going, not a screenshot.*
+
+- **The walls are seen the same way:** the tops from above all round, and one front face on the far
+  side only, a square tall. Here they're bushes, not blocks (see "Hedges are the walls"), but
+  drawn as flat and as crisp as the halls' stone.
+- **The floor is built the same way:** the same big slabs, two squares by two, laid staggered,
+  with a dark joint, a lit top edge and the odd crack or pebble.
+- **Flat blocks, hard edges.** One solid colour, one shade, one highlight, and growth that spreads
+  in stair steps like the halls' moss. No soft shading, no speckle.
+- **Plants are thin and spiky:** dark stems and single-pixel lines with light tips, like the
+  halls' tree ferns and dragon's-blood trees. Never a round, shaded ball of leaves.
+- **The same contrast:** a warm bright wall round a cooler, darker floor, with the dark beyond
+  clearly darker than both. Gold over dusky mauve here, pink over slate-teal there.
+
+So the floor should come out of `tools/draw_halls.py`'s own code with the garden's colours, the
+hedges are drawn pixel by pixel the same way, and every picture we ask Gemini for goes
+with a halls room attached.
+
+What's in the garden:
+
+- **Hedges are the walls,** and they look like bushes: thick, leafy and overgrown, never blocks with
+  leaves on. The top is flat old gold with a clump of leaves every square or so, a few pixels each.
+  The edges are ragged, with single leaves sticking out over the floor. The far hedge's face is
+  the darker brown, with the top's leaves hanging down over it. All the leafiness is in the edges
+  and the few clumps, never a texture all over. A hedge doesn't end at its
+  square's border: it has a leafy edge on every side, and its top shows behind the far face too,
+  where the halls show only the dark.
+- **Old paving is the floor:** big worn slabs with lawn creeping in at a few corners. It's
+  the calmest thing on screen, because everything has to read against it.
+- **Weathered stone, a little of it:** urns, benches, low balustrades, a sundial. Pale, plain
+  and never carved with runes.
+- **Trees:** tall and thin, with dark trunks. One kind hangs its gold down in strands; another is
+  nearly bare, with russet at the ends of its branches.
+- **Leaves and dry grass** in little fans and tufts of a few pixels, gold and russet, along the
+  edges like the halls' fungus. Only ever a few leaves, since they're forbidden to fall.
+
+**The same place all the way down.** Colours, light, hedges and floor never change between
+depths 4, 5 and 6. A depth differs in how much grows there (tidy at 4, overgrown at 6, with the
+same art) and in a piece or two of its own, such as a sundial, a folly (a ruin built new, on
+purpose) or one enormous tree.
+
+### The garden's light
+
+- `base_light`, about `#E8CDB4`: a warm, low peach where no other light falls, instead of the
+  halls' lavender. Dim, not dark, as in the halls.
+- `void_color`, about `#24122A`: a dark plum, never black and never brown.
+- **Soft gold is the world:** the trees glow a little at their tips, wide and weak. Nothing in the
+  garden is as strong as the halls' fungus.
+- **Amber is still the players.** It stands out less here than against teal, so the garden's
+  own light has to stay weaker than a dwarf's lamp.
+- **Blight green is the enemy:** a cold, sickly green in the eyes, thorns and warnings of
+  everything that wants to hurt you, the job red does for the orcs. Nothing harmless is ever
+  this green, and no decor glows with it, so green light in the garden always means trouble.
+  There is no orc red here, and no teal.
+
+### The garden's colours
+
+![The garden's colours](garden-palette.svg)
+
+| Group | Colors |
+|---|---|
+| The dark | `#24122A` void · `#3A1C3C` shadow · `#552C48` joint |
+| Paving floor | `#6B4A58` paving · `#7E5A64` paving light · `#9C7678` paving high |
+| Hedges and gold leaves | `#6E3E1E` hedge dark · `#A8682A` hedge · `#CC8E40` hedge lit · `#E2B27C` hedge edge |
+| Russet leaves | `#A8402A` russet |
+| Lawn | `#4A4A22` lawn dark · `#6E6A2A` lawn |
+| Weathered stone | `#86727E` stone dark · `#B4A0A4` stone · `#DCCBC4` stone light |
+| Bark and stems | `#2A1430` bark dark · `#4A2238` bark |
+| Blight (enemies only) | `#5E8A2A` blight dark · `#A8E04A` blight · `#E4FF9A` blight core |
+| Wood and petals (monsters only) | `#2F1830` wood dark · `#5E3638` wood · `#8A5A3C` wood lit · `#5E1E2C` petal dark · `#CC5A40` petal lit · `#6A3A58` stem lit |
+| Fur (monsters only) | `#4A2A46` hound · `#7A5270` hound lit · `#4E3A50` wolf dark · `#6A5468` wolf shade |
+
+The players, the things you can use and the fire keep their colours from the main palette.
+
+- **The garden's gold is orange-brown, a coin is yellow.** Coins (`#E8C547`) and lamplight
+  (`#FFB54A`) stay the brightest golds in the room. The hedges' big areas are the
+  browner `#A8682A`; their two light golds are only ever single leaves, because they're the
+  nearest of these to a coin.
+- **A leaf never lies alone in the open,** where it would look like a coin.
+- **Bark is darker than the paving,** so a tree or a monster reads as a dark shape on the floor.
+- **Russet stays dark,** so it never looks like the orange or crimson cloak.
+
+### The garden's monsters
+
+All four are the garden gone bad, in the garden's own browns and stone greys, with blight green
+where the eye should go. No outlines, as everywhere. They have to stand apart from the harmless
+plants round them, so **a monster has blight green on it even when it's standing still, and
+decor never does.**
+
+![The four monsters beside a dwarf and an orc, and their attacks](garden-monsters.png)
+
+**They're serious.** The jokes are in the words, never in the monsters: nothing in the garden is
+cute or comical. What does it at this size, as with the orcs and the troll:
+
+- An eye is one pixel, or two at most, deep in shadow. A big eye makes a toy.
+- Half the body is in shade, in chunky patches that show muscle and weight.
+- The pose is lopsided, with the head low and the weight forward, and the edge is ragged.
+- No outline. Dark lines are fine inside the body, never round the outside.
+
+They're drawn by Gemini from a rough on our own pixel grid (`art/garden-*-sprite.prompt.txt`), one
+enemy to a picture; asked for several at once, it draws them too fine. Then only clean-up by hand:
+redrawing them by hand is what made the first ones look silly.
+
+**The corrupt ent** (a working name). A big tree in the shape of a man, slow, tough and strong.
+
+- *Shape:* a hunched giant of old dead wood under a ragged cloak of autumn leaves. A long gaunt
+  face like a skull, low on its chest, with a beard of roots. Massive arms, and a broken tree
+  trunk dragged behind it as a club.
+- *Size:* it stands on one square and is 25 art pixels tall, nearly twice a dwarf, and 36 wide
+  with its trunk, so it reaches over the squares beside and behind it. The biggest thing in the
+  garden that walks.
+- *Colours:* dead wood, `#8A5A3C` lit, `#5E3638` and `#2F1830` in shade, under the hedges' golds with
+  a little russet at the cloak's torn edge. Its two blight eyes are its only bright pixels.
+- *Its mighty swing:* it warns a turn ahead. It heaves the trunk up over its shoulder and holds
+  it there, the eyes flare, and the three squares it will hit are marked on the ground: the
+  dwarf's own and the one on each side. The marks are blight green cracks in the paving with a clear edge to
+  each square, drawn over leaves and under characters, so you can count them at a glance.
+  Then the trunk sweeps across all three in one go.
+
+**The spiky flower** (a working name). Alive, rooted-looking and rude.
+
+- *Shape:* a flower first of all: six pointed petals like a star round a dark throat with a glow
+  deep inside, on a bent thorny stem, with jagged leaves on the ground. No eyes and no face.
+- *Size:* 18 art pixels tall and 15 wide, just over its square in height.
+- *Colours:* russet petals, lit `#CC5A40` and dark `#5E1E2C` at the root, a bark stem lit `#6A3A58`,
+  lawn-green leaves, and blight only in the throat.
+- *Its seeds:* the petals reach forward like jaws and the glow swells, then it spits. A seed
+  is two or three blight pixels with a short trail, so it can't be taken for a coin or a leaf.
+- *Its growth:* brambles burst up in front of it and a dwarf has to go round. They're a low
+  tangle that fills its square edge to edge, bark with blight thorns, no higher than a dwarf's
+  belt, so you can still see the flower over them. Bushes you can walk through never have
+  thorns or green; that's how you tell which is which.
+
+**The hound** (a working name). The great black hound of the moors, let loose in a tidy garden:
+fast, and a nuisance.
+
+- *Shape:* a starved wolfhound on the prowl: a long narrow skull held low, ears laid back, ragged
+  hackles higher than its head, a tucked-up waist and long legs. Daylight between the legs keeps
+  it apart from the giant rat, which is a low lump.
+- *Size:* about 26 art pixels long and 16 tall, as high as a dwarf at the shoulder.
+- *Colours:* bark dark and `#4A2A46`, with `#7A5270` only along the top of its back and brow. One
+  blight eye, and a little more blight deep in its mouth, behind two pale fangs. No drool, no blood.
+- *How it moves:* never still. It hops quicker and lower than anything else in the garden, and
+  in the dark part of a room you see the green in its mouth coming before you see the dog.
+- *Its bite and run:* it bites, then darts off before you can hit back. Two clear beats, a snap
+  of its jaws and then a low, flat dash away with the tail out behind it, so you see
+  that it ran rather than missing it. With no way out behind it, it stands and fights: head
+  down, ears back.
+
+**The werewolf** (a working name). The middle of the pack: tougher than the hound, quicker than
+the ent. Nobody has told it there's no moon down here.
+
+- *Shape:* a hunched back with a jagged ridge of fur, a long narrow wolf's skull carried below its
+  shoulders with the jaws open, heavy arms reaching past its knees, bent hind legs. It stands on
+  two legs and the hound on four, so the two never look alike. The rags of a gardener's leather
+  apron hang from its waist: it used to work here. No tail.
+- *Size:* 22 art pixels tall, a head and shoulders over a dwarf and a little under the ent.
+- *Colours:* old-wolf grey, the garden's stone, with `#6A5468` and `#4E3A50` in shade and a dark brown
+  apron. It's the only pale monster here. One blight eye, blight claws, pale fangs.
+- *Its rage:* it warns a turn ahead. It throws its head back and howls, its fur stands up so the
+  whole shape grows spikier, and its eyes and claws flare to blight core and glow until its
+  next turn. No squares are marked, because the danger is the wolf and not the ground. Then three
+  quick swipes, left, right, left, each its own beat with its own number, so you can count them.
+  After that the glow dies down and it's an ordinary wolf again.
+
+### Before drawing the full set
+
+1. The game draws every monster exactly one square big, and these are up to 36 art pixels wide.
+   Monsters need a size of their own first, the way monuments have one.
+2. Mock one room in the real game: hedges, paving, a tree, a coin, a chest, a dwarf in each
+   cloak, and all four monsters as plain blocks of colour.
+3. Check that the coin, the chest and the three marked squares are the first things you see,
+   on a phone too.
+4. Then settle the colours, give the garden its own palette file for the cut tools (they snap
+   everything to the halls' `art/palette.txt` today) and write its version of the prompt block,
+   which describes only the halls.
+
 ## Darkness and light
 
 Light comes from things in the world, not from darkness around them. A dungeon that is only
@@ -285,7 +489,7 @@ the game mirrors a sprite to face right.
 
 ## The palette: teal glow, warm stone
 
-Depths 1 to 3 use these 39 colors and no others. They are in
+Depths 1 to 3 use these 39 colors and no others. (The garden's are in [its own section](#the-gardens-colours).) They are in
 [`art/palette.txt`](../../art/palette.txt), and the cut tools snap every pixel to them.
 
 | Group | Colors |
