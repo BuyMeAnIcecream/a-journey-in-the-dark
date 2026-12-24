@@ -79,6 +79,17 @@ What we leave out:
 The first three depths are one place with one color scheme. Later locations get their own
 scheme and their own section here; the rest of this guide stays the same for them.
 
+One look and one set of colours for all three; what changes on the way down is how much has
+grown and what you find:
+
+- **Growth.** Depth 1 is mostly bare stone with a few sprigs, on depth 2 plants push through, and
+  depth 3 is properly overgrown, with the most trees and giants. Plants cover about an eighth, a
+  quarter and over a third of the rooms' floor. Don't go past that: at two fifths a fight on
+  depth 3 got busy, and at half a room is hard to read.
+- **A landmark each.** Depth 1 has the king's statue, the first grand thing a player sees. Still to
+  be drawn: a mine cart on broken rails for depth 2, and for depth 3 the king's throne, which the
+  Warchief has claimed.
+
 What's in the halls:
 
 - **Stonework:** walls of large cut blocks, square pillars with plain capitals, carved panels
@@ -160,7 +171,7 @@ The game keeps its 32×32 tiles and its 10×10 view. The grid must not show. Wha
   sees the same room and it doesn't jump as the view moves. Which squares hold fungus
   and monuments is the server's call, because monuments change the rules.
 - **Monuments.** The dwarves built to be remembered, so their works dwarf the player: a statue
-  of a king three squares wide and five tall (one a run, so finding it is an event), pillars three wide and four tall, some snapped
+  of a king three squares wide and five tall (one a run, in the biggest room of depth 1), pillars three wide and four tall, some snapped
   off over their rubble. A monument stands on a few solid squares and its picture rises over
   the squares behind, over whoever stands there; around anything behind it a round window opens
   in the stone, on the art's pixel grid and fading at its rim, so it never hides an orc, a chest
