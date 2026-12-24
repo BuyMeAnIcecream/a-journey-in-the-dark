@@ -1189,6 +1189,8 @@ mod tests {
     #[test]
     fn the_glowing_trees_never_stand_between_a_dwarf_and_the_stairs() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        // Trees on each depth, over all the runs: a single depth 1 is bare enough to have none
+        let mut grown = vec![0; config.levels.len()];
         for _ in 0..5 {
             let mut game = GameState::new_with_levels(
                 TileRegistry::load_from_config(&config),
@@ -1201,8 +1203,7 @@ mod tests {
                     game.descend(None);
                 }
                 let tiles = &game.dungeon.tiles;
-                let trees = tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
-                assert!(trees > 0, "depth {depth} grows trees");
+                grown[depth as usize - 1] += tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
                 let mut seen = std::collections::HashSet::from([game.dungeon.start()]);
                 let mut todo = vec![game.dungeon.start()];
                 while let Some((x, y)) = todo.pop() {
@@ -1217,6 +1218,7 @@ mod tests {
                 assert!(game.stairs_position.is_none_or(|stairs| seen.contains(&stairs)), "depth {depth}'s stairs");
             }
         }
+        assert!(grown.iter().all(|&trees| trees > 0), "every depth grows trees: {grown:?}");
     }
 
     fn game() -> GameState {
