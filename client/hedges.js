@@ -15,6 +15,9 @@
         for (let y = view.minY - 1; y <= view.maxY + 1; y++) {
             for (let x = view.minX - 1; x <= view.maxX + 1; x++) {
                 const side = wallSide(x, y);
+                // The map can end right behind a face, but the hedge doesn't: its top goes on past it
+                const pastView = x < view.minX || x > view.maxX || y < view.minY || y > view.maxY;
+                if (side === 'top' && pastView) drawPiece(ctx, place.wall, x, y);
                 if (side === 'top') drawTopEdges(ctx, place, x, y, wallSide, drawPiece);
                 else if (side === 'face') drawFaceEdges(ctx, place, x, y, wallSide, drawPiece);
             }
