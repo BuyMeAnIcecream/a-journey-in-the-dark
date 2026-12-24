@@ -534,9 +534,14 @@ impl AppState {
     fn room(&self, code: &str, capacity: usize) -> Arc<Room> {
         let mut rooms = self.rooms.lock().unwrap();
         rooms.entry(code.to_string()).or_insert_with(|| {
-            // SANDBOX=1: every game starts in the test room with all the room features
-            let sandbox = std::env::var("SANDBOX").is_ok_and(|v| v == "1");
-            let mut game = if sandbox { GameState::sandbox(&self.config) } else { GameState::from_config(&self.config) };
+            // SANDBOX=1: every game starts in the test room with all the room features.
+            // SANDBOX=garden: the same, built in that location.
+            let place = std::env::var("SANDBOX").ok().filter(|v| v == "1" || self.config.locations.iter().any(|l| &l.id == v));
+            let sandbox = place.is_some();
+            let mut game = match &place {
+                Some(place) => GameState::sandbox(&self.config, place),
+                None => GameState::from_config(&self.config),
+            };
             game.capacity = capacity;
             game.recorder = crate::recorder::Recorder::for_room(code);
             eprintln!("[ROOM] Created room {} for {} player(s){}", code, capacity, if sandbox { " in the test room" } else { "" });

@@ -118,6 +118,11 @@
         return { at, p: [.35, .2, freq, 0, 0, .03, 4, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 800] };
     }
 
+    // Leaves brushed aside: a soft swish of high noise
+    function rustle(at, freq) {
+        return { at, p: [.5, .3, freq, .03, .04, .12, 4, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, .6, .03, 0, 1800] };
+    }
+
     // --- The sounds ------------------------------------------------------------------
     // Each is one ZzFX list, or a list of { at: ms, p: ZzFX list } notes.
     const SOUNDS = {
@@ -151,6 +156,16 @@
             pebble(190, 2400),
             pebble(280, 1800),
             pebble(400, 2900),
+        ],
+        // A hollow bush cut through: the blade's two quick clicks, twigs snapping under it, then
+        // leaves coming down
+        snip: [
+            { at: 0, p: [.5, .05, 2600, 0, .005, .03, 2, 1, -20, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1200] },
+            { at: 70, p: [.6, .05, 3200, 0, .005, .04, 2, 1, -25, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1200] },
+            { at: 75, p: [.7, .1, 500, 0, .01, .06, 4, 1, -4, 0, 0, 0, 0, 2, 0, .04, 0, 1, 0, 0, 300] },
+            rustle(90, 900),
+            rustle(230, 1200),
+            rustle(390, 800),
         ],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],

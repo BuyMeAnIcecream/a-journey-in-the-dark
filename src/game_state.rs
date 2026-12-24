@@ -469,7 +469,8 @@ impl GameState {
         Some(GameMessage::level_event("Chest opened!".to_string()))
     }
 
-    /// Player `idx` punches through the cracked wall of sealed alcove `i`. The alcove opens
+    /// Player `idx` breaks through the cracked wall of sealed alcove `i` (a hollow bush, in the
+    /// garden). The alcove opens
     /// (everyone gets the new map) and whatever waited in it is there: a monster still asleep,
     /// a chest, gold or a potion.
     fn punch_through(&mut self, idx: usize, i: usize) -> GameMessage {
@@ -490,13 +491,16 @@ impl GameState {
         }
         let name = self.entities[idx].display_name(&self.object_registry);
         let id = self.entities[idx].id.clone();
-        let mut message = GameMessage::effect("crumble", format!("{name} punches through a cracked wall. Who needs doors?"),
-            name.clone(), id.clone(), [room.wall.0, room.wall.1]);
+        let (effect, word, news) = match self.location().crack_effect.as_str() {
+            "snip" => ("snip", "SNIP", format!("{name} cuts through a hollow bush. Call it topiary.")),
+            _ => ("crumble", "CRUNCH", format!("{name} punches through a cracked wall. Who needs doors?")),
+        };
+        let mut message = GameMessage::effect(effect, news, name.clone(), id.clone(), [room.wall.0, room.wall.1]);
         // It plays as the dwarf's blow, lunge and all, landing on the wall. Nobody is on the
         // receiving end, so nobody flinches.
         (message.attacker, message.attacker_id) = (Some(name), Some(id));
         (message.target, message.target_id) = (None, None);
-        message.float_text = Some("CRUNCH".into());
+        message.float_text = Some(word.into());
         message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
         message
     }
@@ -1798,6 +1802,23 @@ mod tests {
     }
 
     #[test]
+    fn a_dwarf_in_the_garden_cuts_through_a_hollow_bush_into_the_room_behind_it() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        let mut g = GameState::sandbox(&config, "garden");
+        assert_eq!(g.location().id, "garden");
+        g.add_player("a".into());
+        let room = g.dungeon.secrets[0].clone();
+        assert_eq!(g.dungeon.tiles[room.wall.1][room.wall.0].tile_id, "hedge", "until then it's hedge like the rest");
+        let (from, cut) = before_cracked_wall(&g, 0);
+        stand_alone(&mut g, from);
+        let messages = g.handle_command(&cmd(cut), "a");
+        let snip = messages.iter().find(|m| m.effect.as_deref() == Some("snip")).expect("the bush is cut");
+        assert_eq!(snip.float_text.as_deref(), Some("SNIP"));
+        assert!(!messages.iter().any(|m| m.effect.as_deref() == Some("crumble")), "a bush has no stone in it");
+        assert!(room.squares.iter().chain([&room.wall]).all(|&(x, y)| g.dungeon.tiles[y][x].walkable), "the room behind is open");
+    }
+
+    #[test]
     fn behind_a_cracked_wall_waits_a_sleeping_monster_a_chest_gold_or_a_potion() {
         let mut g = game_on_depths();
         g.add_player("a".into());
@@ -2761,7 +2782,7 @@ mod tests {
     #[test]
     fn the_test_room_shows_every_feature_chest_monster_item_and_decor_in_the_config() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        let mut g = GameState::sandbox(&config);
+        let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
         g.add_player("b".into());
         for kind in FeatureKind::ALL {
@@ -2790,7 +2811,7 @@ mod tests {
     #[test]
     fn the_test_room_has_a_passage_with_a_cracked_wall_off_every_side_and_something_different_behind_each() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        let mut g = GameState::sandbox(&config);
+        let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
         assert_eq!(g.dungeon.secrets.len(), 4);
         let contents: HashSet<String> = g.dungeon.secrets.iter().filter_map(|s| s.contents.clone()).collect();
@@ -2802,7 +2823,7 @@ mod tests {
     #[test]
     fn monsters_in_the_test_room_stand_still_and_never_swing() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        let mut g = GameState::sandbox(&config);
+        let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
         let troll = g.entities.iter().position(|e| e.object_id == "troll").expect("a troll on show");
         let (tx, ty) = (g.entities[troll].x, g.entities[troll].y);
@@ -2818,7 +2839,7 @@ mod tests {
     #[test]
     fn a_monster_stunned_in_the_test_room_comes_round_after_a_round() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        let mut g = GameState::sandbox(&config);
+        let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
         let orc = g.entities.iter().position(|e| e.object_id == "orc").expect("an orc on show");
         let (ox, oy) = (g.entities[orc].x, g.entities[orc].y);
@@ -2835,7 +2856,7 @@ mod tests {
     #[test]
     fn below_the_test_room_monsters_move_and_fight_again() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        let mut g = GameState::sandbox(&config);
+        let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
         g.descend(None);
         let monster = g.entities.iter().position(|e| e.controller == EntityController::AI && !e.asleep)
@@ -3176,9 +3197,13 @@ mod tests {
         let has = |id: &String| config.game_objects.iter().any(|o| &o.id == id);
         for l in &config.locations {
             let one = [&l.wall, &l.wall_face, &l.wall_rim_north, &l.wall_rim_west, &l.wall_rim_east, &l.wall_shadow,
-                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow];
+                &l.crack_face, &l.crack_top, &l.edge_north, &l.edge_south, &l.edge_west, &l.edge_east,
+                &l.face_edge_west, &l.face_edge_east, &l.fungus, &l.fungus_sprig, &l.wall_glow];
             let lists = [&l.floors, &l.pillars, &l.giants, &l.trees, &l.bushes];
-            for id in one.into_iter().chain(lists.into_iter().flatten()) {
+            let tile = |id: &String| config.game_objects.iter().any(|o| &o.id == id && o.object_type == "tile");
+            assert!(tile(&l.wall) && !l.floors.is_empty() && l.floors.iter().all(tile), "{} needs a wall and a floor that are tiles", l.id);
+            // A piece left out isn't there; one that's named has to exist
+            for id in one.into_iter().filter(|id| !id.is_empty()).chain(lists.into_iter().flatten()) {
                 assert!(has(id), "{} is built from {:?}, which no object is", l.id, id);
             }
         }

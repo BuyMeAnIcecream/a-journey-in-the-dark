@@ -60,10 +60,10 @@ SHADES = {
 }
 
 
-def colour(key):
+def colour(key, palette=PALETTE, shades=SHADES):
     if key == CLEAR:
         return (0, 0, 0, 0)
-    h, alpha = SHADES.get(key, (PALETTE.get(key), 255))
+    h, alpha = shades.get(key, (palette.get(key), 255))
     return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
 
 
@@ -94,8 +94,9 @@ class Square:
                     self.put(x + i, y + j, key)
 
 
-def write_sheet(path, rows):
-    """Write rows of squares into one sheet, each art pixel a SCALE by SCALE block"""
+def write_sheet(path, rows, palette=PALETTE, shades=SHADES):
+    """Write rows of squares into one sheet, each art pixel a SCALE by SCALE block. A location
+    with colours of its own passes them in; the halls' are the default."""
     cell = ART * SCALE
     sheet = Image.new('RGBA', (cell * max(len(r) for r in rows), cell * len(rows)), (0, 0, 0, 0))
     for row, squares in enumerate(rows):
@@ -104,7 +105,7 @@ def write_sheet(path, rows):
                 for x in range(ART):
                     key = square.px[y][x]
                     if key != CLEAR:
-                        block = Image.new('RGBA', (SCALE, SCALE), colour(key))
+                        block = Image.new('RGBA', (SCALE, SCALE), colour(key, palette, shades))
                         sheet.paste(block, (col * cell + x * SCALE, row * cell + y * SCALE))
     sheet.save(path)
     print(f"Wrote {path}")
