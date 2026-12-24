@@ -99,7 +99,7 @@ short version worked first time. Add the follow-up to the source's `.prompt.txt`
 | Map tiles in one row, filled edge to edge | `tools/cut_tiles.py src out` | one row of 32×32 tiles that meet without a seam |
 | Art in the new look (not generated) | `tools/draw_halls.py` | floor, fungus, walls and wall glow into `halls.png`, drawn pixel by pixel from `tools/pixel_art.py` |
 | Art in the new look (not generated) | `tools/draw_flora.py` | the glowing trees and bushes into `flora.png`, drawn pixel by pixel from `tools/pixel_art.py`; `PINK` redraws a plant in the pink glow |
-| Art in the new look (not generated) | `tools/draw_garden.py` | the King's Garden's hedges into `garden.png`, drawn pixel by pixel from `tools/pixel_art.py` in the garden's own colours |
+| Art in the new look (not generated) | `tools/draw_garden.py` | the King's Garden's hedges and paving into `garden.png`, drawn pixel by pixel from `tools/pixel_art.py` in the garden's own colours |
 | Characters bigger than a square | `tools/lay_garden_monsters.py` | the garden's monsters, already cleaned up at true size, into pictures of two by two or three by two squares in `garden_monsters.png` |
 | Art Gemini drew at its true size (one image pixel per art pixel) | `tools/scale_art.py src out` | the picture snapped to the palette and doubled, magenta see-through (the monuments) |
 

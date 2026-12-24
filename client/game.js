@@ -504,10 +504,10 @@ function currentLocation() {
 // over it
 function drawFloor(ctx, tile, x, y) {
     const underDecor = decorIds.has(tile.tile_id) || monuments.has(tile.tile_id);
-    const floorId = underDecor ? (currentLocation().floors || [])[0] : tile.tile_id;
-    if (floorId === FLAGSTONE_ID) drawSprite(ctx, flagstone(x, y), x, y);
-    else if (underDecor) { if (floorId) drawSprite(ctx, lookAt(floorId, x, y), x, y); }
-    else drawSprite(ctx, getTileSpriteInfo(tile), x, y);
+    const floors = currentLocation().floors || [];
+    const floorId = underDecor ? floors[0] : tile.tile_id;
+    if (floors.includes(floorId)) drawSprite(ctx, flagstone(floorId, x, y), x, y);
+    else if (!underDecor) drawSprite(ctx, getTileSpriteInfo(tile), x, y);
 }
 
 // One of the location's wall pieces, if it has that piece
@@ -575,19 +575,18 @@ function besideRoom(x, y) {
     return false;
 }
 
-// The floor is big flagstones, two squares by two, laid staggered like bricks: every other row
+// A location's floor is big flagstones, two squares by two, laid staggered like bricks: every other row
 // of stones is shifted by a square, so joints fall every two squares and never line up with
 // the grid. The floor object's sprites come four to a stone (top left, top right, bottom left,
 // bottom right); each stone picks its look from where it lies.
-const FLAGSTONE_ID = 'floor_stone';
-function flagstone(x, y) {
+function flagstone(floorId, x, y) {
     const row = Math.floor(y / 2);
     const across = x + (row & 1);
     const col = Math.floor(across / 2);
-    const looks = Math.max(1, Math.floor((spriteFrames.get(FLAGSTONE_ID) || 0) / 4));
+    const looks = Math.max(1, Math.floor((spriteFrames.get(floorId) || 0) / 4));
     const spot = Math.imul(col, 73856093) ^ Math.imul(row, 19349663);
     const look = (spot >>> 0) % looks;
-    return getVariantSpriteInfo(FLAGSTONE_ID, look * 4 + (y & 1) * 2 + (across & 1));
+    return getVariantSpriteInfo(floorId, look * 4 + (y & 1) * 2 + (across & 1));
 }
 
 // A wall's or floor's look (cracked, mossy...) comes from where it stands, so neighbours differ
