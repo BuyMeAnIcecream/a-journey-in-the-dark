@@ -186,8 +186,11 @@ pub struct GameUpdate {
     pub victory: bool,
     #[serde(default)]
     pub run: crate::game_state::RunStats,
-    /// Everyone fell; the run starts over after RESTART_DELAY
+    /// Everyone fell; the game waits for someone to play again
     pub all_players_dead: bool,
+    /// What the party didn't get to see, for the death screen. Only once everyone has fallen.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub beyond: Option<String>,
     /// Most players this game takes. 1 is a solo game, until its player invites a friend.
     pub capacity: usize,
     /// "player" or "ai". Each client works out whether it is its own turn from `players`.
@@ -332,6 +335,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         victory: game.victory,
         run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
+        beyond: game.beyond(),
         capacity: game.capacity,
         turn_phase: game.turn_phase,
         current_turn: game.current_turn,
@@ -462,28 +466,6 @@ fn broadcast_state(game: &mut GameState, tx: &Tx, messages: Vec<GameMessage>) {
 /// The full state, map included, for one client (on joining, or when it asks to resync).
 pub fn full_state_json(game: &GameState) -> Option<String> {
     serde_json::to_string(&game_state_to_update(game, true)).ok()
-}
-
-/// How long the "YOU DIED" screen stays up before a party wipe starts the run over.
-const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(5);  // long enough to read the death screen
-
-/// If every player is dead, start the run over from level 1 after a short pause and tell everyone.
-fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx) {
-    if !game.are_all_players_dead() || game.restart_pending {
-        return;
-    }
-    game.restart_pending = true;
-    let state = state.clone();
-    let tx = tx.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(RESTART_DELAY).await;
-        let mut game = state.lock().unwrap();
-        if game.restart_pending {
-            game.new_run();
-            let msg = GameMessage::level_event("Everyone fell. The journey starts over from depth 1.".to_string());
-            broadcast_state(&mut game, &tx, vec![msg]);
-        }
-    });
 }
 
 /// If a fight has started waiting for someone, look again once they've had their time, and if
@@ -644,7 +626,6 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
                 crate::recorder::event(&mut game, "left", &player_id);
                 messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
                 broadcast_state(&mut game, &room.tx, messages);
-                schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
                 watch_for_idle(&mut game, &room.state, &room.tx);
             }
         }
@@ -849,8 +830,6 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                             crate::recorder::command(&mut game, &player_id_clone, &text);
                             let messages = game.handle_command(&cmd, &player_id_clone);
                             broadcast_state(&mut game, &tx_for_recv, messages);
-                            // If that turn killed the last living player, restart after a short pause
-                            schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
                             watch_for_idle(&mut game, &state_for_recv, &tx_for_recv);
                         }
                     }

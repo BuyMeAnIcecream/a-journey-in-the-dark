@@ -222,7 +222,7 @@ pub enum PlayerCommand {
     SkipIdle,
     /// Take the whole party down the stairs you stand on
     ConfirmStairs,
-    /// After a win: start a new run
+    /// After a win, or once everyone has fallen: start a new run
     PlayAgain,
     /// Send me the full state, map included (I'm missing the current map)
     Resync,

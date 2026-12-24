@@ -793,7 +793,7 @@
             padding: 16px;
             text-align: center;
             pointer-events: none;
-            background: radial-gradient(ellipse at center, rgba(20, 0, 0, 0.15) 0%, rgba(40, 0, 0, 0.55) 55%, rgba(10, 0, 0, 0.9) 100%);
+            background: radial-gradient(ellipse at center, rgba(20, 0, 0, 0.45) 0%, rgba(30, 0, 0, 0.65) 55%, rgba(10, 0, 0, 0.9) 100%);
             opacity: 0;
             visibility: hidden;
             transition: opacity 0.8s ease, visibility 0s linear 0.8s;
@@ -819,6 +819,13 @@
             transform: scale(1);
         }
 
+        #deathDepth {
+            font-size: 14px;
+            font-weight: bold;
+            color: #ffd23f;
+            text-shadow: 1px 1px 0 #000;
+        }
+
         #deathCause {
             font-size: 13px;
             color: #e8e0d0;
@@ -840,9 +847,31 @@
 
         #deathNext {
             margin-top: 6px;
+            max-width: 270px;
             font-size: 12px;
-            color: #ffd23f;
+            line-height: 1.4;
+            color: #e8dcc0;
             text-shadow: 1px 1px 0 #000;
+        }
+
+        /* Once everyone has fallen the button has its place, and a moment later it comes up
+           and can be pressed (death_screen.js) */
+        #deathScreen .again {
+            display: none;
+            visibility: hidden;
+            opacity: 0;
+        }
+        #deathScreen.over .again {
+            display: block;
+        }
+        #deathScreen.shown.ready .again {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+            transition: opacity 0.4s ease;
+        }
+        #deathScreen .or {
+            margin-top: 8px;
         }
 
         /* Standing on the stairs: a small prompt at the bottom of the game view */
@@ -879,7 +908,7 @@
             font-size: 12px;
             color: #e8e0d0;
         }
-        #stairsPrompt kbd, #victoryScreen kbd {
+        #stairsPrompt kbd, #victoryScreen kbd, #deathScreen kbd {
             display: inline-block;
             min-width: 14px;
             padding: 0 4px;
@@ -1096,7 +1125,7 @@
             color: #fff;
             font-size: 15px;
         }
-        #playAgain {
+        .play-again {
             margin-top: 8px;
             padding: 7px 16px;
             font: inherit;
@@ -1108,10 +1137,10 @@
             border-bottom: 3px solid #b08a1a;
             cursor: pointer;
         }
-        #playAgain:hover {
+        .play-again:hover {
             background: #ffe070;
         }
-        #victoryScreen .or {
+        #victoryScreen .or, #deathScreen .or {
             font-size: 11px;
             color: #8a8478;
         }
@@ -1136,7 +1165,7 @@
             touch-action: manipulation;
         }
         /* No keys to press on a touch screen: the prompts are buttons, so their keycaps go */
-        body.touch #stairsPrompt kbd, body.touch #victoryScreen .or {
+        body.touch #stairsPrompt kbd, body.touch #victoryScreen .or, body.touch #deathScreen .or {
             display: none;
         }
         body.touch #stairsPrompt button {
@@ -1670,9 +1699,14 @@
                 <canvas id="uiOverlay"></canvas>
                 <div id="deathScreen">
                     <div class="title">YOU DIED</div>
+                    <div id="deathDepth"></div>
                     <div id="deathCause"></div>
                     <div id="deathStats"></div>
                     <div id="deathNext"></div>
+                    <div class="again">
+                        <button id="deathAgain" class="play-again">Play again</button>
+                        <div class="or">or press <kbd>Enter</kbd></div>
+                    </div>
                 </div>
                 <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
                 <div id="stairsPrompt"><div class="where"></div><div class="keys"><button class="go"><kbd>Enter</kbd>Descend</button><button class="stay"><kbd>Esc</kbd>Stay</button></div></div>
@@ -1682,7 +1716,7 @@
                     <div id="victoryCause"></div>
                     <div id="victoryParty"></div>
                     <div id="victoryStats"></div>
-                    <button id="playAgain">Play again</button>
+                    <button id="playAgain" class="play-again">Play again</button>
                     <div class="or">or press <kbd>Enter</kbd></div>
                 </div>
                 <div id="levelCard"><div class="depth"></div><div class="rule"></div><div class="name"></div><div class="leader"></div><div class="waiting">Loading. Lighting the torches…</div></div>
