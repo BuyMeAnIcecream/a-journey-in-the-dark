@@ -15,10 +15,15 @@ pub enum FeatureKind {
     Anvil,
     /// The training dummy: pay gold to learn its skill, in place of the one you had. Teaches once
     Dummy,
+    /// The wardrum: beat it and a group of the depth's monsters comes to fight, carrying what
+    /// they always carry. Works once
+    Wardrum,
 }
 
 impl FeatureKind {
-    pub const ALL: [FeatureKind; 5] = [FeatureKind::Shop, FeatureKind::Gamble, FeatureKind::Shrine, FeatureKind::Anvil, FeatureKind::Dummy];
+    pub const ALL: [FeatureKind; 6] = [
+        FeatureKind::Shop, FeatureKind::Gamble, FeatureKind::Shrine, FeatureKind::Anvil, FeatureKind::Dummy, FeatureKind::Wardrum,
+    ];
 
     /// The `object_type` of this kind's GameObjects in game_config.toml
     pub fn object_type(self) -> &'static str {
@@ -28,6 +33,7 @@ impl FeatureKind {
             FeatureKind::Shrine => "shrine",
             FeatureKind::Anvil => "anvil",
             FeatureKind::Dummy => "dummy",
+            FeatureKind::Wardrum => "wardrum",
         }
     }
 
@@ -46,8 +52,8 @@ pub struct OfferItem {
 }
 
 /// Something standing in a room that a dwarf uses by bumping into it: a vending machine, a
-/// gambling machine, a shrine, an anvil or a training dummy. It blocks its square, except a vending machine after
-/// its sale, when the item drops onto it the way a chest's does.
+/// gambling machine, a shrine, an anvil, a training dummy or a wardrum. It blocks its square until it's
+/// used up; a vending machine's item then drops onto it the way a chest's does.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
     pub id: String,
@@ -64,8 +70,8 @@ pub struct Feature {
     /// Items a gambling machine still has to pay out; 0 for the others
     pub prizes_left: u32,
     /// Used up: a vending machine that sold its item, a gambling machine that paid out all its
-    /// prizes, a shrine that gave its blessing, a training dummy that taught its skill. It's
-    /// greyed out and can be walked over.
+    /// prizes, a shrine that gave its blessing, a training dummy that taught its skill, a wardrum
+    /// that was beaten. It's greyed out and can be walked over.
     pub spent: bool,
 }
 

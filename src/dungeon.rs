@@ -22,9 +22,9 @@ impl Room {
     }
 }
 
-/// The top left square of a statue in the middle of `room`
-fn statue_spot(statue: &GameObject, room: &Room) -> (usize, usize) {
-    let ((cx, cy), (w, d)) = (room.center(), footprint(statue));
+/// The top left square of a landmark in the middle of `room`
+fn landmark_spot(landmark: &GameObject, room: &Room) -> (usize, usize) {
+    let ((cx, cy), (w, d)) = (room.center(), footprint(landmark));
     (cx.saturating_sub(w / 2), cy.saturating_sub(d / 2))
 }
 
@@ -282,25 +282,27 @@ impl Dungeon {
         }
     }
 
-    /// Raises monuments: `statue`, if given, in the middle of one room with the space for it,
-    /// and a pair of pillars (each one of `pillars` at random, whole or broken) either side of
-    /// the middle of `pillar_percent` of the other rooms. A monument is solid over its `width` by
+    /// Raises monuments: `landmark`, if given, in the middle of the biggest room with the space
+    /// for it, and a pair of pillars (each one of `pillars` at random, whole or broken) either
+    /// side of the middle of `pillar_percent` of the other rooms. A monument is solid over its `width` by
     /// `depth` squares, so you fight around it, and has floor all round it: it never touches a
     /// wall, a doorway or another monument, so every floor square stays reachable. A room
     /// without the space gets none, so only big rooms have them.
-    pub fn raise_monuments(&mut self, statue: Option<&GameObject>, pillars: &[&GameObject], pillar_percent: u32) {
+    pub fn raise_monuments(&mut self, landmark: Option<&GameObject>, pillars: &[&GameObject], pillar_percent: u32) {
         let mut rng = rand::thread_rng();
         let mut rooms = self.rooms.clone();
         rooms.shuffle(&mut rng);
-        let statue_room = statue.and_then(|statue| {
+        // The shuffle settles which of two equally big rooms gets it
+        rooms.sort_by_key(|room| std::cmp::Reverse(room.width * room.height));
+        let landmark_room = landmark.and_then(|landmark| {
             rooms.iter().position(|room| {
-                let (x, y) = statue_spot(statue, room);
-                self.raise(statue, x, y)
+                let (x, y) = landmark_spot(landmark, room);
+                self.raise(landmark, x, y)
             })
         });
         for (i, room) in rooms.into_iter().enumerate() {
             let (cx, cy) = room.center();
-            if Some(i) != statue_room && !pillars.is_empty() && rng.gen_ratio(pillar_percent.min(100), 100) {
+            if Some(i) != landmark_room && !pillars.is_empty() && rng.gen_ratio(pillar_percent.min(100), 100) {
                 // Each pillar's near edge two squares from the middle: three squares of floor
                 // run between the pair, a way through the hall
                 for left in [true, false] {
@@ -695,6 +697,22 @@ mod tests {
         d.raise_monuments(Some(&monument("statue", 3, 2)), &[], 0);
         assert_eq!(solid_squares(&d, "statue"), vec![(5, 5), (6, 5), (7, 5), (5, 6), (6, 6), (7, 6)]);
         assert_eq!(reachable(&d, (2, 2)), 81 - 6);
+    }
+
+    #[test]
+    fn a_landmark_stands_in_the_biggest_room() {
+        for _ in 0..10 {
+            // A 5 by 5 room with just enough space for it, beside a 9 by 9 one
+            let mut d = big_room(5, 5);
+            for row in d.tiles.iter_mut().skip(9).take(9) {
+                for tile in row.iter_mut().skip(9).take(9) {
+                    *tile = Tile::new(true, 1, 0);
+                }
+            }
+            d.rooms.push(Room { x: 9, y: 9, width: 9, height: 9 });
+            d.raise_monuments(Some(&monument("statue", 3, 2)), &[], 0);
+            assert_eq!(solid_squares(&d, "statue").first(), Some(&(12, 12)));
+        }
     }
 
     #[test]

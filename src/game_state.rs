@@ -1,4 +1,3 @@
-use rand::seq::SliceRandom;
 use std::collections::{HashMap, HashSet};
 
 use crate::dungeon::Dungeon;
@@ -73,7 +72,7 @@ pub struct GameState {
     pub entities: Vec<Entity>,
     pub consumables: Vec<Consumable>,
     pub chests: Vec<Chest>,
-    /// Vending machines, gambling machines, shrines and anvils: most rooms have one. A feature's
+    /// Vending machines, shrines, wardrums and the rest: most rooms have one. A feature's
     /// index here is how a client names it.
     pub features: Vec<Feature>,
     pub tile_registry: TileRegistry,
@@ -126,9 +125,6 @@ pub struct GameState {
     pub levels: Vec<LevelConfig>,
     /// The places the depths are in, from the game config
     pub locations: Vec<Location>,
-    /// The depth the king's statue stands on this run (one of those with `statue = true`), or
-    /// None if no depth may hold it. See `pick_statue_depth`.
-    pub statue_depth: Option<u32>,
     /// The party won: the boss is dead (or, with no boss, they took the last depth's stairs).
     /// The game waits for someone to play again.
     pub victory: bool,
@@ -177,13 +173,6 @@ pub struct RunStats {
     pub falls: u32,
 }
 
-/// The depth a new run's king's statue stands on: one of the depths that may hold it, at
-/// random, so a run has one and it isn't always in the same place
-fn pick_statue_depth(levels: &[LevelConfig]) -> Option<u32> {
-    let depths: Vec<u32> = levels.iter().filter(|l| l.statue).map(|l| l.level_number).collect();
-    depths.choose(&mut rand::thread_rng()).copied()
-}
-
 /// How a connection got its player.
 #[derive(Debug, PartialEq)]
 pub enum JoinOutcome {
@@ -203,9 +192,8 @@ impl GameState {
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>, locations: Vec<Location>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
         let location = Location::find(&locations, level_config.as_ref().map_or("", |l| &l.location));
-        let statue_depth = pick_statue_depth(&levels);
         let GeneratedMap { dungeon, monsters, chests, stairs } =
-            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), &location, statue_depth == Some(1));
+            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), &location);
 
         let mut game = Self {
             dungeon,
@@ -237,7 +225,6 @@ impl GameState {
             level: 1,
             levels,
             locations,
-            statue_depth,
             victory: false,
             descended_by: None,
             run: RunStats::default(),
@@ -799,7 +786,6 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
-        self.statue_depth = pick_statue_depth(&self.levels);
         self.build_level(fresh);
     }
 
@@ -838,8 +824,7 @@ impl GameState {
 
         let level_config = self.level_config(self.level).cloned();
         let GeneratedMap { dungeon, mut monsters, chests, stairs } =
-            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
-                &self.location(), self.statue_depth == Some(self.level));
+            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(), &self.location());
         self.dungeon = dungeon;
         self.map_version += 1;
         self.consumables.clear();
@@ -1173,32 +1158,39 @@ mod tests {
     use crate::ai::StepKind;
 
     #[test]
-    fn a_run_has_one_kings_statue_on_one_of_its_depths() {
+    fn the_kings_statue_stands_on_the_first_depth_of_every_run_and_nowhere_else() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        for _ in 0..10 {
-            let mut game = GameState::new_with_levels(
-                TileRegistry::load_from_config(&config),
-                GameObjectRegistry::load_from_config(&config),
-                config.levels.clone(),
-                config.locations.clone(),
-            );
-            let mut statues = Vec::new();
-            for depth in 1..=config.levels.len() as u32 {
+        let mut game = GameState::from_config(&config);
+        for _ in 0..30 {
+            game.new_run();
+            for depth in 1..=game.final_level() {
                 if depth > 1 {
                     game.descend(None);
                 }
                 let squares = game.dungeon.tiles.iter().flatten().filter(|t| t.tile_id == "statue").count();
-                if squares > 0 {
-                    statues.push((depth, squares));
-                }
+                let expected = if depth == 1 { 6 } else { 0 };
+                assert_eq!(squares, expected, "depth {}: one statue, three squares by two", depth);
             }
-            assert_eq!(statues, vec![(game.statue_depth.unwrap(), 6)], "one statue, three squares by two");
+        }
+    }
+
+    #[test]
+    fn the_halls_are_more_overgrown_the_deeper_you_go() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let growth = |depth: usize| {
+            let l = &config.levels[depth - 1];
+            [l.fungus_percent, l.bush_percent, l.tree_percent, l.giant_percent]
+        };
+        for depth in 2..=3 {
+            assert!(growth(depth - 1).iter().zip(growth(depth)).all(|(above, below)| *above < below), "depth {}", depth);
         }
     }
 
     #[test]
     fn the_glowing_trees_never_stand_between_a_dwarf_and_the_stairs() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        // Trees on each depth, over all the runs: a single depth 1 is bare enough to have none
+        let mut grown = vec![0; config.levels.len()];
         for _ in 0..5 {
             let mut game = GameState::new_with_levels(
                 TileRegistry::load_from_config(&config),
@@ -1211,8 +1203,7 @@ mod tests {
                     game.descend(None);
                 }
                 let tiles = &game.dungeon.tiles;
-                let trees = tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
-                assert!(trees > 0, "depth {depth} grows trees");
+                grown[depth as usize - 1] += tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
                 let mut seen = std::collections::HashSet::from([game.dungeon.start()]);
                 let mut todo = vec![game.dungeon.start()];
                 while let Some((x, y)) = todo.pop() {
@@ -1227,6 +1218,7 @@ mod tests {
                 assert!(game.stairs_position.is_none_or(|stairs| seen.contains(&stairs)), "depth {depth}'s stairs");
             }
         }
+        assert!(grown.iter().all(|&trees| trees > 0), "every depth grows trees: {grown:?}");
     }
 
     fn game() -> GameState {
@@ -2611,6 +2603,97 @@ mod tests {
         assert!(!g.features[0].spent);
     }
 
+    /// A hall with "a" at (10, 2) next to a wardrum (feature 0), on depth `depth` of the real game
+    fn at_a_wardrum(depth: u32) -> GameState {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.level < depth {
+            g.descend(None);
+        }
+        hall(&mut g, &[("a", 10, 2)]);
+        g.add_feature(FeatureKind::Wardrum, 11, 2).expect("the config has a wardrum");
+        g
+    }
+
+    #[test]
+    fn beating_a_wardrum_starts_a_fight_with_a_group_of_the_depths_own_monsters() {
+        for depth in 1..=3 {
+            let mut g = at_a_wardrum(depth);
+            let allowed = g.level_config(depth).unwrap().allowed_monsters.clone();
+            assert!(!g.in_fight("a"));
+            let messages = g.handle_command(&use_feature(0, 0), "a");
+            let came = monsters(&g);
+            assert_eq!(came.len(), g.room_features.wardrum_monsters);
+            assert!(came.iter().all(|m| allowed.contains(&m.object_id) && !m.asleep), "{came:?}");
+            assert!(came.iter().all(|m| m.x.abs_diff(10).max(m.y.abs_diff(2)) >= 3), "nobody lands on top of the dwarf");
+            assert!(g.in_fight("a"), "the fight is on at once");
+            assert!(!g.players_acted_this_turn.contains("a"), "and the first move is the dwarf's");
+            assert_eq!(messages[0].effect.as_deref(), Some("drum"));
+            assert_eq!(spotted(&messages).len(), came.len(), "a ! over each of them");
+        }
+    }
+
+    #[test]
+    fn a_wardrum_pays_nothing_itself_and_its_monsters_carry_what_they_always_do() {
+        let mut g = at_a_wardrum(1);
+        g.levels[0].allowed_monsters = vec!["orc".into()];  // a rat's pockets can be empty
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.consumables.is_empty(), "no loot appears with the monsters");
+        assert_eq!(player(&g, "a").gold, 0);
+        assert!(monsters(&g).iter().all(|m| m.max_health == own_health(&g, m)), "the same ones a dwarf meets anywhere");
+
+        // One at a time onto the beaten drum's square, for a blow that kills
+        let ids: Vec<String> = monsters(&g).iter().map(|m| m.id.clone()).collect();
+        for m in g.entities.iter_mut().filter(|e| e.controller == EntityController::AI) {
+            m.speed = 0;
+        }
+        for (killed, id) in ids.iter().enumerate() {
+            let m = g.entities.iter_mut().find(|e| e.id == *id).unwrap();
+            (m.x, m.y, m.current_health) = (11, 2, 1);
+            g.handle_command(&cmd("move_right"), "a");
+            assert_eq!(g.run.kills as usize, killed + 1);
+            let piles = g.consumables.iter().filter(|c| c.object_id == "gold").count();
+            assert_eq!(piles, killed + 1, "it leaves its gold to pick up");
+        }
+    }
+
+    #[test]
+    fn a_wardrum_can_be_beaten_once_and_walked_over_after() {
+        let mut g = at_a_wardrum(1);
+        g.handle_command(&use_feature(0, 0), "a");
+        let came = monsters(&g).len();
+        assert!(g.features[0].spent);
+        assert!(g.dungeon.is_walkable(11, 2));
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(monsters(&g).len(), came, "nobody comes a second time");
+    }
+
+    #[test]
+    fn a_bigger_party_beating_a_wardrum_gets_a_bigger_tougher_group() {
+        let mut g = at_a_wardrum(1);
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 10, 2), ("b", 9, 2)]);
+        g.add_feature(FeatureKind::Wardrum, 11, 2);
+        g.handle_command(&use_feature(0, 0), "a");
+        let came = monsters(&g);
+        assert_eq!(came.len(), g.party_scaling.monsters(g.room_features.wardrum_monsters, 2));
+        assert!(came.len() > g.room_features.wardrum_monsters);
+        assert!(came.iter().all(|m| m.max_health == scale(own_health(&g, m), g.party_scaling.health_percent(2), 100)));
+    }
+
+    #[test]
+    fn a_wardrum_with_no_room_for_anyone_to_come_stays_unbeaten() {
+        let mut g = at_a_wardrum(1);
+        for y in 1..=3 {
+            g.dungeon.tiles[y][8].walkable = false;
+            g.dungeon.tiles[y][12].walkable = false;
+        }
+        g.dungeon.tiles[1][11].walkable = false;
+        g.dungeon.tiles[3][11].walkable = false;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
+        assert!(!g.features[0].spent && monsters(&g).is_empty(), "nothing appears behind the walls either");
+    }
+
     #[test]
     fn the_anvil_trades_a_random_item_of_yours_for_the_one_you_pick() {
         let (mut g, _) = at_a(FeatureKind::Anvil, 0);
@@ -3184,7 +3267,7 @@ mod tests {
         let has = |id: &String| config.game_objects.iter().any(|o| &o.id == id);
         for l in &config.locations {
             let one = [&l.wall, &l.wall_face, &l.wall_rim_north, &l.wall_rim_west, &l.wall_rim_east, &l.wall_shadow,
-                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow, &l.statue];
+                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow];
             let lists = [&l.floors, &l.pillars, &l.giants, &l.trees, &l.bushes];
             for id in one.into_iter().chain(lists.into_iter().flatten()) {
                 assert!(has(id), "{} is built from {:?}, which no object is", l.id, id);

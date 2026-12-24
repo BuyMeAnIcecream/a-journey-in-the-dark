@@ -35,13 +35,12 @@ pub struct MapGenerator;
 impl MapGenerator {
     /// A new map with its monsters, chests and stairs (or boss) placed, cut from `location`'s
     /// rock with its floor, and grown with its plants. Closed chests are in `dungeon.blocked`,
-    /// so monsters walk around them. With `statue`, the run's statue stands in one of its rooms.
+    /// so monsters walk around them.
     pub fn generate_map(
         tile_registry: &TileRegistry,
         object_registry: &GameObjectRegistry,
         level_config: Option<&LevelConfig>,
         location: &Location,
-        statue: bool,
     ) -> GeneratedMap {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
@@ -49,8 +48,8 @@ impl MapGenerator {
         // Monuments first, so fungus grows at their feet
         if let Some(depth) = level_config {
             let pillars = objects(object_registry, &location.pillars);
-            let statue = object_registry.get_object(&location.statue).filter(|_| statue);
-            dungeon.raise_monuments(statue, &pillars, depth.pillar_percent);
+            let landmark = depth.landmark.as_deref().and_then(|id| object_registry.get_object(id));
+            dungeon.raise_monuments(landmark, &pillars, depth.pillar_percent);
         }
         // Then the trees, giants first while there is room, which keep clear of the monuments, and
         // the fungus and bushes round them
@@ -216,20 +215,23 @@ impl MapGenerator {
         dwarves: &[(usize, usize)],
         id_prefix: &str,
     ) -> Vec<Entity> {
-        let templates = Self::monster_templates(registry, level_config);
-        if templates.is_empty() {
-            return Vec::new();
-        }
         let far = |&(x, y): &(usize, usize)| dwarves.iter().all(|&(dx, dy)| x.abs_diff(dx).max(y.abs_diff(dy)) > AGGRO_RANGE);
         let mut spots: Vec<(usize, usize)> = dungeon.rooms.iter()
             .flat_map(|room| room_floor(dungeon, room).collect::<Vec<_>>())
             .filter(|p| !taken.contains(p) && far(p))
             .collect();
+        spots.shuffle(&mut rand::thread_rng());
+        spots.truncate(count);
+        Self::monsters_at(registry, level_config, &spots, id_prefix)
+    }
+
+    /// A random monster the level allows on each of `spots`. None if it allows no monsters.
+    pub fn monsters_at(registry: &GameObjectRegistry, level_config: Option<&LevelConfig>, spots: &[(usize, usize)], id_prefix: &str) -> Vec<Entity> {
+        let templates = Self::monster_templates(registry, level_config);
         let mut rng = rand::thread_rng();
-        spots.shuffle(&mut rng);
-        spots.into_iter().take(count).enumerate().map(|(i, (x, y))| {
-            let template = templates.choose(&mut rng).unwrap();
-            Entity::from_object(template, format!("{id_prefix}{i}"), x, y, EntityController::AI)
+        spots.iter().enumerate().filter_map(|(i, &(x, y))| {
+            let template = templates.choose(&mut rng)?;
+            Some(Entity::from_object(template, format!("{id_prefix}{i}"), x, y, EntityController::AI))
         }).collect()
     }
 

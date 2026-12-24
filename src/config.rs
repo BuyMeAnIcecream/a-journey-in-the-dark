@@ -59,11 +59,10 @@ pub struct LevelConfig {
     /// all of it near the walls, half in the open. Bushes are walked through. None if left out.
     #[serde(default)]
     pub bush_percent: u32,
-    /// Whether this depth may hold the location's `statue`. A run has one: it
-    /// stands in a room of one of these depths, picked at random when the run starts. False if
-    /// left out.
-    #[serde(default)]
-    pub statue: bool,
+    /// The object id of the monument this depth is remembered by, like the king's statue: one,
+    /// in the middle of its biggest room with the space for it, every run. None if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmark: Option<String>,
     /// How rich this depth is, in percent: every monster's gold and every pile in an alcove
     /// is this share of its object's `gold_min`..`gold_max`. Lets a depth with many monsters
     /// hold as much gold as one with few. 100 if left out.
@@ -123,9 +122,7 @@ pub struct Location {
     pub fungus_sprig: String,
     /// Glow on the wall faces above the fungus (on the share of them its `scatter_percent` says)
     pub wall_glow: String,
-    /// The monument that stands on one depth a run, and the pairs of pillars in big rooms, each
-    /// one of these at random
-    pub statue: String,
+    /// The pairs of pillars in big rooms, each one of these at random
     pub pillars: Vec<String>,
     /// What pushes up through the floor: a giant in a room, solid trees, walk-through bushes,
     /// each one of its list at random
@@ -226,7 +223,7 @@ impl Default for Lighting {
 #[serde(default)]
 pub struct RoomFeatures {
     /// Share of rooms with a feature in them: a vending machine, a gambling machine, a shrine,
-    /// an anvil or a training dummy, picked at random. Chests are placed apart from this.
+    /// an anvil, a training dummy or a wardrum, picked at random. Chests are placed apart from this.
     pub percent: u32,
     /// How likely each kind is when a room gets a feature, against the others: a kind with
     /// weight 2 turns up twice as often as one with weight 1, and 0 leaves it out.
@@ -235,6 +232,10 @@ pub struct RoomFeatures {
     pub shrine_weight: u32,
     pub anvil_weight: u32,
     pub dummy_weight: u32,
+    pub wardrum_weight: u32,
+    /// How many monsters answer a wardrum for one dwarf. A bigger party gets more, by the
+    /// same share as the rest of the depth (`extra_monsters_percent`).
+    pub wardrum_monsters: usize,
     /// What learning a training dummy's skill costs, in gold
     pub dummy_price: u32,
     /// How many items a vending machine offers to choose from
@@ -268,6 +269,7 @@ impl RoomFeatures {
             FeatureKind::Shrine => self.shrine_weight,
             FeatureKind::Anvil => self.anvil_weight,
             FeatureKind::Dummy => self.dummy_weight,
+            FeatureKind::Wardrum => self.wardrum_weight,
         }
     }
 }
@@ -281,6 +283,8 @@ impl Default for RoomFeatures {
             shrine_weight: 1,
             anvil_weight: 1,
             dummy_weight: 1,
+            wardrum_weight: 1,
+            wardrum_monsters: 3,
             dummy_price: 20,
             mimic_percent: 20,
             shop_items: 3,

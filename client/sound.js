@@ -113,6 +113,12 @@
         return { at, p: [volume, .1, 60, .005, .05, .5, 4, 1, 0, 0, 0, 0, 0, 0, 0, .05, .1, 1, 0, 0, -150] };
     }
 
+    // The slap of a stick on a drum's hide: a short grainy thump dropping fast. It goes over a
+    // drum hit, whose deep part laptop and phone speakers can't play
+    function slap(at, volume = .7) {
+        return { at, p: [volume, .05, 200, 0, .02, .13, 2, 1, -6, 0, 0, 0, 0, .4, 0, .08, 0, 1, 0, 0, -1500] };
+    }
+
     // A pebble skittering off: a tiny bright click
     function pebble(at, freq) {
         return { at, p: [.35, .2, freq, 0, 0, .03, 4, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 800] };
@@ -151,6 +157,14 @@
             pebble(190, 2400),
             pebble(280, 1800),
             pebble(400, 2900),
+        ],
+        // A wardrum beaten: two heavy strokes, a quick third, then a low horn answering from
+        // somewhere in the dark
+        wardrum: [
+            drum(0, 1.5), drum(260, 1.5), drum(420, 1.8),
+            slap(0), slap(260), slap(420, .8),
+            horn(73, 640, .5, .6, .55),      // D2
+            horn(110, 640, .5, .6, .4),      // A2
         ],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
