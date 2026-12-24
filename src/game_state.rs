@@ -89,6 +89,9 @@ pub struct GameState {
     /// in a fight, the monsters get a round once this reaches the number of active dwarves.
     pub free_moves: usize,
     pub current_turn: u32,
+    /// Which of a depth's `beyond` lines this run would end on. One further each run, from a
+    /// random one, so a new game doesn't always open with the same joke.
+    beyond_line: usize,
     /// Bumped whenever a new map is generated (a new depth, or starting over)
     pub map_version: u32,
     /// Bumped whenever a square of this map changes (a wall punched through). Clients get the
@@ -207,6 +210,7 @@ impl GameState {
             fight_actions_left: HashMap::new(),
             free_moves: 0,
             current_turn: 1,
+            beyond_line: rand::random::<u16>() as usize,
             map_version: 1,
             map_edits: 0,
             map_broadcast: (1, 0),
@@ -292,14 +296,14 @@ impl GameState {
     }
 
     /// What a party that has fallen here didn't get to see, for the death screen; None while
-    /// anyone is standing. A different line on each map, so dying twice on a depth doesn't
-    /// tell you the same thing.
+    /// anyone is standing, or if the boss went down with them. The next run picks the next line,
+    /// so falling on the same depth again doesn't tell you the same thing.
     pub fn beyond(&self) -> Option<String> {
-        if !self.are_all_players_dead() {
+        if !self.are_all_players_dead() || self.victory {
             return None;
         }
         let lines = &self.level_config(self.level)?.beyond;
-        lines.get(self.map_version as usize % lines.len().max(1)).cloned()
+        lines.get(self.beyond_line % lines.len().max(1)).cloned()
     }
 
     /// Apply one command from `player_id` and return what happened, for everyone's log. A
@@ -796,6 +800,7 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
+        self.beyond_line += 1;
         self.build_level(fresh);
     }
 
@@ -3250,6 +3255,15 @@ mod tests {
     }
 
     #[test]
+    fn a_party_that_falls_with_the_boss_has_won() {
+        let mut g = fallen_on_depth_2();
+        g.victory = true;
+        assert_eq!(g.beyond(), None, "nothing was left to see");
+        let messages = g.handle_command(&cmd("play_again"), "a");
+        assert_eq!(messages[0].text, "A new journey into the dark begins.");
+    }
+
+    #[test]
     fn a_friend_who_joins_a_fallen_party_starts_a_new_run_with_them() {
         let mut g = fallen_on_depth_2();
         let index = g.add_player("b".into()).unwrap();
@@ -3259,17 +3273,22 @@ mod tests {
     }
 
     #[test]
-    fn falling_on_any_depth_says_what_was_still_to_come() {
+    fn falling_on_the_same_depth_again_says_something_else_you_missed() {
         let mut g = levelled_game();
         g.add_player("a".into());
         for depth in 1..=g.final_level() {
-            g.level = depth;
-            assert_eq!(g.beyond(), None, "nothing is given away while the dwarf stands");
-            player_mut(&mut g, "a").current_health = 0;
-            let first = g.beyond().expect("a line for this depth");
-            g.map_version += 1;
-            assert_ne!(g.beyond(), Some(first), "falling here again says something else");
-            player_mut(&mut g, "a").current_health = 1;
+            let mut said = Vec::new();
+            for _run in 0..2 {
+                while g.level < depth {
+                    stand_on_stairs(&mut g, "a");
+                    g.handle_command(&confirm_stairs(), "a");
+                }
+                assert_eq!(g.beyond(), None, "nothing is given away while the dwarf stands");
+                player_mut(&mut g, "a").current_health = 0;
+                said.push(g.beyond().expect("a line for this depth"));
+                g.handle_command(&cmd("play_again"), "a");
+            }
+            assert_ne!(said[0], said[1], "depth {depth}");
         }
     }
 

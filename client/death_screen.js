@@ -89,7 +89,8 @@
     function update(state, myId) {
         track(state, myId);
         const me = state.players && myId ? state.players.find(p => p.id === myId) : null;
-        const dead = !!me && !me.is_alive;
+        // A won run has the victory screen, for those who fell on the way too
+        const dead = !!me && !me.is_alive && !state.victory;
         setEveryoneFell(dead && state.all_players_dead);
         el('deathScreen').classList.toggle('shown', dead);
         if (!dead) return;
