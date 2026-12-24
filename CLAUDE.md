@@ -21,6 +21,17 @@ Every merge into `main` deploys to Railway and ends the games people are playing
   ignored by git, so there's nothing else to commit), then title the release PR `Release X.Y.Z`. While it's 0.x: the middle
   number when players can see something new or different (a feature, content, a rule, balance),
   the last number when the release only fixes things. Going to 1.0 is the user's call.
+- **The King's Garden (depths 4 to 6) is built on its own branch, `garden`,** until the whole
+  expansion is ready, so `dev` can still be released at any time. For garden work, and only
+  that, read `garden` where the rules above say `dev`: start from `origin/garden`, and open the
+  pull request with `gh pr create --base garden`.
+  - Anything the game can use without the garden (a fix, a balance change, a halls feature)
+    goes into `dev` as usual, and reaches `garden` from there.
+  - Keep `garden` close to `dev`: merge `origin/dev` into it before starting a piece of garden
+    work and after each release. Merge, never rebase or force-push: other branches are cut
+    from it.
+  - `garden` goes into `dev` once, as one pull request with a merge commit, when the user says
+    the expansion is ready. Then delete the branch and this rule.
 - The README's "Branches and releases" section is the same process for people.
 
 ## Before you call a change done
