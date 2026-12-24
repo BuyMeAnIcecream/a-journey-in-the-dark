@@ -59,11 +59,10 @@ pub struct LevelConfig {
     /// all of it near the walls, half in the open. Bushes are walked through. None if left out.
     #[serde(default)]
     pub bush_percent: u32,
-    /// Whether this depth may hold the location's `statue`. A run has one: it
-    /// stands in a room of one of these depths, picked at random when the run starts. False if
-    /// left out.
-    #[serde(default)]
-    pub statue: bool,
+    /// The object id of the monument this depth is remembered by, like the king's statue: one,
+    /// in the middle of its biggest room with the space for it, every run. None if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmark: Option<String>,
     /// How rich this depth is, in percent: every monster's gold and every pile in an alcove
     /// is this share of its object's `gold_min`..`gold_max`. Lets a depth with many monsters
     /// hold as much gold as one with few. 100 if left out.
@@ -123,9 +122,7 @@ pub struct Location {
     pub fungus_sprig: String,
     /// Glow on the wall faces above the fungus (on the share of them its `scatter_percent` says)
     pub wall_glow: String,
-    /// The monument that stands on one depth a run, and the pairs of pillars in big rooms, each
-    /// one of these at random
-    pub statue: String,
+    /// The pairs of pillars in big rooms, each one of these at random
     pub pillars: Vec<String>,
     /// What pushes up through the floor: a giant in a room, solid trees, walk-through bushes,
     /// each one of its list at random

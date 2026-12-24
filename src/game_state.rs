@@ -1,4 +1,3 @@
-use rand::seq::SliceRandom;
 use std::collections::{HashMap, HashSet};
 
 use crate::dungeon::Dungeon;
@@ -126,9 +125,6 @@ pub struct GameState {
     pub levels: Vec<LevelConfig>,
     /// The places the depths are in, from the game config
     pub locations: Vec<Location>,
-    /// The depth the king's statue stands on this run (one of those with `statue = true`), or
-    /// None if no depth may hold it. See `pick_statue_depth`.
-    pub statue_depth: Option<u32>,
     /// The party won: the boss is dead (or, with no boss, they took the last depth's stairs).
     /// The game waits for someone to play again.
     pub victory: bool,
@@ -177,13 +173,6 @@ pub struct RunStats {
     pub falls: u32,
 }
 
-/// The depth a new run's king's statue stands on: one of the depths that may hold it, at
-/// random, so a run has one and it isn't always in the same place
-fn pick_statue_depth(levels: &[LevelConfig]) -> Option<u32> {
-    let depths: Vec<u32> = levels.iter().filter(|l| l.statue).map(|l| l.level_number).collect();
-    depths.choose(&mut rand::thread_rng()).copied()
-}
-
 /// How a connection got its player.
 #[derive(Debug, PartialEq)]
 pub enum JoinOutcome {
@@ -203,9 +192,8 @@ impl GameState {
     pub fn new_with_levels(tile_registry: TileRegistry, object_registry: GameObjectRegistry, levels: Vec<LevelConfig>, locations: Vec<Location>) -> Self {
         let level_config = levels.iter().find(|l| l.level_number == 1).cloned();
         let location = Location::find(&locations, level_config.as_ref().map_or("", |l| &l.location));
-        let statue_depth = pick_statue_depth(&levels);
         let GeneratedMap { dungeon, monsters, chests, stairs } =
-            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), &location, statue_depth == Some(1));
+            MapGenerator::generate_map(&tile_registry, &object_registry, level_config.as_ref(), &location);
 
         let mut game = Self {
             dungeon,
@@ -237,7 +225,6 @@ impl GameState {
             level: 1,
             levels,
             locations,
-            statue_depth,
             victory: false,
             descended_by: None,
             run: RunStats::default(),
@@ -799,7 +786,6 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
-        self.statue_depth = pick_statue_depth(&self.levels);
         self.build_level(fresh);
     }
 
@@ -838,8 +824,7 @@ impl GameState {
 
         let level_config = self.level_config(self.level).cloned();
         let GeneratedMap { dungeon, mut monsters, chests, stairs } =
-            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(),
-                &self.location(), self.statue_depth == Some(self.level));
+            MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(), &self.location());
         self.dungeon = dungeon;
         self.map_version += 1;
         self.consumables.clear();
@@ -1173,26 +1158,31 @@ mod tests {
     use crate::ai::StepKind;
 
     #[test]
-    fn a_run_has_one_kings_statue_on_one_of_its_depths() {
+    fn the_kings_statue_stands_on_the_first_depth_of_every_run_and_nowhere_else() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
-        for _ in 0..10 {
-            let mut game = GameState::new_with_levels(
-                TileRegistry::load_from_config(&config),
-                GameObjectRegistry::load_from_config(&config),
-                config.levels.clone(),
-                config.locations.clone(),
-            );
-            let mut statues = Vec::new();
-            for depth in 1..=config.levels.len() as u32 {
+        let mut game = GameState::from_config(&config);
+        for _ in 0..30 {
+            game.new_run();
+            for depth in 1..=game.final_level() {
                 if depth > 1 {
                     game.descend(None);
                 }
                 let squares = game.dungeon.tiles.iter().flatten().filter(|t| t.tile_id == "statue").count();
-                if squares > 0 {
-                    statues.push((depth, squares));
-                }
+                let expected = if depth == 1 { 6 } else { 0 };
+                assert_eq!(squares, expected, "depth {}: one statue, three squares by two", depth);
             }
-            assert_eq!(statues, vec![(game.statue_depth.unwrap(), 6)], "one statue, three squares by two");
+        }
+    }
+
+    #[test]
+    fn the_halls_are_more_overgrown_the_deeper_you_go() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let growth = |depth: usize| {
+            let l = &config.levels[depth - 1];
+            [l.fungus_percent, l.bush_percent, l.tree_percent, l.giant_percent]
+        };
+        for depth in 2..=3 {
+            assert!(growth(depth - 1).iter().zip(growth(depth)).all(|(above, below)| *above < below), "depth {}", depth);
         }
     }
 
@@ -3184,7 +3174,7 @@ mod tests {
         let has = |id: &String| config.game_objects.iter().any(|o| &o.id == id);
         for l in &config.locations {
             let one = [&l.wall, &l.wall_face, &l.wall_rim_north, &l.wall_rim_west, &l.wall_rim_east, &l.wall_shadow,
-                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow, &l.statue];
+                &l.crack_face, &l.crack_top, &l.fungus, &l.fungus_sprig, &l.wall_glow];
             let lists = [&l.floors, &l.pillars, &l.giants, &l.trees, &l.bushes];
             for id in one.into_iter().chain(lists.into_iter().flatten()) {
                 assert!(has(id), "{} is built from {:?}, which no object is", l.id, id);
