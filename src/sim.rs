@@ -79,7 +79,7 @@ impl Options {
                 "--skip" => {
                     for name in value()?.split(',') {
                         let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
-                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil, dummy"))?;
+                            .ok_or(format!("--skip: {name} is not one of shop, gamble, shrine, anvil, dummy, wardrum"))?;
                         o.skip.push(kind);
                     }
                 }
@@ -180,7 +180,7 @@ pub fn main(args: &[String]) {
     let opts = match Options::parse(args) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil] [--config file] [--csv file]");
+            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil,dummy,wardrum] [--config file] [--csv file]");
             std::process::exit(2);
         }
     };
@@ -341,7 +341,7 @@ fn economy(g: &GameState) -> Economy {
             FeatureKind::Shop => offer.sum::<f64>() / f.items.len().max(1) as f64,
             FeatureKind::Dummy => offer.sum(),
             FeatureKind::Gamble => (0..PRICED_PULLS).map(|i| (f.price << i) as f64).sum(),
-            FeatureKind::Shrine | FeatureKind::Anvil => 0.0,
+            FeatureKind::Shrine | FeatureKind::Anvil | FeatureKind::Wardrum => 0.0,
         }
     }).sum();
     Economy { depth: g.level, gold: piles as f64 + monsters + mimics, prices }
@@ -373,7 +373,7 @@ fn use_feature(g: &mut GameState, run: &mut Run, id: &str, feature: usize, slot:
         FeatureKind::Shop => f.items.get(slot).map_or(0, |i| i.price),
         FeatureKind::Gamble => f.price,
         FeatureKind::Dummy => f.items.get(slot).map_or(0, |i| i.price),
-        FeatureKind::Shrine | FeatureKind::Anvil => 0,
+        FeatureKind::Shrine | FeatureKind::Anvil | FeatureKind::Wardrum => 0,
     };
     let held = |g: &GameState| players(g).find(|e| e.id == id).map_or(0, |e| e.items.values().sum::<u32>());
     let items_before = held(g);
@@ -655,6 +655,8 @@ fn use_skill(g: &GameState, id: &str) -> Option<Act> {
 
 /// Pray only at this share of max health or more: the shrine takes 40% of current health
 const PRAY_ABOVE_PERCENT: u32 = 75;
+/// Beat a wardrum only at this share of max health or more: it brings a whole group at once
+const DRUM_ABOVE_PERCENT: u32 = 60;
 /// A copy in a stack is worth this much more than a lone one, to the bot
 const STACK_BONUS: f64 = 1.5;
 
@@ -747,6 +749,8 @@ fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 /// - gambling machine: pull while an item from it costs, on average, no more than one from a
 ///   vending machine (its price doubles each time)
 /// - shrine: pray only when nearly healthy, since it costs a share of current health
+/// - wardrum: beat it only when healthy enough for a whole group (every monster in reach is
+///   dead by then: the bot fights before it shops)
 /// - anvil: trade only for an item clearly worth more than what the anvil may take (see
 ///   `worth`), counting the stacks it may break
 /// - training dummy: learn its skill with none yet; alone, swap Toss for Slam, since a toss
@@ -765,6 +769,7 @@ fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::
             (f.price <= me.gold && f.price * 100 / win <= mean_item_price(g)).then_some(0)
         }
         FeatureKind::Shrine => (me.current_health * 100 >= me.max_health * PRAY_ABOVE_PERCENT).then_some(0),
+        FeatureKind::Wardrum => (me.current_health * 100 >= me.max_health * DRUM_ABOVE_PERCENT).then_some(0),
         FeatureKind::Anvil => f.items.iter().enumerate()
             .filter_map(|(slot, offer)| {
                 // The anvil takes one of the other kinds we hold, each as likely; a copy taken
@@ -993,8 +998,8 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     let _ = writeln!(out, "  tosses {:.1}, slams {:.1}{}", per(&|r| r.tosses as f64), per(&|r| r.slams as f64),
         if opts.no_skills { " (skills off)" } else { "" });
     let used = |kind: &str| per(&|r| r.used.get(kind).copied().unwrap_or(0) as f64);
-    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}, skills learned {:.2}{}",
-        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"), used("dummy"),
+    let _ = writeln!(out, "  gambling pulls {:.2} (items won {:.2}), prayers {:.2}, anvil trades {:.2}, skills learned {:.2}, wardrums beaten {:.2}{}",
+        used("gamble"), per(&|r| r.gamble_wins as f64), used("shrine"), used("anvil"), used("dummy"), used("wardrum"),
         if opts.skip.is_empty() { String::new() } else {
             format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
         });

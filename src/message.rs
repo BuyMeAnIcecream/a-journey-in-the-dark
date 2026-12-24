@@ -36,7 +36,8 @@ pub struct GameMessage {
     pub target_pos: Option<[usize; 2]>,
     /// What an item did, for the client to show: "burn", "bleed", "blast", "zap", "thorns",
     /// "ignite", "frost", "spilled", "canary", "heal", "item", "wake", "aggro" (a monster pulled a
-    /// dwarf into a fight), "crumble" (a wall punched through, at the wall) or "snip" (a hollow bush cut through). On a blow, "landing"
+    /// dwarf into a fight), "drum" (a wardrum beaten, at the drum), "crumble" (a wall punched
+    /// through, at the wall) or "snip" (a hollow bush cut through). On a blow, "landing"
     /// (a toss's landing) or "ram" (a slam's charge) says it wasn't a swing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
@@ -210,7 +211,7 @@ pub enum PlayerCommand {
     /// Let the moment pass without moving (space): your action for the round in a fight
     Wait { #[serde(default)] exploring: bool },
     /// Use room feature number `feature` (its index in the update's `features`), standing next
-    /// to it: buy or trade for its item `slot`, pull the gambling machine, pray at the shrine
+    /// to it: buy or trade for its item `slot`, pull the gambling machine, pray at the shrine, beat the wardrum
     UseFeature { feature: usize, #[serde(default)] slot: usize },
     /// Throw whoever stands next to you (a dwarf before a monster) at the biggest crowd of
     /// monsters in reach (see `GameState::toss`)

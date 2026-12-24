@@ -215,20 +215,23 @@ impl MapGenerator {
         dwarves: &[(usize, usize)],
         id_prefix: &str,
     ) -> Vec<Entity> {
-        let templates = Self::monster_templates(registry, level_config);
-        if templates.is_empty() {
-            return Vec::new();
-        }
         let far = |&(x, y): &(usize, usize)| dwarves.iter().all(|&(dx, dy)| x.abs_diff(dx).max(y.abs_diff(dy)) > AGGRO_RANGE);
         let mut spots: Vec<(usize, usize)> = dungeon.rooms.iter()
             .flat_map(|room| room_floor(dungeon, room).collect::<Vec<_>>())
             .filter(|p| !taken.contains(p) && far(p))
             .collect();
+        spots.shuffle(&mut rand::thread_rng());
+        spots.truncate(count);
+        Self::monsters_at(registry, level_config, &spots, id_prefix)
+    }
+
+    /// A random monster the level allows on each of `spots`. None if it allows no monsters.
+    pub fn monsters_at(registry: &GameObjectRegistry, level_config: Option<&LevelConfig>, spots: &[(usize, usize)], id_prefix: &str) -> Vec<Entity> {
+        let templates = Self::monster_templates(registry, level_config);
         let mut rng = rand::thread_rng();
-        spots.shuffle(&mut rng);
-        spots.into_iter().take(count).enumerate().map(|(i, (x, y))| {
-            let template = templates.choose(&mut rng).unwrap();
-            Entity::from_object(template, format!("{id_prefix}{i}"), x, y, EntityController::AI)
+        spots.iter().enumerate().filter_map(|(i, &(x, y))| {
+            let template = templates.choose(&mut rng)?;
+            Some(Entity::from_object(template, format!("{id_prefix}{i}"), x, y, EntityController::AI))
         }).collect()
     }
 

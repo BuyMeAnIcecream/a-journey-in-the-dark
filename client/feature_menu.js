@@ -1,9 +1,9 @@
 // The menu of a room feature: bump into a vending machine, a gambling machine, a shrine, an
-// anvil or a training dummy and it opens above it. A dummy's menu also shows the skill it
+// anvil, a training dummy or a wardrum and it opens above it. A dummy's menu also shows the skill it
 // teaches: its name and what it does, beside its icon. While it is open it takes over the keys
 // and the game waits for you:
 //   A / D (or Left / Right)   move the selector (a vending machine's items)
-//   Space (or Enter)          buy / pull / pray / trade / learn
+//   Space (or Enter)          buy / pull / pray / trade / learn / beat the drum
 //   Escape                    leave
 // What you can't do right now (too little gold, nothing to trade) is greyed out. Using a
 // feature doesn't use up your turn. With the menu closed, Space is Wait again (in a fight,
@@ -71,7 +71,7 @@
     }
 
     // The choices the open feature offers right now, each { objectId, text, colour, ok }:
-    // what's in the square (an item's sprite, or a "?"), the line under it, and whether you can
+    // what's in the square (an item's sprite, or its `mark`: a "?" unless it says otherwise), the line under it, and whether you can
     // pick it. `why` says what's missing when you can't.
     function choices(feature, me) {
         const gold = me ? me.gold || 0 : 0;
@@ -107,12 +107,14 @@
                     text: `-${feature.price}%`, colour: BLOOD,
                     ok: !!me && me.current_health > 1, why: 'too weak',
                 }];
+            case 'wardrum':
+                return [{ mark: '!', text: 'fight', colour: BLOOD, ok: !!me }];
             default:
                 return [];
         }
     }
 
-    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade', dummy: 'Learn' };
+    const VERBS = { shop: 'Buy', gamble: 'Pull', shrine: 'Pray', anvil: 'Trade', dummy: 'Learn', wardrum: 'Beat it' };
 
     // Called with every new game state: the menu closes once the feature is spent (by you or
     // anyone else), or if you died or are no longer next to it. Whatever we sent has been
@@ -344,10 +346,10 @@
         if (s) {
             ctx.drawImage(s.sheet, s.sx, s.sy, tile, tile, x + 1, y + 1, SLOT - 2, SLOT - 2);
         } else if (!choice.objectId) {
-            // A gamble or a blessing: you don't know what you'll get
+            // A gamble or a blessing: you don't know what you'll get. The drum's "!" is a warning
             ctx.font = `bold 20px ${FONT}`;
             ctx.fillStyle = choice.ok ? choice.colour : MUTED;
-            ctx.fillText('?', x + SLOT / 2, y + 7);
+            ctx.fillText(choice.mark || '?', x + SLOT / 2, y + 7);
         }
 
         ctx.font = `bold 10px ${FONT}`;
@@ -370,6 +372,7 @@
             shrine: `give ${feature.price}% of your max health for a random blessing`,
             anvil: 'takes a random item of yours',
             dummy: me && me.skill ? `in place of ${window.Skills.info(me.skill).name}` : 'your first skill',
+            wardrum: 'calls a group of monsters; what they carry is yours if you win',
         };
         return {
             verb: VERBS[feature.kind] || 'Use',
