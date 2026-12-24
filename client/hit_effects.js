@@ -23,7 +23,8 @@
 //
 // A dwarf punching through a cracked wall is a blow with nobody on the end of it: the dwarf
 // lunges, and as the fist lands the wall bursts into flying chips and grit, "CRUNCH" pops up and
-// the view gives a short jolt along the punch (shake()).
+// the view gives a short jolt along the punch (shake()). Cutting through a hollow bush plays the
+// same way, with leaves for chips and a "SNIP" (see WALL_BREAKS).
 //
 // A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
 // dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
@@ -50,7 +51,6 @@
     const FROST_MS = 500;
     const RUBBLE_MS = 700;
     const SHAKE_MS = 220;        // the view's jolt as a wall gives way
-    const SHAKE_PX = 2;
     // How each effect's words look. `plus`: a heal, shown as +N. `big`: a bigger word.
     const EFFECT_STYLE = {
         burn: { color: '#ff9a3c' },
@@ -69,7 +69,13 @@
         wake: { color: '#ffe680', big: true },
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
-        crumble: { color: '#e6bdb4' },  // a wall's CRUNCH, drawn with the punch
+    };
+    // What a wall does when a dwarf breaks through it, by the blow's effect: the colour of its
+    // word, what flies out of it (`flutter`: it drifts down like leaves rather than dropping
+    // like stone), the cloud behind that, and how hard the view jolts, in game pixels
+    const WALL_BREAKS = {
+        crumble: { word: '#e6bdb4', chips: ['#e6bdb4', '#a6667e', '#a6667e'], count: 10, cloud: '#b8b0a0', shake: 2 },
+        snip: { word: '#e2b27c', chips: ['#e2b27c', '#cc8e40', '#a8682a', '#cc8e40', '#6e3e1e'], count: 18, flutter: true, shake: 1 },
     };
 
     const STONE_LIFT_PX = 6;     // how high a thrown stone arcs
@@ -145,7 +151,7 @@
                 crit: m.is_crit === true,
                 died: m.target_died === true,
                 spilled: m.effect === 'spilled',
-                wall: m.effect === 'crumble',
+                wall: WALL_BREAKS[m.effect] || null,
                 floatText: m.float_text || null,
                 start: scheduled ? scheduled.start : landing ? landingAt : start,
                 // A throw: where the stone flies from, and how long it's in the air
@@ -341,7 +347,7 @@
                 ctx.stroke();
             }
 
-            if (b.wall && u0 < RUBBLE_MS) drawRubble(ctx, cx, cy, tile, u0 / RUBBLE_MS);
+            if (b.wall && u0 < RUBBLE_MS) drawRubble(ctx, cx, cy, tile, u0 / RUBBLE_MS, b.wall);
 
             // Dust where a killed character stood
             if (b.died && u0 < PUFF_MS) {
@@ -362,22 +368,29 @@
         drawEffects(ctx, toScreen, tile, t);
     }
 
-    // Chips of stone flying out of a broken wall and falling, with a cloud of grit. `u` runs
-    // from 0 to 1 over the burst.
-    function drawRubble(ctx, cx, cy, tile, u) {
+    // Bits of a broken wall flying out of it and falling, stone chips in a cloud of grit or
+    // leaves. `u` runs from 0 to 1 over the burst; `look` is one of WALL_BREAKS.
+    function drawRubble(ctx, cx, cy, tile, u, look) {
         ctx.globalAlpha = 1 - u;
-        for (let i = 0; i < 10; i++) {
-            const a = (i / 10) * Math.PI * 2 + 0.3;
-            const r = 3 + u * tile * 0.7;
-            ctx.fillStyle = i % 3 ? '#a6667e' : '#e6bdb4';
+        for (let i = 0; i < look.count; i++) {
+            const a = (i / look.count) * Math.PI * 2 + 0.3;
+            const r = 3 + (look.flutter ? Math.sqrt(u) * (0.5 + (i % 3) * 0.2) : u * 0.7) * tile;
+            const sway = look.flutter ? Math.sin(u * 9 + i) * 3 : 0;
+            ctx.fillStyle = look.chips[i % look.chips.length];
             const s = i % 2 ? 3 : 2;
-            ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
+            ctx.fillRect(Math.round(cx + Math.cos(a) * r + sway), Math.round(cy + Math.sin(a) * r * 0.6 + u * u * 10), s, s);
         }
+        if (!look.cloud) return;
         ctx.globalAlpha = 0.5 * (1 - u);
-        ctx.fillStyle = '#b8b0a0';
+        ctx.fillStyle = look.cloud;
         ctx.beginPath();
         ctx.arc(cx, cy, 5 + u * tile * 0.5, 0, Math.PI * 2);
         ctx.fill();
+    }
+
+    // Whether message `m` is a dwarf breaking through a wall
+    function breaksWall(m) {
+        return m.effect in WALL_BREAKS;
     }
 
     // How far to jolt the whole view right now, in whole game pixels: a wall giving way under a
@@ -389,7 +402,7 @@
             if (!b.wall || !seen(b.pos.x, b.pos.y)) continue;
             const u = (t - contactTime(b)) / SHAKE_MS;
             if (u < 0 || u >= 1) continue;
-            const swing = Math.sin(u * Math.PI * 7) * SHAKE_PX * (1 - u);
+            const swing = Math.sin(u * Math.PI * 7) * b.wall.shake * (1 - u);
             jolt.dx += Math.round(swing * (b.dir.x || 0.5));
             jolt.dy += Math.round(swing * (b.dir.y || 0.5));
         }
@@ -523,7 +536,7 @@
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
             const words = b.floatText || (b.crit ? `${b.damage}!` : `${b.damage}`);
-            const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? EFFECT_STYLE.crumble.color : '#ffffff';
+            const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? b.wall.word : '#ffffff';
             outlined(words, snap(x + tile / 2), snap(y + 4 - rise), color);
             ctx.restore();
         }
@@ -643,5 +656,5 @@
         onBlow = fn;
     }
 
-    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, shake, wallStanding, drawOverlays, drawText, whiteSprite, setOnBlow };
+    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, shake, breaksWall, wallStanding, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();

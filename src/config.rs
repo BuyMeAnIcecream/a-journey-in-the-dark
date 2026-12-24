@@ -116,6 +116,19 @@ pub struct Location {
     pub wall_shadow: String,
     pub crack_face: String,
     pub crack_top: String,
+    /// The ragged sides of a wall that doesn't end at its square's border, like a hedge, whose
+    /// leaves stick out over the floor: each side of its top, then the two ends of its face.
+    /// Each is drawn half on the wall and half on the square beside it (`client/hedges.js`).
+    /// A place has these or the rims.
+    pub edge_north: String,
+    pub edge_south: String,
+    pub edge_west: String,
+    pub edge_east: String,
+    pub face_edge_west: String,
+    pub face_edge_east: String,
+    /// How a cracked wall gives way: "crumble" is stone, punched to bits (what it does when
+    /// left out); "snip" is a hollow bush, cut open in a burst of leaves
+    pub crack_effect: String,
     /// Grows along the room walls, and the smaller growth scattered round it (as much as its
     /// own `scatter_percent`)
     pub fungus: String,

@@ -424,6 +424,7 @@ function render() {
     drawTiles(ctx);
     drawDecor(ctx);
     drawWallShadows(ctx);
+    window.Hedges.draw(ctx, currentLocation(), lastViewport, wallSide, drawPiece);
     // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
     // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
     if (gameState.stairs_position) {
@@ -470,7 +471,7 @@ function tileAt(x, y) {
 let sealedAlcove = null;  // { wall: [x, y], squares: Map "x,y" -> old tile }
 
 function noticeWallPunched(previousState) {
-    const punch = gameState.messages.find(m => m.effect === 'crumble' && m.target_pos);
+    const punch = gameState.messages.find(m => window.HitEffects.breaksWall(m) && m.target_pos);
     if (!punch || !previousState || !previousState.map || previousState.map_version !== gameState.map_version) return;
     const squares = new Map();
     gameState.map.forEach((row, y) => row.forEach((tile, x) => {
@@ -541,16 +542,26 @@ function drawWallShadows(ctx) {
     }
 }
 
-// We look at the map from above and a little from the south. A wall with a room south of it
-// shows its front face; any other wall beside a room shows its top. Solid rock away from the
-// rooms stays black, so the rooms stand out.
+// What shows of the wall on (x, y). We look at the map from above and a little from the south:
+// a wall with a room south of it shows its 'face'; any other wall beside a room shows its 'top'.
+// Solid rock away from the rooms stays black (null, like floor), so the rooms stand out. A hedge
+// is a bush, not a cliff, so its top shows behind its face too.
+function wallSide(x, y) {
+    if (!isRock(x, y)) return null;
+    if (!isRock(x, y + 1)) return 'face';
+    if (besideRoom(x, y)) return 'top';
+    const behindFace = window.Hedges.has(currentLocation()) && [-1, 0, 1].some(dx => !isRock(x + dx, y + 2));
+    return behindFace ? 'top' : null;
+}
+
 // A cracked wall is drawn whole, crack and all, so its crack follows its own joints.
 function drawWall(ctx, tile, x, y) {
     const cracked = isCracked(x, y) || (sealedAlcove && sealedAlcove.wall[0] === x && sealedAlcove.wall[1] === y);
     const place = currentLocation();
-    if (!isRock(x, y + 1)) drawPiece(ctx, cracked ? place.crack_face : place.wall_face, x, y);
-    else if (besideRoom(x, y)) drawPiece(ctx, cracked ? place.crack_top : tile.tile_id, x, y);
-    else return;
+    const side = wallSide(x, y);
+    if (!side) return;
+    if (side === 'face') drawPiece(ctx, cracked ? place.crack_face : place.wall_face, x, y);
+    else drawPiece(ctx, cracked ? place.crack_top : tile.tile_id, x, y);
     drawWallRims(ctx, place, x, y);
 }
 
@@ -1186,7 +1197,7 @@ function isPlayerId(id) {
 
 // The sound of one blow, played as it lands (HitEffects calls this as it queues the blow)
 function blowSound(m) {
-    if (m.effect === 'crumble') return 'crumble';
+    if (window.HitEffects.breaksWall(m)) return m.effect;
     const onDwarf = isPlayerId(m.target_id);
     if (m.target_died) return onDwarf ? 'death' : 'kill';
     if (m.is_crit) return 'crit';
@@ -1303,6 +1314,8 @@ function noticeFightStart() {
 // The sprite sheets this update needs. The map only changes with map_version and map_edits,
 // so its sheets are only looked up once per change (once the config is in: before that every
 // tile looks like it's on the default sheet).
+const WALL_PIECES = ['wall_face', 'wall_rim_north', 'wall_rim_west', 'wall_rim_east', 'wall_shadow', 'crack_face', 'crack_top',
+    'edge_north', 'edge_south', 'edge_west', 'edge_east', 'face_edge_west', 'face_edge_east'];
 let mapSheets = { version: null, names: new Set() };
 function spriteSheetsFor(state) {
     const version = `${state.map_version}.${state.map_edits}`;
@@ -1316,8 +1329,8 @@ function spriteSheetsFor(state) {
     const names = new Set(mapSheets.names);
     names.add(getSpriteInfo('stairs').sprite_sheet);
     const place = currentLocation();
-    for (const piece of [place.wall_face, place.wall_rim_north, place.wall_rim_west, place.wall_rim_east, place.wall_shadow, place.crack_face, place.crack_top]) {
-        if (piece) names.add(getSpriteInfo(piece).sprite_sheet);
+    for (const piece of WALL_PIECES) {
+        if (place[piece]) names.add(getSpriteInfo(place[piece]).sprite_sheet);
     }
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);

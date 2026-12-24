@@ -1,5 +1,6 @@
 //! A test room for trying the room features by hand and for seeing every sprite in the game
-//! in place. Start the server with `SANDBOX=1` and every new game opens in one hall with every
+//! in place. Start the server with `SANDBOX=1` (or `SANDBOX=garden`, to build it in that
+//! location) and every new game opens in one hall with every
 //! kind of feature and chest, every monster, consumable, item and piece of decor in the config,
 //! a passage with a sealed alcove off each side of it, and each dwarf arrives with gold and
 //! items to spend. The monsters stand still to be looked at.
@@ -64,9 +65,15 @@ const GOLD_AMOUNTS: [u32; 3] = [1, 3, 5];
 const MIMIC_ID: &str = "mimic";
 
 impl GameState {
-    /// A game that starts in the test room instead of depth 1's map.
-    pub fn sandbox(config: &GameConfig) -> Self {
+    /// A game that starts in the test room instead of depth 1's map. The room is built in
+    /// `place`, a location's id, or where depth 1 is when no location is called that.
+    pub fn sandbox(config: &GameConfig, place: &str) -> Self {
         let mut game = Self::from_config(config);
+        if config.locations.iter().any(|l| l.id == place) {
+            if let Some(first) = game.levels.iter_mut().find(|l| l.level_number == 1) {
+                first.location = place.to_string();
+            }
+        }
         game.sandbox = true;
         game.build_sandbox_room(&config.game_objects);
         game
