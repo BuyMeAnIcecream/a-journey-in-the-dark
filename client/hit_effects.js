@@ -26,6 +26,8 @@
 // the view gives a short jolt along the punch (shake()). Cutting through a hollow bush plays the
 // same way, with leaves for chips and a "SNIP" (see WALL_BREAKS).
 //
+// Beating a wardrum pops "BOOM" over it and rolls two rings of sound out across the room.
+//
 // A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
 // dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
 (function () {
@@ -50,6 +52,7 @@
     const BOLT_MS = 220;
     const FROST_MS = 500;
     const RUBBLE_MS = 700;
+    const DRUM_MS = 900;         // a wardrum's two rings of sound rolling out
     const SHAKE_MS = 220;        // the view's jolt as a wall gives way
     // How each effect's words look. `plus`: a heal, shown as +N. `big`: a bigger word.
     const EFFECT_STYLE = {
@@ -69,6 +72,7 @@
         wake: { color: '#ffe680', big: true },
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
+        drum: { color: '#ff4a1c', big: true },
     };
     // What a wall does when a dwarf breaks through it, by the blow's effect: the colour of its
     // word, what flies out of it (`flutter`: it drifts down like leaves rather than dropping
@@ -415,7 +419,7 @@
     }
 
     // The pictures that go with item effects: a blast's ring, a lightning bolt, a ring of frost,
-    // canary feathers, and dust where item damage killed
+    // a drum's rings of sound, canary feathers, and dust where item damage killed
     function drawEffects(ctx, toScreen, tile, t) {
         for (const e of effects) {
             const u0 = t - e.start;
@@ -467,6 +471,18 @@
                     const r = 6 + u * tile * 1.3;
                     ctx.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r) - 1, 2, 2);
                 }
+            } else if (e.kind === 'drum' && u0 < DRUM_MS) {
+                // One ring a stroke, the second close behind, out to where the monsters come from
+                ctx.strokeStyle = '#ffb54a';
+                ctx.lineWidth = 2;
+                for (const behind of [0, 0.3]) {
+                    const u = (u0 / DRUM_MS - behind) / 0.7;
+                    if (u < 0 || u > 1) continue;
+                    ctx.globalAlpha = 1 - u;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 8 + u * tile * 4, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
             } else if (e.kind === 'canary' && u0 < LEVEL_MS) {
                 // Yellow feathers drifting down
                 const u = u0 / LEVEL_MS;
@@ -510,8 +526,9 @@
     }
 
     // Damage numbers, "LEVEL UP" and gold pickups. Drawn on the UI canvas, which sits above
-    // the lighting, so the dark never dims them.
-    function drawText(ctx, toScreen, tile, t = now()) {
+    // the lighting, so the dark never dims them. `headRise(id)` is how far a character's head is
+    // above its square: what is about it starts from there.
+    function drawText(ctx, toScreen, tile, headRise, t = now()) {
         const scale = ctx.getTransform().a || 1;
         const snap = v => Math.round(v * scale) / scale;  // whole screen pixels: no shimmer
         const outlined = (text, x, y, fill) => {
@@ -537,7 +554,7 @@
             ctx.textBaseline = 'bottom';
             const words = b.floatText || (b.crit ? `${b.damage}!` : `${b.damage}`);
             const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? b.wall.word : '#ffffff';
-            outlined(words, snap(x + tile / 2), snap(y + 4 - rise), color);
+            outlined(words, snap(x + tile / 2), snap(y + 4 - rise - headRise(b.targetId)), color);
             ctx.restore();
         }
 
@@ -547,7 +564,7 @@
             if (u0 < 0 || u0 >= EFFECT_MS || !e.text) continue;
             const u = u0 / EFFECT_MS;
             const rise = 14 * Math.sin(u * Math.PI / 2);
-            const spot = wordSpot(e, toScreen, tile, rise);
+            const spot = wordSpot(e, toScreen, tile, rise + headRise(e.targetId));
             if (!spot) continue;
             ctx.save();
             ctx.globalAlpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
@@ -640,15 +657,16 @@
 
     // A white copy of a sprite, for the hit flash (one small canvas, reused)
     const flashCanvas = document.createElement('canvas');
-    function whiteSprite(sheet, sx, sy, size, alpha) {
-        flashCanvas.width = flashCanvas.height = size;
+    function whiteSprite(sheet, sx, sy, w, h, alpha) {
+        flashCanvas.width = w;
+        flashCanvas.height = h;
         const f = flashCanvas.getContext('2d');
         f.imageSmoothingEnabled = false;
-        f.clearRect(0, 0, size, size);
-        f.drawImage(sheet, sx, sy, size, size, 0, 0, size, size);
+        f.clearRect(0, 0, w, h);
+        f.drawImage(sheet, sx, sy, w, h, 0, 0, w, h);
         f.globalCompositeOperation = 'source-atop';
         f.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-        f.fillRect(0, 0, size, size);
+        f.fillRect(0, 0, w, h);
         return flashCanvas;
     }
 

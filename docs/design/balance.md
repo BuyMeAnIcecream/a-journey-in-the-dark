@@ -643,3 +643,21 @@ The last one is in the config. Measured again after the training dummy started g
 up: solo 10.4% (± 0.9) before, 11.3% (± 1.0) after; two dwarves (3,000 runs) 17.2% (± 1.4)
 before, 16.1% (± 1.3) after. Deaths move from depth 1 to depth 3, where the Warchief's Hall
 is now the hardest stretch rather than the rat-padded one.
+
+## Wardrums, December 2026
+
+A wardrum calls three of the depth's monsters (more for two dwarves) and pays nothing itself:
+the gold is what they drop. The bot beats one when it has enough health left, so the threshold
+stands in for how bold a player is. 8,000 runs each; wins are ± 0.7 solo:
+
+| Beats a drum | Solo wins | Drums a run | Gold a run | Two dwarves win | Drums a run | Gold a run |
+|---|---|---|---|---|---|---|
+| Never | 10.8% | 0 | 74 | 13.1% | 0 | 165 |
+| At 75% health or more | 10.0% | 0.07 | 74 | 12.8% | 0.24 | 167 |
+| **At 60% or more (the bot's rule)** | **9.8%** | 0.33 | 75 | **11.4%** | 0.57 | 168 |
+| At 40% or more | 9.3% | 0.49 | 77 | 10.7% | 0.76 | 170 |
+
+A drum is a gamble that costs more runs than it saves, for a little more gold. The bot only
+looks at its health before it drums, so a careful player should do better than this. More
+`wardrum_monsters` means more gold and more risk; to make it pay better for the same risk,
+raise what monsters drop.

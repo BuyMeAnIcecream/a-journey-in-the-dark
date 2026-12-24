@@ -1,7 +1,7 @@
 # Rooms
 
 Status: implemented (December 2026): the vending machine, gambling machine, shrine, anvil,
-training dummy and mimic.
+training dummy, wardrum and mimic.
 
 Rooms used to hold only monsters, chests and, in half the dungeons, one vending machine.
 Now most rooms have a **feature**: something to use that turns gold or health into items or
@@ -12,10 +12,10 @@ copies, see [items.md](items.md)).
 ## Where they stand
 
 - **85% of rooms get one feature** (`percent` in `[room_features]`), its kind picked by weight:
-  vending machines and gambling machines 2 each, anvils, training dummies and shrines 1 each
-  (`shop_weight`, `gamble_weight`, `anvil_weight`, `dummy_weight`, `shrine_weight`), so about
-  one feature in seven is an anvil, one a dummy and one a shrine: under one of each a depth,
-  and two on the same depth only now and then. A weight of 0 leaves a kind out. A room never has two.
+  vending machines and gambling machines 2 each, anvils, training dummies, shrines and wardrums
+  1 each (`shop_weight`, `gamble_weight`, `anvil_weight`, `dummy_weight`, `shrine_weight`,
+  `wardrum_weight`), so about one feature in eight is an anvil, one a dummy, one a shrine and one
+  a wardrum: under one of each a depth, and two on the same depth only now and then. A weight of 0 leaves a kind out. A room never has two.
   Each dwarf after the first brings 50% more vending machines (`extra_shops_percent` in
   `[party]`), in rooms without a feature: about one a depth has one free, so it's usually one
   more at most. Chests are placed apart from this, so a room can
@@ -27,7 +27,7 @@ copies, see [items.md](items.md)).
 - Features are solid: monsters walk around them. A vending machine's square opens up once it
   has sold its item (the item drops onto it).
 - Each kind is a GameObject whose `object_type` names it: `shop`, `gamble`, `shrine`, `anvil`,
-  `dummy`.
+  `dummy`, `wardrum`.
   A kind the config has no object for never turns up.
 
 ## Using one
@@ -46,6 +46,7 @@ update's `features`. The server checks you're next to it and can pay.
 | Shrine | Pray | health worth 40% of your max health, never your last point | once, for the whole party |
 | Anvil | Trade for its one item | one random item of yours | as often as you have items |
 | Training dummy | Learn its one skill, in place of yours | 20 gold (`dummy_price`) | once, for the whole party |
+| Wardrum | Call a group of monsters to a fight | nothing but the fight | once, for the whole party |
 
 ### Gambling machine
 
@@ -86,6 +87,20 @@ beside a card with its name and `description`. Learning it replaces the skill yo
 has one at a time. It won't sell you the skill you already have. It teaches once: the first
 dwarf to learn uses it up for everyone, and it stays in the room, dimmed, and can be walked
 over like an opened chest. In co-op, decide who gets it before someone bumps it. The skills themselves are in [skills.md](skills.md).
+
+### Wardrum
+
+Feeling rich in health and poor in gold? Beat the drum and three monsters (`wardrum_monsters`)
+answer it. They are picked at random from the depth's `allowed_monsters` and are the same ones
+you'd meet there anyway: the same health, blows, gold, potions and XP. **The drum pays nothing
+itself**; the money is in their pockets, so you earn it by winning. A bigger party gets a bigger
+group, by the same share as the rest of the depth (`extra_monsters_percent`), each as tough as
+the depth's others.
+
+They turn up wide awake on free floor within 5 squares of the drummer, at least 3 squares from
+every dwarf when there's room (never right next to one) and never behind a wall. The fight is on
+at once and the first move is yours. If there's nowhere for anyone to stand, nothing happens and
+the drum isn't used up. After one beating it's dimmed and can be walked over.
 
 ## Mimics
 

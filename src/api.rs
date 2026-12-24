@@ -150,7 +150,7 @@ pub struct GameUpdate {
     pub entities: Vec<EntityData>,  // All entities (player + AI)
     pub consumables: Vec<ConsumableData>,  // All consumables on the map
     pub chests: Vec<ChestData>,  // All chests on the map
-    /// Vending machines, gambling machines, shrines and anvils: where, which kind, what they
+    /// Vending machines, gambling machines, shrines, anvils, dummies and wardrums: where, which kind, what they
     /// offer, a gambling machine's next price, and whether they're spent. A client names one
     /// by its index here.
     #[serde(default)]

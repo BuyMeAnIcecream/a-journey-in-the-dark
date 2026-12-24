@@ -143,8 +143,8 @@ impl GameObjectSchema {
                 field_type: "Option<u32>".to_string(),
                 optional: true,
                 default: Some("1".to_string()),
-                show_for_types: vec!["decor".to_string()],
-                label: Some("Squares across (a monument)".to_string()),
+                show_for_types: vec!["decor".to_string(), "character".to_string()],
+                label: Some("Squares across (a monument, or a big monster's picture)".to_string()),
             },
             FieldSchema {
                 name: "depth".to_string(),
@@ -159,8 +159,8 @@ impl GameObjectSchema {
                 field_type: "Option<u32>".to_string(),
                 optional: true,
                 default: Some("1".to_string()),
-                show_for_types: vec!["decor".to_string()],
-                label: Some("Squares tall its picture is (a monument)".to_string()),
+                show_for_types: vec!["decor".to_string(), "character".to_string()],
+                label: Some("Squares tall its picture is (a monument, a big monster)".to_string()),
             },
             FieldSchema {
                 name: "scatter_percent".to_string(),

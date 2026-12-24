@@ -72,7 +72,7 @@ pub struct GameState {
     pub entities: Vec<Entity>,
     pub consumables: Vec<Consumable>,
     pub chests: Vec<Chest>,
-    /// Vending machines, gambling machines, shrines and anvils: most rooms have one. A feature's
+    /// Vending machines, shrines, wardrums and the rest: most rooms have one. A feature's
     /// index here is how a client names it.
     pub features: Vec<Feature>,
     pub tile_registry: TileRegistry,
@@ -2624,6 +2624,97 @@ mod tests {
         assert!(!g.features[0].spent);
     }
 
+    /// A hall with "a" at (10, 2) next to a wardrum (feature 0), on depth `depth` of the real game
+    fn at_a_wardrum(depth: u32) -> GameState {
+        let mut g = game_on_depths();
+        g.add_player("a".into());
+        while g.level < depth {
+            g.descend(None);
+        }
+        hall(&mut g, &[("a", 10, 2)]);
+        g.add_feature(FeatureKind::Wardrum, 11, 2).expect("the config has a wardrum");
+        g
+    }
+
+    #[test]
+    fn beating_a_wardrum_starts_a_fight_with_a_group_of_the_depths_own_monsters() {
+        for depth in 1..=3 {
+            let mut g = at_a_wardrum(depth);
+            let allowed = g.level_config(depth).unwrap().allowed_monsters.clone();
+            assert!(!g.in_fight("a"));
+            let messages = g.handle_command(&use_feature(0, 0), "a");
+            let came = monsters(&g);
+            assert_eq!(came.len(), g.room_features.wardrum_monsters);
+            assert!(came.iter().all(|m| allowed.contains(&m.object_id) && !m.asleep), "{came:?}");
+            assert!(came.iter().all(|m| m.x.abs_diff(10).max(m.y.abs_diff(2)) >= 3), "nobody lands on top of the dwarf");
+            assert!(g.in_fight("a"), "the fight is on at once");
+            assert!(!g.players_acted_this_turn.contains("a"), "and the first move is the dwarf's");
+            assert_eq!(messages[0].effect.as_deref(), Some("drum"));
+            assert_eq!(spotted(&messages).len(), came.len(), "a ! over each of them");
+        }
+    }
+
+    #[test]
+    fn a_wardrum_pays_nothing_itself_and_its_monsters_carry_what_they_always_do() {
+        let mut g = at_a_wardrum(1);
+        g.levels[0].allowed_monsters = vec!["orc".into()];  // a rat's pockets can be empty
+        g.handle_command(&use_feature(0, 0), "a");
+        assert!(g.consumables.is_empty(), "no loot appears with the monsters");
+        assert_eq!(player(&g, "a").gold, 0);
+        assert!(monsters(&g).iter().all(|m| m.max_health == own_health(&g, m)), "the same ones a dwarf meets anywhere");
+
+        // One at a time onto the beaten drum's square, for a blow that kills
+        let ids: Vec<String> = monsters(&g).iter().map(|m| m.id.clone()).collect();
+        for m in g.entities.iter_mut().filter(|e| e.controller == EntityController::AI) {
+            m.speed = 0;
+        }
+        for (killed, id) in ids.iter().enumerate() {
+            let m = g.entities.iter_mut().find(|e| e.id == *id).unwrap();
+            (m.x, m.y, m.current_health) = (11, 2, 1);
+            g.handle_command(&cmd("move_right"), "a");
+            assert_eq!(g.run.kills as usize, killed + 1);
+            let piles = g.consumables.iter().filter(|c| c.object_id == "gold").count();
+            assert_eq!(piles, killed + 1, "it leaves its gold to pick up");
+        }
+    }
+
+    #[test]
+    fn a_wardrum_can_be_beaten_once_and_walked_over_after() {
+        let mut g = at_a_wardrum(1);
+        g.handle_command(&use_feature(0, 0), "a");
+        let came = monsters(&g).len();
+        assert!(g.features[0].spent);
+        assert!(g.dungeon.is_walkable(11, 2));
+        g.handle_command(&use_feature(0, 0), "a");
+        assert_eq!(monsters(&g).len(), came, "nobody comes a second time");
+    }
+
+    #[test]
+    fn a_bigger_party_beating_a_wardrum_gets_a_bigger_tougher_group() {
+        let mut g = at_a_wardrum(1);
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 10, 2), ("b", 9, 2)]);
+        g.add_feature(FeatureKind::Wardrum, 11, 2);
+        g.handle_command(&use_feature(0, 0), "a");
+        let came = monsters(&g);
+        assert_eq!(came.len(), g.party_scaling.monsters(g.room_features.wardrum_monsters, 2));
+        assert!(came.len() > g.room_features.wardrum_monsters);
+        assert!(came.iter().all(|m| m.max_health == scale(own_health(&g, m), g.party_scaling.health_percent(2), 100)));
+    }
+
+    #[test]
+    fn a_wardrum_with_no_room_for_anyone_to_come_stays_unbeaten() {
+        let mut g = at_a_wardrum(1);
+        for y in 1..=3 {
+            g.dungeon.tiles[y][8].walkable = false;
+            g.dungeon.tiles[y][12].walkable = false;
+        }
+        g.dungeon.tiles[1][11].walkable = false;
+        g.dungeon.tiles[3][11].walkable = false;
+        assert!(g.handle_command(&use_feature(0, 0), "a").is_empty());
+        assert!(!g.features[0].spent && monsters(&g).is_empty(), "nothing appears behind the walls either");
+    }
+
     #[test]
     fn the_anvil_trades_a_random_item_of_yours_for_the_one_you_pick() {
         let (mut g, _) = at_a(FeatureKind::Anvil, 0);
@@ -2951,6 +3042,36 @@ mod tests {
             for id in &level.allowed_monsters {
                 let monster = config.game_objects.iter().find(|o| &o.id == id);
                 assert!(monster.is_some_and(|o| o.monster == Some(true)), "depth {} allows {id}, which is no monster", level.level_number);
+            }
+        }
+    }
+
+    #[test]
+    fn a_monster_with_a_big_picture_still_takes_up_one_square() {
+        let mut g = game();
+        g.add_player("a".into());
+        let (x, y) = park_below_wall(&mut g, "a");
+        let tree = g.object_registry.get_object("corrupt_tree").expect("the garden's tree").clone();
+        assert!(tree.width > Some(1) && tree.height > Some(1), "its picture is bigger than its square");
+        g.monsters_on_show = true;  // it stands still
+        g.entities.push(Entity::from_object(&tree, "tree".into(), x, y + 2, EntityController::AI));
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (x, y + 1), "the square its picture rises over is free to stand on");
+        g.handle_command(&cmd("move_down"), "a");
+        assert_eq!(pos(&g, "a"), (x, y + 1), "the one it stands on isn't: that's a blow");
+        assert!(g.entities.iter().any(|e| e.id == "tree" && e.current_health < e.max_health));
+    }
+
+    #[test]
+    fn every_monsters_whole_picture_is_on_its_sheet() {
+        let config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        for o in config.game_objects.iter().filter(|o| o.monster == Some(true)) {
+            let sheet = o.sprite_sheet.as_deref().unwrap_or("dungeon.png");
+            let png = std::fs::read(format!("assets/{sheet}")).unwrap_or_else(|_| panic!("{} needs {sheet}", o.id));
+            // A PNG says its size at the start: width, then height
+            let squares = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) / 32;
+            for s in o.get_sprites_vec() {
+                assert!(s.x + o.width.unwrap_or(1) <= squares(16) && s.y + o.height.unwrap_or(1) <= squares(20), "{} runs off {sheet}", o.id);
             }
         }
     }

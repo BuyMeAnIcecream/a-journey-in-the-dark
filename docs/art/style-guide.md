@@ -113,8 +113,8 @@ and warm, just before the leaves fall; one look and one set of colours for all t
 that it's drawn in the same style as the halls; the thick, leafy golden hedges for walls; and
 the four monsters below, with the look they have in `art/garden-monsters-draft.png`. The story,
 the exact colours and the numbers are proposals until we've seen a mock room in the game.
-The hedges are drawn (`tools/draw_garden.py`; `SANDBOX=garden` shows them, on the halls' floor
-for now); the rest isn't in the game yet. The concept art is `art/garden-*-concept.png`, with
+The hedges are drawn (`tools/draw_garden.py`) and the monsters are in the game, standing still:
+`SANDBOX=garden` shows both, on the halls' floor for now. The rest isn't in the game yet. The concept art is `art/garden-*-concept.png`, with
 its prompts beside it.
 
 In one sentence: a dwarf king once saw an English garden and ordered one for downstairs, and
@@ -300,13 +300,11 @@ the ent. Nobody has told it there's no moon down here.
 
 ### Before drawing the full set
 
-1. The game draws every monster exactly one square big, and these are up to 36 art pixels wide.
-   Monsters need a size of their own first, the way monuments have one.
-2. Mock one room in the real game: hedges, paving, a tree, a coin, a chest, a dwarf in each
-   cloak, and all four monsters as plain blocks of colour.
-3. Check that the coin, the chest and the three marked squares are the first things you see,
+1. Mock one room in the real game: hedges, paving, a tree, a coin, a chest, a dwarf in each
+   cloak, and all four monsters.
+2. Check that the coin, the chest and the three marked squares are the first things you see,
    on a phone too.
-4. Then settle the colours, give the garden its own palette file for the cut tools (they snap
+3. Then settle the colours, give the garden its own palette file for the cut tools (they snap
    everything to the halls' `art/palette.txt` today) and write its version of the prompt block,
    which describes only the halls.
 

@@ -172,9 +172,10 @@
       "optional": true,
       "default": "1",
       "show_for_types": [
-        "decor"
+        "decor",
+        "character"
       ],
-      "label": "Squares across (a monument)"
+      "label": "Squares across (a monument, or a big monster's picture)"
     },
     {
       "name": "depth",
@@ -192,9 +193,10 @@
       "optional": true,
       "default": "1",
       "show_for_types": [
-        "decor"
+        "decor",
+        "character"
       ],
-      "label": "Squares tall its picture is (a monument)"
+      "label": "Squares tall its picture is (a monument, a big monster)"
     },
     {
       "name": "scatter_percent",
