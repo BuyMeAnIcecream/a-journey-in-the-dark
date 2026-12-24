@@ -1,5 +1,5 @@
 //! What stands in the rooms: the features (vending machine, gambling machine, shrine, anvil,
-//! training dummy) and the mimics hiding among the chests. See docs/design/rooms.md.
+//! training dummy, wardrum) and the mimics hiding among the chests. See docs/design/rooms.md.
 
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -10,6 +10,8 @@ use crate::entity::{speed_from_config, Entity, EntityController, Skill, MAX_SPEE
 use crate::feature::{Feature, FeatureKind, OfferItem};
 use crate::game_object::GameObject;
 use crate::items;
+use crate::ai::AGGRO_RANGE;
+use crate::map_generator::MapGenerator;
 use crate::message::GameMessage;
 
 /// What a shrine can bless you with; you get one at random.
@@ -119,7 +121,7 @@ impl GameState {
                 .filter(|o| Skill::from_id(&o.id).is_some())
                 .map(|o| OfferItem { object_id: o.id.clone(), price: rf.dummy_price })
                 .into_iter().collect(),
-            FeatureKind::Gamble | FeatureKind::Shrine => Vec::new(),
+            FeatureKind::Gamble | FeatureKind::Shrine | FeatureKind::Wardrum => Vec::new(),
         };
         if kind.has_offer() && items.is_empty() {
             return None;
@@ -127,7 +129,7 @@ impl GameState {
         let price = match kind {
             FeatureKind::Gamble => self.room_features.gamble_first_price,
             FeatureKind::Shrine => self.room_features.shrine_sacrifice_percent,
-            FeatureKind::Shop | FeatureKind::Anvil | FeatureKind::Dummy => 0,
+            FeatureKind::Shop | FeatureKind::Anvil | FeatureKind::Dummy | FeatureKind::Wardrum => 0,
         };
         self.dungeon.blocked.insert((x, y));
         self.features.push(Feature {
@@ -177,6 +179,7 @@ impl GameState {
             FeatureKind::Shrine => self.pray(p, feature),
             FeatureKind::Anvil => self.trade(p, feature, slot),
             FeatureKind::Dummy => self.learn(p, feature, slot),
+            FeatureKind::Wardrum => self.beat_drum(p, feature),
         }
     }
 
@@ -301,6 +304,59 @@ impl GameState {
         let skill_name = self.object_name(&offer.object_id);
         let text = format!("{} paid the training dummy {} gold and learned {}", name, offer.price, skill_name);
         Some(self.feature_message(p, text, skill_name))
+    }
+
+    /// Player `p` beats wardrum `f`: a group of this depth's monsters turns up around them, wide
+    /// awake and as tough as the others on the depth for the party. They carry what they always
+    /// do; the drum itself pays nothing. It's used up for everyone. Nothing happens if there's
+    /// no room for anyone to come.
+    fn beat_drum(&mut self, p: usize, f: usize) -> Option<GameMessage> {
+        let count = self.party_scaling.monsters(self.room_features.wardrum_monsters, self.scaled_for_party);
+        let health = self.party_scaling.health_percent(self.scaled_for_party);
+        let mut squares = self.squares_to_answer_from(self.entities[p].x, self.entities[p].y);
+        squares.truncate(count);
+        let level_config = self.level_config(self.level);
+        let mut group = MapGenerator::monsters_at(&self.object_registry, level_config, &squares, &format!("drum{f}_"));
+        if group.is_empty() {
+            return None;
+        }
+        for m in &mut group {
+            m.max_health = scale(m.max_health, health, 100);
+            m.current_health = m.max_health;
+        }
+        self.entities.extend(group);
+        let (x, y) = self.spend(f);
+        let dwarf = &self.entities[p];
+        let name = dwarf.display_name(&self.object_registry);
+        let text = format!("{name} beats the wardrum. Something was waiting for the invitation.");
+        let mut msg = GameMessage::effect("drum", text, name, dwarf.id.clone(), [x, y]);
+        msg.float_text = Some("BOOM".into());
+        Some(msg)
+    }
+
+    /// Where the monsters a drum calls can turn up, in random order: free floor within a chase's
+    /// distance of the drummer at (x, y), so the fight is on at once, and joined to them by floor
+    /// that close, never behind a wall. Squares at least three from every dwarf come first, so
+    /// there's a moment to get ready; never right next to one.
+    fn squares_to_answer_from(&self, x: usize, y: usize) -> Vec<(usize, usize)> {
+        let away = |a: (usize, usize), b: (usize, usize)| a.0.abs_diff(b.0).max(a.1.abs_diff(b.1));
+        let mut reached = vec![(x, y)];
+        let mut next = 0;
+        while let Some(&(cx, cy)) = reached.get(next) {
+            next += 1;
+            for square in [(cx + 1, cy), (cx.wrapping_sub(1), cy), (cx, cy + 1), (cx, cy.wrapping_sub(1))] {
+                if away(square, (x, y)) <= AGGRO_RANGE && self.dungeon.is_walkable(square.0, square.1) && !reached.contains(&square) {
+                    reached.push(square);
+                }
+            }
+        }
+        let living = |side| self.entities.iter().filter(move |e| e.controller == side && e.is_alive()).map(|e| (e.x, e.y));
+        let nearest_dwarf = |s: (usize, usize)| living(EntityController::Player).map(|d| away(d, s)).min().unwrap_or(usize::MAX);
+        let monsters: Vec<(usize, usize)> = living(EntityController::AI).collect();
+        reached.retain(|&s| nearest_dwarf(s) >= 2 && !monsters.contains(&s) && self.stairs_position != Some(s));
+        reached.shuffle(&mut rand::thread_rng());
+        reached.sort_by_key(|&s| nearest_dwarf(s) < 3);
+        reached
     }
 
     /// Chest `i` was a mimic: it's gone, and a mimic monster stands on its square, as tough as

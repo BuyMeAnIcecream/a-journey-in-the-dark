@@ -709,7 +709,7 @@ function drawFires(ctx) {
     }
 }
 
-// Vending machines, gambling machines, shrines, anvils and training dummies. A spent one (a
+// Vending machines, gambling machines, shrines, anvils, training dummies and wardrums. A spent one (a
 // vending machine that sold its item, a shrine that gave its blessing, a dummy that taught its
 // skill) is dimmed like an opened chest.
 function drawFeatures(ctx) {
@@ -1202,6 +1202,7 @@ function playMessageSounds(messages, levelUpAt) {
         // sound like it too; burns, blasts and the rest are not heals.
         const potion = m.message_type === 'Combat' && !m.attacker_id && m.is_crit == null && !m.effect;
         if (potion || m.effect === 'heal' || m.effect === 'canary') window.Sound.play('heal');
+        if (m.effect === 'drum') window.Sound.play('wardrum');
         if (m.message_type === 'LevelUp') window.Sound.play('levelup', levelUpAt);
     }
 }

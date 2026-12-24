@@ -146,11 +146,11 @@ impl GameState {
     }
 
     /// Along the top: a vending machine, a gambling machine, a shrine, an anvil, a second
-    /// shrine (a shrine works once) and a training dummy for each skill, then a chest, a mimic
-    /// and an open chest.
+    /// shrine (a shrine works once) and a training dummy for each skill, then a chest, a mimic,
+    /// an open chest and a wardrum.
     fn show_features_and_chests(&mut self) {
         use FeatureKind::*;
-        for (kind, x) in [(Shop, 5), (Gamble, 8), (Shrine, 11), (Anvil, 14), (Shrine, 17)] {
+        for (kind, x) in [(Shop, 5), (Gamble, 8), (Shrine, 11), (Anvil, 14), (Shrine, 17), (Wardrum, 36)] {
             self.add_feature(kind, x, FEATURE_ROW);
         }
         for (skill, x) in [(Skill::Toss, 20), (Skill::Slam, 23)] {

@@ -152,6 +152,13 @@
             pebble(280, 1800),
             pebble(400, 2900),
         ],
+        // A wardrum beaten: two heavy strokes, a quick third, then a low horn answering from
+        // somewhere in the dark
+        wardrum: [
+            drum(0, 1.3), drum(260, 1.3), drum(420, 1.5),
+            horn(73, 640, .5, .6, .4),       // D2
+            horn(110, 640, .5, .6, .25),     // A2
+        ],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
         // Your dwarf's footsteps, two layers at once:
