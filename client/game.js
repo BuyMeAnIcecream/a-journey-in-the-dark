@@ -1862,8 +1862,8 @@ function setupInputHandlers() {
             e.preventDefault();
             return;
         }
-        // The stairs prompt, the card between levels and the victory screen come first
-        if (window.LevelFlow.handleKey(e)) {
+        // The stairs prompt, the card between levels and the victory and death screens come first
+        if (window.LevelFlow.handleKey(e) || window.DeathScreen.handleKey(e)) {
             e.preventDefault();
             stopMovementInterval();
             keysPressed.clear();
@@ -1952,6 +1952,7 @@ function init() {
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand, artLoaded);
+    window.DeathScreen.init(sendCommand);
     window.IdlePartner.init(sendCommand);
     window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse

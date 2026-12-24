@@ -89,8 +89,9 @@ pub struct GameState {
     /// in a fight, the monsters get a round once this reaches the number of active dwarves.
     pub free_moves: usize,
     pub current_turn: u32,
-    /// A party wipe was seen and a restart is scheduled
-    pub restart_pending: bool,
+    /// Which of a depth's `beyond` lines this run would end on. One further each run, from a
+    /// random one, so a new game doesn't always open with the same joke.
+    beyond_line: usize,
     /// Bumped whenever a new map is generated (a new depth, or starting over)
     pub map_version: u32,
     /// Bumped whenever a square of this map changes (a wall punched through). Clients get the
@@ -209,7 +210,7 @@ impl GameState {
             fight_actions_left: HashMap::new(),
             free_moves: 0,
             current_turn: 1,
-            restart_pending: false,
+            beyond_line: rand::random::<u16>() as usize,
             map_version: 1,
             map_edits: 0,
             map_broadcast: (1, 0),
@@ -294,6 +295,17 @@ impl GameState {
         self.level_config(self.level).and_then(|l| l.name.clone())
     }
 
+    /// What a party that has fallen here didn't get to see, for the death screen; None while
+    /// anyone is standing, or if the boss went down with them. The next run picks the next line,
+    /// so falling on the same depth again doesn't tell you the same thing.
+    pub fn beyond(&self) -> Option<String> {
+        if !self.are_all_players_dead() || self.victory {
+            return None;
+        }
+        let lines = &self.level_config(self.level)?.beyond;
+        lines.get(self.beyond_line % lines.len().max(1)).cloned()
+    }
+
     /// Apply one command from `player_id` and return what happened, for everyone's log. A
     /// monster that pulls a dwarf into a fight gets a "!" over it, so the player sees why their
     /// dwarf stopped walking, and at what.
@@ -317,17 +329,19 @@ impl GameState {
             InviteFriend => return self.invite_friend(player_id),
             _ => {}
         }
-        // After a win the game waits for someone to play again; nothing else does anything
-        if self.victory {
-            if *cmd == PlayAgain {
-                self.new_run();
-                return vec![GameMessage::level_event("A new journey into the dark begins.".to_string())];
+        // Once the run is over, won or lost, the game waits for someone to play again; nothing
+        // else does anything
+        if self.victory || self.are_all_players_dead() {
+            if *cmd != PlayAgain {
+                return Vec::new();
             }
-            return Vec::new();
-        }
-        // While everyone is dead the server has a restart scheduled; ignore commands until then
-        if self.are_all_players_dead() {
-            return Vec::new();
+            let text = if self.victory {
+                "A new journey into the dark begins."
+            } else {
+                "Everyone fell. The journey starts over from depth 1."
+            };
+            self.new_run();
+            return vec![GameMessage::level_event(text.to_string())];
         }
         // A held key's step or wait that reaches us after a fight began (a monster wandered
         // close, or the step before it walked in) would otherwise be taken as the dwarf's fight move
@@ -770,8 +784,8 @@ impl GameState {
     }
 
     /// Start the run over: depth 1, a new dungeon, every player back at full health with no
-    /// gold and at level 1. Names and sprites stay. Used after a party wipe and to play again
-    /// after a win.
+    /// gold and at level 1. Names and sprites stay. Used to play again after a win or a party
+    /// wipe, and when a friend joins a party that has fallen.
     pub fn new_run(&mut self) {
         let fresh: Vec<Entity> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
@@ -786,6 +800,7 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
+        self.beyond_line += 1;
         self.build_level(fresh);
     }
 
@@ -812,7 +827,6 @@ impl GameState {
     /// Replace the map with a new one for `self.level` and put `players` on it, side by side
     /// at the start. Clears everything from the old map and starts the turn count over.
     fn build_level(&mut self, players: Vec<Entity>) {
-        self.restart_pending = false;
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
         self.held_up_since.clear();
@@ -1013,7 +1027,8 @@ impl GameState {
     /// name and a sprite nobody else in the game has. Returns its index, or None if the config
     /// has no "player" object.
     pub fn add_player(&mut self, player_id: String) -> Option<usize> {
-        let mut player = self.new_player_entity(player_id)?;
+        let mut player = self.new_player_entity(player_id.clone())?;
+        let party_fell = self.are_all_players_dead();
         let players: Vec<&Entity> = self.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
         let near = players.iter()
             .find(|e| e.is_alive())
@@ -1026,7 +1041,12 @@ impl GameState {
         player.name = Some(pick_dwarf_name(&taken_names));
         player.variant = pick_variant(sprites, &taken_variants);
         self.entities.push(player);
-        let index = self.entities.len() - 1;
+        // A friend who opens the link while the others look at the death screen came to play:
+        // start over together, rather than leave them alone on a depth the party couldn't manage
+        if party_fell {
+            self.new_run();
+        }
+        let index = self.entities.iter().position(|e| e.id == player_id)?;
         if self.sandbox {
             self.equip_for_sandbox(index);
         }
@@ -2161,10 +2181,8 @@ mod tests {
             e.current_health = 0;
         }
         assert!(g.are_all_players_dead());
-        g.restart_pending = true;
         for _ in 0..20 {
             g.new_run();
-            assert!(!g.restart_pending);
             assert!(!g.are_all_players_dead());
             let players: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
             assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), names);
@@ -3196,20 +3214,82 @@ mod tests {
         assert_eq!(g.level, 2);
     }
 
-    #[test]
-    fn a_wipe_starts_the_run_over_from_level_1() {
+    /// A lone dwarf, "a", who fell on depth 2 with 12 gold
+    fn fallen_on_depth_2() -> GameState {
         let mut g = levelled_game();
         g.add_player("a".into());
         stand_on_stairs(&mut g, "a");
         g.handle_command(&confirm_stairs(), "a");
-        g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 12;
-        g.entities.iter_mut().find(|e| e.id == "a").unwrap().current_health = 0;
-        g.new_run();
+        player_mut(&mut g, "a").gold = 12;
+        player_mut(&mut g, "a").current_health = 0;
+        g
+    }
+
+    #[test]
+    fn after_everyone_falls_the_game_waits_until_someone_plays_again() {
+        let mut g = fallen_on_depth_2();
+        for other in ["move_up", "wait", "confirm_stairs"] {
+            assert!(g.handle_command(&cmd(other), "a").is_empty());
+        }
+        assert_eq!(g.level, 2, "the death screen stays until its button is pressed");
+
+        let messages = g.handle_command(&cmd("play_again"), "a");
+        assert!(messages.iter().any(|m| m.text.starts_with("Everyone fell")));
         assert_eq!(g.level, 1);
+        assert_eq!(g.run, RunStats::default());
         assert_eq!(g.descended_by, None);
         let a = player(&g, "a");
         assert_eq!((a.gold, a.current_health), (0, a.max_health));
         assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn a_fallen_dwarf_cannot_start_over_while_a_friend_still_fights() {
+        let mut g = fallen_on_depth_2();
+        player_mut(&mut g, "a").current_health = 1;
+        g.add_player("b".into());
+        player_mut(&mut g, "a").current_health = 0;
+        g.handle_command(&cmd("play_again"), "a");
+        assert_eq!(g.level, 2);
+        assert_eq!(g.beyond(), None, "the party may still get there");
+    }
+
+    #[test]
+    fn a_party_that_falls_with_the_boss_has_won() {
+        let mut g = fallen_on_depth_2();
+        g.victory = true;
+        assert_eq!(g.beyond(), None, "nothing was left to see");
+        let messages = g.handle_command(&cmd("play_again"), "a");
+        assert_eq!(messages[0].text, "A new journey into the dark begins.");
+    }
+
+    #[test]
+    fn a_friend_who_joins_a_fallen_party_starts_a_new_run_with_them() {
+        let mut g = fallen_on_depth_2();
+        let index = g.add_player("b".into()).unwrap();
+        assert_eq!(g.entities[index].id, "b");
+        assert_eq!(g.level, 1);
+        assert!(player(&g, "a").is_alive() && player(&g, "b").is_alive());
+    }
+
+    #[test]
+    fn falling_on_the_same_depth_again_says_something_else_you_missed() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        for depth in 1..=g.final_level() {
+            let mut said = Vec::new();
+            for _run in 0..2 {
+                while g.level < depth {
+                    stand_on_stairs(&mut g, "a");
+                    g.handle_command(&confirm_stairs(), "a");
+                }
+                assert_eq!(g.beyond(), None, "nothing is given away while the dwarf stands");
+                player_mut(&mut g, "a").current_health = 0;
+                said.push(g.beyond().expect("a line for this depth"));
+                g.handle_command(&cmd("play_again"), "a");
+            }
+            assert_ne!(said[0], said[1], "depth {depth}");
+        }
     }
 
     #[test]
