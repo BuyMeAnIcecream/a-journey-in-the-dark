@@ -755,6 +755,18 @@ y = 0
 
 
 [[game_objects]]
+id = "wardrum"
+name = "Wardrum"
+object_type = "wardrum"
+walkable = false
+monster = false
+sprite_sheet = "wardrum.png"
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+
+[[game_objects]]
 id = "training_dummy"
 name = "Training dummy"
 object_type = "dummy"
@@ -1354,6 +1366,8 @@ gamble_weight = 2
 shrine_weight = 1
 anvil_weight = 1
 dummy_weight = 1
+wardrum_weight = 1
+wardrum_monsters = 3
 dummy_price = 20
 mimic_percent = 20
 shop_items = 3
