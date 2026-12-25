@@ -416,6 +416,47 @@ def planet_tree(frame):
     return without_rows(stack(far, trunk, near), range(62, 88, 2))
 
 
+def windswept_tree(frame):
+    """A bent tree whose leaves stream away downwind like weed in a current: waves run along them
+    from the wood to the tips, growing on the way"""
+    tree = design('13A')
+    streaming = lambda x, y, c: y < 54 and (c in GOLDS or (x > 22 and not (y > 49 and x < 28)))
+    crown = part(tree, streaming)
+    wood = {p: c for p, c in tree.items() if p not in crown}
+    # The trunk goes on behind the leaves, for when they swing off it
+    behind = {}
+    for x, y in line([(17, 9), (12, 15), (9, 21), (9, 29), (11, 36), (13, 41), (14, 46)]):
+        behind.update({(round(x) + i, round(y)): rgba(BARK if i < 1 else BARK_DARK) for i in (-1, 0, 1)})
+
+    def wave(x, y):
+        """Which way the leaves at (x, y) swing just now (-1 to 1), and how far they can"""
+        held = 25 if y > 43 and x > 23 else 13  # where this streamer is tied to the wood
+        turn = 2 * math.pi * (x / 30 - frame / SPIN_FRAMES) + 0.07 * y  # it runs left to right
+        return math.sin(turn), 2.9 * min(1, max(0, (x - held) / 30)) ** 0.8, math.cos(turn)
+
+    flowing = {}
+    for y in range(-4, 60):
+        for x in range(0, 52):
+            swing, reach, pull = wave(x, y)
+            colour = crown.get((x + round(reach * 0.3 * (1 + pull)), y - round(reach * swing)))
+            if colour:
+                flowing[x, y] = colour
+    # A steep wave tears a thin streamer: mend it where its next column is a step or two off
+    for (x, y), colour in list(flowing.items()):
+        if x > 24 and not any((x + 1, y + i) in flowing for i in (-1, 0, 1)):
+            for i in (2, -2):
+                if (x + 1, y + i) in flowing:
+                    flowing[x + 1, y + i // 2] = colour
+    for speck in clumps(flowing):
+        if len(speck) < 5:
+            flowing = {p: c for p, c in flowing.items() if p not in speck}
+    # The top of a wave catches the light
+    lighter = {rgba(HEDGE_DARK): rgba(HEDGE), rgba(HEDGE): rgba(LIT), rgba(LIT): rgba(EDGE)}
+    crest = {(x, y): lighter[c] for (x, y), c in flowing.items()
+             if c in lighter and (x, y - 1) not in flowing and wave(x, y)[0] < -0.5 and wave(x, y)[1] > 0.8}
+    return without_rows(stack(behind, wood, flowing, crest), range(57, 80, 2))
+
+
 def parted_tree(frame):
     """A tree whose crown has come off its stump, with a ring in the gap"""
     tree = design('13C')
@@ -478,7 +519,7 @@ def pictures():
     yield 'orbiting_stones', *standing(loop(orbiting_stones, SPIN_FRAMES), 3, 4, 20)
     yield 'ring_stone', *standing(loop(ring_stone, FLOAT_FRAMES), 3, 3, 19)
     yield 'planet_tree', *standing(loop(planet_tree, SPIN_FRAMES), 4, 5, 32)
-    yield 'windswept_tree', *standing([still('13A', range(57, 80, 2))], 4, 5, 19)
+    yield 'windswept_tree', *standing(loop(windswept_tree, SPIN_FRAMES), 4, 5, 19)
     yield 'parted_tree', *standing(loop(parted_tree, FLOAT_FRAMES), 3, 5, 18)
     yield 'spiral_tree', *standing([still('14A', range(56, 74, 2))], 4, 5, 30)
     yield 'circuit_tree', *standing([still('14B', range(58, 78, 2))], 4, 5, 29)

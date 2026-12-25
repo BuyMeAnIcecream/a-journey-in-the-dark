@@ -1127,20 +1127,20 @@ picture_width = 3
 height = 3
 
 [[game_objects.sprites]]
-x = 40
-y = 24
+x = 36
+y = 29
 
 [[game_objects.sprites]]
-x = 43
-y = 24
+x = 39
+y = 29
 
 [[game_objects.sprites]]
-x = 46
-y = 24
+x = 42
+y = 29
 
 [[game_objects.sprites]]
-x = 49
-y = 24
+x = 45
+y = 29
 
 [[game_objects]]
 id = "planet_tree"
@@ -1235,37 +1235,21 @@ width = 1
 depth = 1
 height = 5
 picture_width = 4
+frame_ms = 125
 [[game_objects.sprites]]
 x = 36
 y = 19
 
-[[game_objects]]
-id = "parted_tree"
-name = "Parted tree"
-object_type = "decor"
-walkable = false
-breaks_ground = "broken_paving"
-sprite_sheet = "garden_decor.png"
-monster = false
-width = 1
-depth = 1
-height = 5
-picture_width = 3
-frame_ms = 450
 [[game_objects.sprites]]
 x = 40
 y = 19
 
 [[game_objects.sprites]]
-x = 43
+x = 44
 y = 19
 
 [[game_objects.sprites]]
-x = 46
-y = 19
-
-[[game_objects.sprites]]
-x = 49
+x = 48
 y = 19
 
 [[game_objects.sprites]]
@@ -1273,65 +1257,21 @@ x = 52
 y = 19
 
 [[game_objects.sprites]]
-x = 55
+x = 56
 y = 19
 
 [[game_objects.sprites]]
-x = 58
+x = 60
 y = 19
 
-[[game_objects.sprites]]
-x = 61
-y = 19
-
-[[game_objects]]
-id = "spiral_tree"
-name = "Spiral tree"
-object_type = "decor"
-walkable = false
-breaks_ground = "broken_paving"
-sprite_sheet = "garden_decor.png"
-monster = false
-width = 1
-depth = 1
-height = 5
-picture_width = 4
 [[game_objects.sprites]]
 x = 0
 y = 24
 
-[[game_objects]]
-id = "circuit_tree"
-name = "Circuit tree"
-object_type = "decor"
-walkable = false
-breaks_ground = "broken_paving"
-sprite_sheet = "garden_decor.png"
-monster = false
-width = 1
-depth = 1
-height = 5
-picture_width = 4
 [[game_objects.sprites]]
 x = 4
 y = 24
 
-[[game_objects]]
-id = "upside_down_tree"
-name = "Upside-down tree"
-object_type = "decor"
-walkable = false
-sprite_sheet = "garden_decor.png"
-monster = false
-light_color = "#E2B27C"
-light_radius = 2.5
-light_intensity = 0.3
-light_rise = 1.5
-width = 2
-depth = 1
-height = 5
-picture_width = 4
-frame_ms = 500
 [[game_objects.sprites]]
 x = 8
 y = 24
@@ -1360,9 +1300,130 @@ y = 24
 x = 32
 y = 24
 
+[[game_objects]]
+id = "parted_tree"
+name = "Parted tree"
+object_type = "decor"
+walkable = false
+breaks_ground = "broken_paving"
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 3
+frame_ms = 450
 [[game_objects.sprites]]
 x = 36
 y = 24
+
+[[game_objects.sprites]]
+x = 39
+y = 24
+
+[[game_objects.sprites]]
+x = 42
+y = 24
+
+[[game_objects.sprites]]
+x = 45
+y = 24
+
+[[game_objects.sprites]]
+x = 48
+y = 24
+
+[[game_objects.sprites]]
+x = 51
+y = 24
+
+[[game_objects.sprites]]
+x = 54
+y = 24
+
+[[game_objects.sprites]]
+x = 57
+y = 24
+
+[[game_objects]]
+id = "spiral_tree"
+name = "Spiral tree"
+object_type = "decor"
+walkable = false
+breaks_ground = "broken_paving"
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+[[game_objects.sprites]]
+x = 60
+y = 24
+
+[[game_objects]]
+id = "circuit_tree"
+name = "Circuit tree"
+object_type = "decor"
+walkable = false
+breaks_ground = "broken_paving"
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+[[game_objects.sprites]]
+x = 0
+y = 29
+
+[[game_objects]]
+id = "upside_down_tree"
+name = "Upside-down tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+light_color = "#E2B27C"
+light_radius = 2.5
+light_intensity = 0.3
+light_rise = 1.5
+width = 2
+depth = 1
+height = 5
+picture_width = 4
+frame_ms = 500
+[[game_objects.sprites]]
+x = 4
+y = 29
+
+[[game_objects.sprites]]
+x = 8
+y = 29
+
+[[game_objects.sprites]]
+x = 12
+y = 29
+
+[[game_objects.sprites]]
+x = 16
+y = 29
+
+[[game_objects.sprites]]
+x = 20
+y = 29
+
+[[game_objects.sprites]]
+x = 24
+y = 29
+
+[[game_objects.sprites]]
+x = 28
+y = 29
+
+[[game_objects.sprites]]
+x = 32
+y = 29
 
 [[game_objects]]
 id = "root_stairs"
