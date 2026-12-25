@@ -1,4 +1,4 @@
-"""Draw the King's Garden's hedges, pixel by pixel, into assets/garden.png.
+"""Draw the King's Garden's hedges and paving, pixel by pixel, into assets/garden.png.
 
 The garden (depths 4 to 6) is drawn the way the halls are (docs/art/style-guide.md): 16 art
 pixels per square, each shown as a 2x2 block, flat colours, no outline. Its walls are thick,
@@ -15,6 +15,11 @@ the leaves are all in the edges.
               to miss. Then
     (3..5,4)  the same from above, where the leaves have only thinned
 
+    (0..7,5..8)
+              the paving: eight big slabs of four squares each (top left, top right, bottom
+              left, bottom right). Four are plain; the others have a hairline crack, are worn
+              pale by feet, have lawn creeping in from a corner, or have a chipped corner
+
 A stone wall ends at its square's border, a hedge doesn't: its leaves stick out over the floor.
 So an edge piece straddles the border, half on the hedge and half on the square beside it. It is
 drawn half a square off the grid: the north edge of the hedge at (x, y) goes at (x, y - 0.5).
@@ -26,6 +31,7 @@ Run from anywhere:
 """
 from pathlib import Path
 
+from draw_halls import Flagstone
 from pixel_art import ART, Square, write_sheet
 
 SHEET = Path(__file__).resolve().parent.parent / "assets" / "garden.png"
@@ -36,6 +42,14 @@ PALETTE = {
     '2': '#A8682A',  # hedge
     '3': '#CC8E40',  # hedge lit: leaves
     '4': '#E2B27C',  # hedge edge: the tip of a leaf, a pixel at a time
+    # The paving's keys are the halls' own (Flagstone draws the joints and the lit edge with them)
+    'd': '#3A1C3C',  # shadow: a chip in a slab
+    'h': '#552C48',  # joint
+    'f': '#6B4A58',  # paving
+    'F': '#7E5A64',  # paving light: a worn slab
+    'H': '#9C7678',  # paving high: a slab's lit edge, a pebble
+    'M': '#4A4A22',  # lawn dark
+    'm': '#6E6A2A',  # lawn: blades that catch the light
 }
 SHADES = {
     ':': ('#24122A', 150),  # deep shade
@@ -205,7 +219,47 @@ def hollow_top(look):
     return hedge
 
 
+def paving():
+    """The floor: the halls' big flagstones in the garden's colours, older and quieter. It has to
+    be the calmest thing on screen, so a slab has one thing wrong with it at most and every other
+    one has nothing but a pebble. The count matters: with eight, the way the game picks a slab
+    (flagstone() in game.js) shows each once in every eight along a row, never two together, and
+    the plain ones at the even places fall between the others."""
+    def plain(*pebbles):
+        slab = Flagstone()
+        slab.dots(pebbles, 'H')
+        return slab
+
+    cracked = plain((24, 9), (19, 25))
+    cracked.dots([(1, 12), (2, 12), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14), (8, 15), (9, 16),
+                  (10, 16), (11, 17), (9, 13), (10, 12)], 'h')
+
+    worn = Flagstone('F')
+    worn.line(11, 12, 9, 1, 'f')
+    worn.line(8, 14, 7, 1, 'f')
+    worn.line(18, 21, 6, 1, 'f')
+
+    # Lawn climbs out of the joints in steps, like the halls' moss, with a few lit blades on top
+    lawn = plain((22, 10))
+    for x, y, w, h in [(1, 24, 3, 8), (4, 26, 3, 6), (7, 28, 4, 4), (11, 30, 4, 2)]:
+        lawn.line(x, y, w, h, 'M')
+    lawn.dots([(1, 23), (3, 23), (5, 25), (8, 27), (10, 27), (13, 29)], 'M')
+    lawn.dots([(1, 24), (3, 25), (5, 26), (8, 28), (10, 29), (13, 30), (2, 28), (6, 30)], 'm')
+
+    chipped = plain((26, 5), (8, 21))
+    chipped.line(28, 1, 4, 2, 'd')
+    chipped.line(30, 3, 2, 2, 'd')
+    chipped.dots([(27, 1), (29, 3)], 'h')
+    chipped.dots([(30, 2), (31, 3), (31, 1)], 'M')
+    chipped.dots([(31, 2)], 'm')
+
+    slabs = [plain((9, 11), (22, 20), (23, 20)), cracked, plain((26, 14)), worn,
+             plain((6, 24), (17, 8)), lawn, plain((12, 17), (13, 17)), chipped]
+    return [square for slab in slabs for square in slab.squares()]
+
+
 def main():
+    floor = paving()
     edges = [edge(side, look, IN_SHADE if side == 'south' else None)
              for side in ('north', 'south', 'west', 'east') for look in (0, 1)]
     ends = [edge(side, 1, ON_FACE) for side in ('west', 'east')]
@@ -215,6 +269,7 @@ def main():
         edges,
         ends + [shadow()],
         [hollow_face(look) for look in range(3)] + [hollow_top(look) for look in range(3)],
+        floor[:8], floor[8:16], floor[16:24], floor[24:],
     ], PALETTE, SHADES)
 
 

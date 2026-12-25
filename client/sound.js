@@ -167,6 +167,11 @@
             rustle(230, 1200),
             rustle(390, 800),
         ],
+        // A tuning fork in the garden: one soft, long note, two sines a hair apart so it wavers
+        fork: [
+            { at: 0, p: [.16, 0, 440, .03, .25, 1.6, 0, 1] },
+            { at: 0, p: [.12, 0, 442.5, .03, .25, 1.6, 0, 1] },
+        ],
         // A wardrum beaten: two heavy strokes, a quick third, then a low horn answering from
         // somewhere in the dark
         wardrum: [

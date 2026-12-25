@@ -199,6 +199,56 @@
       "label": "Squares tall its picture is (a monument, a big monster)"
     },
     {
+      "name": "picture_width",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Squares across its picture, if wider than what it stands on"
+    },
+    {
+      "name": "frame_ms",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Moves: its sprites are frames, each shown this long (ms)"
+    },
+    {
+      "name": "leaf_motion",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Leaves hanging over it: circle, float or ripple"
+    },
+    {
+      "name": "leaf_count",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "How many leaves hang over it"
+    },
+    {
+      "name": "breaks_ground",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Object id of the broken floor round its foot"
+    },
+    {
       "name": "scatter_percent",
       "field_type": "Option<u32>",
       "optional": true,
