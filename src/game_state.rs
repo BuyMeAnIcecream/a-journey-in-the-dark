@@ -14,10 +14,13 @@ use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RA
 use crate::items::{self, Effect, FireTile};
 use crate::config::{GameConfig, LevelConfig, Location, PartyScaling, Progression, RoomFeatures, Skills};
 
+mod away;
 mod features;
 mod idle;
 mod sandbox;
 mod skills;
+
+pub use away::{GoneForGood, RejoinWaits};
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -103,8 +106,11 @@ pub struct GameState {
     pub capacity: usize,
     /// Rejoin token -> player ID
     pub sessions: HashMap<String, String>,
-    /// Players whose connection dropped; kept for a while so they can rejoin
-    pub away: HashSet<String>,
+    /// Players whose connection dropped, and since when; kept for a while so they can rejoin.
+    /// See `away`.
+    pub away: HashMap<String, std::time::Instant>,
+    /// How long they are kept
+    pub rejoin_waits: RejoinWaits,
     /// Players who went quiet in a fight and whom the others chose to stop waiting for, until
     /// they do something. See `idle`.
     pub skipped: HashSet<String>,
@@ -216,7 +222,8 @@ impl GameState {
             map_broadcast: (1, 0),
             capacity: usize::MAX,
             sessions: HashMap::new(),
-            away: HashSet::new(),
+            away: HashMap::new(),
+            rejoin_waits: RejoinWaits::default(),
             skipped: HashSet::new(),
             held_up_since: HashMap::new(),
             connection_epoch: HashMap::new(),
@@ -649,7 +656,7 @@ impl GameState {
     fn active_players(&self) -> Vec<String> {
         self.entities.iter()
             .filter(|e| e.controller == EntityController::Player && e.is_alive()
-                && !self.away.contains(&e.id) && !self.skipped.contains(&e.id))
+                && !self.away.contains_key(&e.id) && !self.skipped.contains(&e.id))
             .map(|e| e.id.clone())
             .collect()
     }
@@ -1060,6 +1067,7 @@ impl GameState {
     pub fn remove_player(&mut self, player_id: &str) -> Option<(String, Vec<GameMessage>)> {
         let idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player)?;
         let name = self.entities[idx].display_name(&self.object_registry);
+        let was_playing = self.someone_is_playing();
         self.entities.remove(idx);
         self.players_acted_this_turn.remove(player_id);
         self.fight_actions_left.remove(player_id);
@@ -1069,6 +1077,7 @@ impl GameState {
         self.sessions.retain(|_, pid| pid != player_id);
         self.connection_epoch.remove(player_id);
         self.kickers.remove(player_id);
+        self.restart_waits_if_changed(was_playing);
         Some((name, self.advance_turn_if_ready()))
     }
 
@@ -1101,6 +1110,7 @@ impl GameState {
     /// back (even if another connection holds it: the newest connection wins). Otherwise a
     /// new character is created, if the game has room.
     pub fn join(&mut self, token: &str) -> Result<JoinOutcome, JoinError> {
+        let was_playing = self.someone_is_playing();
         if let Some(player_id) = self.sessions.get(token).cloned() {
             if self.entities.iter().any(|e| e.id == player_id) {
                 self.away.remove(&player_id);
@@ -1108,7 +1118,9 @@ impl GameState {
                 self.held_up_since.remove(&player_id);
                 let epoch = self.connection_epoch.entry(player_id.clone()).or_insert(0);
                 *epoch += 1;
-                return Ok(JoinOutcome::Rejoined { player_id, epoch: *epoch });
+                let epoch = *epoch;
+                self.restart_waits_if_changed(was_playing);
+                return Ok(JoinOutcome::Rejoined { player_id, epoch });
             }
             self.sessions.remove(token);
         }
@@ -1121,6 +1133,7 @@ impl GameState {
         self.add_player(player_id.clone());
         self.sessions.insert(token.to_string(), player_id.clone());
         self.connection_epoch.insert(player_id.clone(), 1);
+        self.restart_waits_if_changed(was_playing);
         Ok(JoinOutcome::New { player_id, epoch: 1 })
     }
 
@@ -1138,17 +1151,11 @@ impl GameState {
             return None;
         }
         let name = self.entities.iter().find(|e| e.id == player_id)?.display_name(&self.object_registry);
-        self.away.insert(player_id.to_string());
+        let was_playing = self.someone_is_playing();
+        self.away.insert(player_id.to_string(), std::time::Instant::now());
+        self.restart_waits_if_changed(was_playing);
         self.kickers.remove(player_id);
         Some((name, self.advance_turn_if_ready()))
-    }
-
-    /// The rejoin window ran out: remove the player if they are still away on that connection.
-    pub fn expire_if_away(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
-        if !self.away.contains(player_id) || self.connection_epoch.get(player_id) != Some(&epoch) {
-            return None;
-        }
-        self.remove_player(player_id)
     }
 
     /// Move entity `idx` one square by (dx, dy) if the square is floor and nobody living stands
@@ -1960,10 +1967,10 @@ mod tests {
         let JoinOutcome::New { player_id, epoch } = g.join("token-aaaaaaaaaaaaaaaa").unwrap() else { panic!() };
         let name = g.entities.iter().find(|e| e.id == player_id).unwrap().name.clone();
         g.connection_lost(&player_id, epoch).expect("was connected");
-        assert!(g.away.contains(&player_id));
+        assert!(g.away.contains_key(&player_id));
         let again = g.join("token-aaaaaaaaaaaaaaaa").unwrap();
         assert_eq!(again, JoinOutcome::Rejoined { player_id: player_id.clone(), epoch: 2 });
-        assert!(!g.away.contains(&player_id));
+        assert!(!g.away.contains_key(&player_id));
         assert_eq!(g.player_count(), 1);
         assert_eq!(g.entities.iter().find(|e| e.id == player_id).unwrap().name, name, "same dwarf after rejoining");
     }
@@ -1994,13 +2001,107 @@ mod tests {
         // While b is away, a's moves alone end each turn
         g.handle_command(&cmd("move_up"), &a);
         assert_eq!(g.current_turn, turn + 2);
-        // b's slot and character are kept until the grace period ends
+        // b's slot and character are kept until the wait for them is over
         assert_eq!(g.player_count(), 2);
         let b_name = g.entities.iter().find(|e| e.id == b).unwrap().name.clone().unwrap();
-        let (name, _) = g.expire_if_away(&b, eb).expect("still away");
-        assert_eq!(name, b_name);
+        assert!(g.give_up_on_away().is_empty(), "b only just left");
+        gone_for(&mut g, &b, 10);
+        let gone = g.give_up_on_away();
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].name, b_name);
         assert_eq!(g.player_count(), 1);
         assert!(g.sessions.values().all(|pid| pid != &b));
+    }
+
+    /// `player_id`'s connection dropped this many minutes ago
+    fn gone_for(g: &mut GameState, player_id: &str, minutes: u64) {
+        let since = std::time::Instant::now() - std::time::Duration::from_secs(minutes * 60);
+        g.away.insert(player_id.to_string(), since);
+    }
+
+    /// Two dwarves, both connected: their IDs and connections
+    fn two_friends(g: &mut GameState) -> [(String, u64); 2] {
+        ["friend-token-aaaaaaaa", "friend-token-bbbbbbbb"].map(|token| {
+            let JoinOutcome::New { player_id, epoch } = g.join(token).unwrap() else { panic!() };
+            (player_id, epoch)
+        })
+    }
+
+    #[test]
+    fn a_solo_run_waits_an_hour_for_you() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch } = g.join("solo-token-aaaaaaaaaa").unwrap() else { panic!() };
+        g.connection_lost(&player_id, epoch);
+        gone_for(&mut g, &player_id, 59);
+        assert!(g.give_up_on_away().is_empty(), "a lesson later the dwarf is still there");
+        gone_for(&mut g, &player_id, 60);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert_eq!(g.player_count(), 0);
+    }
+
+    #[test]
+    fn a_friend_who_plays_on_waits_ten_minutes_for_you() {
+        let mut g = game();
+        let [_, (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        assert!(g.give_up_on_away().is_empty());
+        gone_for(&mut g, &b, 10);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert_eq!(g.player_count(), 1, "the friend plays on, with a seat free");
+    }
+
+    #[test]
+    fn dying_while_your_friend_is_away_does_not_strand_you() {
+        let mut g = game();
+        let [(a, _), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 1);
+        g.entities.iter_mut().find(|e| e.id == a).unwrap().current_health = 0;
+        assert!(g.give_up_on_away().is_empty(), "b may still come back and fight on");
+        assert!(g.time_left_for_away().unwrap().as_secs() <= 60);
+        gone_for(&mut g, &b, 2);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert!(g.are_all_players_dead(), "a can play again");
+    }
+
+    #[test]
+    fn when_your_friend_drops_out_too_the_run_waits_an_hour_for_both() {
+        let mut g = game();
+        let [(a, ea), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        g.connection_lost(&a, ea);
+        assert!(g.away[&b].elapsed().as_secs() < 60, "the hour starts when the last one goes");
+        gone_for(&mut g, &a, 59);
+        gone_for(&mut g, &b, 59);
+        assert!(g.give_up_on_away().is_empty());
+    }
+
+    #[test]
+    fn the_first_one_back_does_not_cost_their_friend_a_dwarf() {
+        let mut g = game();
+        let [(a, ea), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&a, ea);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &a, 45);
+        gone_for(&mut g, &b, 45);
+        g.join("friend-token-aaaaaaaa").unwrap();
+        assert!(g.give_up_on_away().is_empty(), "b gets ten minutes from now");
+        gone_for(&mut g, &b, 10);
+        assert_eq!(g.give_up_on_away().len(), 1);
+    }
+
+    #[test]
+    fn a_friend_who_leaves_on_purpose_leaves_you_the_full_hour() {
+        let mut g = game();
+        let [(a, _), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        g.handle_command(&cmd("leave"), &a);
+        assert!(g.away[&b].elapsed().as_secs() < 60);
+        gone_for(&mut g, &b, 59);
+        assert!(g.give_up_on_away().is_empty());
     }
 
     /// Two dwarves in a fight, "a" having moved and "b" having held up the round for `secs`
@@ -2105,7 +2206,7 @@ mod tests {
         let messages = g.handle_command(&cmd("leave"), &player_id);
         assert!(messages.iter().any(|m| m.text.ends_with("left the game.")));
         assert_eq!(g.player_count(), 0);
-        assert!(matches!(g.join("someone-else-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "no grace period holds the seat");
+        assert!(matches!(g.join("someone-else-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "no wait holds the seat");
     }
 
     #[test]
@@ -2163,8 +2264,7 @@ mod tests {
         // Same token connects again (e.g. after a laptop wakes, before the old socket is noticed)
         let JoinOutcome::Rejoined { epoch: new, .. } = g.join("cccccccccccccccccccc").unwrap() else { panic!() };
         assert!(g.connection_lost(&player_id, old).is_none(), "the old connection closing changes nothing");
-        assert!(!g.away.contains(&player_id));
-        assert!(g.expire_if_away(&player_id, old).is_none());
+        assert!(!g.away.contains_key(&player_id));
         assert!(g.connection_lost(&player_id, new).is_some());
     }
 
