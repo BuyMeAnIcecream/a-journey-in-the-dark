@@ -588,6 +588,7 @@ fn rejoin_waits() -> RejoinWaits {
     RejoinWaits {
         alone: secs("REJOIN_ALONE_SECS").unwrap_or(usual.alone),
         party: secs("REJOIN_PARTY_SECS").unwrap_or(usual.party),
+        ..usual
     }
 }
 
@@ -617,22 +618,19 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
         messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
         broadcast_state(&mut game, &room.tx, messages);
         watch_for_idle(&mut game, &room.state, &room.tx);
+        if !game.someone_is_playing() {
+            crate::recorder::rest(&mut game);
+        }
     }
     wait_for_away(app, code, room);
 }
 
 /// If anyone is away, look again once the game has waited long enough, remove those who still
-/// aren't back, and close the room if that was everyone. Called whenever somebody comes or
-/// goes, since that can change how long the game waits; a look that comes too early finds
+/// aren't back, and close the room if that was everyone. Called whenever somebody comes, goes or
+/// falls, since that can change how long the game waits; a look that comes too early finds
 /// nobody overdue.
 fn wait_for_away(app: &AppState, code: &str, room: &Arc<Room>) {
-    let wait = {
-        let game = room.state.lock().unwrap();
-        if game.away.is_empty() {
-            return;
-        }
-        game.rejoin_wait()
-    };
+    let Some(wait) = room.state.lock().unwrap().time_left_for_away() else { return };
     let app = app.clone();
     let code = code.to_string();
     // Weak, so an hour's wait doesn't keep a room that closed in the meantime in memory
@@ -654,6 +652,8 @@ fn wait_for_away(app: &AppState, code: &str, room: &Arc<Room>) {
             someone_went
         };
         if someone_went {
+            // Their going can end a round, and a dwarf still here may have fallen in it
+            wait_for_away(&app, &code, &room);
             app.drop_room_if_empty(&code);
         }
     });
@@ -823,6 +823,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     let player_id_clone = player_id.clone();
     let state_for_recv = state.clone();
     let tx_for_recv = tx.clone();
+    let (app_for_recv, code_for_recv, room_for_recv) = (app.clone(), code.clone(), room.clone());
     let mut recv_task = tokio::spawn(async move {
         loop {
             let next = match tokio::time::timeout(CLIENT_TIMEOUT, receiver.next()).await {
@@ -855,9 +856,16 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                         }
                         _ => {
                             crate::recorder::command(&mut game, &player_id_clone, &text);
+                            let wait = game.rejoin_wait();
                             let messages = game.handle_command(&cmd, &player_id_clone);
                             broadcast_state(&mut game, &tx_for_recv, messages);
                             watch_for_idle(&mut game, &state_for_recv, &tx_for_recv);
+                            // The last dwarf still here may have fallen
+                            let wait_changed = game.rejoin_wait() != wait;
+                            drop(game);
+                            if wait_changed {
+                                wait_for_away(&app_for_recv, &code_for_recv, &room_for_recv);
+                            }
                         }
                     }
                     if cmd == PlayerCommand::Leave {

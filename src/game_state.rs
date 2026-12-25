@@ -2052,6 +2052,20 @@ mod tests {
     }
 
     #[test]
+    fn dying_while_your_friend_is_away_does_not_strand_you() {
+        let mut g = game();
+        let [(a, _), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 1);
+        g.entities.iter_mut().find(|e| e.id == a).unwrap().current_health = 0;
+        assert!(g.give_up_on_away().is_empty(), "b may still come back and fight on");
+        assert!(g.time_left_for_away().unwrap().as_secs() <= 60);
+        gone_for(&mut g, &b, 2);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert!(g.are_all_players_dead(), "a can play again");
+    }
+
+    #[test]
     fn when_your_friend_drops_out_too_the_run_waits_an_hour_for_both() {
         let mut g = game();
         let [(a, ea), (b, eb)] = two_friends(&mut g);
