@@ -34,9 +34,10 @@ HEDGE_DARK, HEDGE, LIT, EDGE = '#6E3E1E', '#A8682A', '#CC8E40', '#E2B27C'
 RUSSET, STONE_DARK, STONE, STONE_LIGHT = '#A8402A', '#86727E', '#B4A0A4', '#DCCBC4'
 BARK_DARK, BARK = '#2A1430', '#4A2238'
 VOID, SHADOW, JOINT = '#24122A', '#3A1C3C', '#552C48'
-PAVING, PAVING_LIGHT, PAVING_HIGH = '#6B4A58', '#7E5A64', '#9C7678'
+PAVING_LIGHT, PAVING_HIGH = '#7E5A64', '#9C7678'
 SHADE = (0x24, 0x12, 0x2A, 150)        # the shadow under something, see-through
 SHADE_SOFT = (0x24, 0x12, 0x2A, 80)
+TIPPED_UP, TIPPED_AWAY = (0xB4, 0xA0, 0xA4, 56), (0x24, 0x12, 0x2A, 48)  # a slab's face, over its own colour
 CLEAR = (0, 0, 0, 0)
 
 FLOAT_FRAMES = 8   # a slow bob up and down
@@ -49,7 +50,6 @@ def rgba(colour):
 
 GOLDS = {rgba(c) for c in (HEDGE_DARK, HEDGE, LIT, EDGE, RUSSET)}
 STONES = {rgba(c) for c in (STONE_DARK, STONE, STONE_LIGHT)}
-STONE_TOPS = {rgba(c) for c in (PAVING, PAVING_LIGHT, PAVING_HIGH)}
 
 
 # Pictures are {(x, y): colour}: parts are easy to lift out, move and put back that way
@@ -166,75 +166,68 @@ def filled(polygon):
 
 
 def broken_paving(seed):
-    """Slabs a tree has come up through: a dark hole, the shards round it tipped up by the trunk,
-    and roots that run out in the cracks they've forced open. Three squares by three, the
+    """Slabs a tree has come up through: a dark hole, cracks running out from it, and roots in the
+    cracks they've forced open. The pieces are the floor itself, showing through, so its joints
+    run on across them; only their ends at the hole are lifted. Three squares by three, the
     trunk's own square in the middle; its foot is on that square's bottom edge."""
     dice = random.Random(seed)
     cx, cy, flat = 24, 29, 0.62
     spot = lambda turn, out: (cx + out * math.cos(turn), cy + out * flat * math.sin(turn))
-    count = 6
-    cuts = [2 * math.pi * (i + dice.uniform(-0.18, 0.18)) / count + 0.1 for i in range(count)]
+    count = 7
+    turns = [2 * math.pi * (i + dice.uniform(-0.25, 0.25)) / count for i in range(count)]
+    # Each crack has a kink in it. The pieces either side share it, so they'd fit back together.
+    cracks = [[spot(t, dice.uniform(10, 12)), spot(t + dice.uniform(-0.2, 0.2), dice.uniform(15.5, 17.5)),
+               spot(t + dice.uniform(-0.12, 0.12), dice.uniform(20, 25))] for t in turns]
     picture = {}
 
-    # The shards, those further off first. The trunk lifts each by its inner edge.
-    shards = []
-    for i, start in enumerate(cuts):
-        end = cuts[(i + 1) % count] + (2 * math.pi if i == count - 1 else 0)
-        inner, outer = dice.uniform(7, 9), dice.uniform(17, 21)
-        gap = 0.09
-        a, b, mid = start + gap, end - gap, (start + end) / 2
-        lift = dice.choice((3, 4, 4, 5))
-        rim = [spot(b, inner + dice.uniform(-1, 1)), spot(mid, inner + dice.uniform(-1.5, 0.5)), spot(a, inner + dice.uniform(-1, 1))]
-        edge = [spot(a, outer + dice.uniform(-2, 2)), spot(mid, outer + dice.uniform(-1, 3)), spot(b, outer + dice.uniform(-2, 2))]
-        shards.append((math.sin(mid), rim, edge, lift))
-    hole = filled([p for _, rim, _, _ in shards for p in reversed(rim)])
-    ground = set()
-    for _, rim, edge, _ in shards:
-        ground |= filled(rim + edge)
-    # Everything under the shards is the dark of the hole and the cracks between them
-    whole = filled([p for _, _, edge, _ in shards for p in edge])
-    picture.update({p: rgba(VOID if p in hole else JOINT) for p in whole | hole | ground})
-    for depth, rim, edge, lift in sorted(shards, key=lambda s: s[0]):
-        up = [(x, y - lift) for x, y in rim]
-        top = filled(up + edge)
-        for x, y in top:  # the broken side, seen under the lifted edge
-            for down in range(1, lift + 1):
-                if (x, y + down) not in top and (x, y + down) in hole:
-                    picture[x, y + down] = rgba(JOINT if down < lift else SHADOW)
-        for x, y in top:
-            colour = PAVING_LIGHT if depth > 0.2 else PAVING
-            near_rim = min(math.hypot(x - u, y - v) for u, v in line(up)) < 0.9
-            if near_rim or (depth > 0.2 and (x, y - 1) not in top):
-                colour = PAVING_HIGH
-            elif depth < 0 and (x, y - 1) not in top:
-                colour = JOINT  # the crack it tore along
-            picture[x, y] = rgba(colour)
-        if depth > 0.2:  # it stands a little proud of the slab in front of it
-            for down, colour in ((3, SHADOW), (2, JOINT), (1, JOINT)):
-                side = {(x, y + down) for x, y in top} - top - hole
-                picture.update({p: rgba(colour) for p in side if picture.get(p) not in STONE_TOPS})
+    # Where a piece tore off the rest of its slab, level with it: a crack and nothing more
+    torn = dice.sample(range(count), 4)
+    for i in torn:
+        (x0, y0), (x1, y1) = cracks[i][2], cracks[(i + 1) % count][1]
+        bend = (x0 + x1) / 2 + dice.uniform(-2, 2), (y0 + y1) / 2 + dice.uniform(-1.5, 1.5)
+        picture.update({(round(x), round(y)): rgba(JOINT) for x, y in line([(x0, y0), bend, (x1, y1)])})
 
-    # Cracks running on over the slabs that held
-    for turn in dice.sample(cuts, 4):
-        x, y = spot(turn, 19)
-        for _ in range(dice.randint(3, 7)):
-            x, y = x + math.cos(turn) + dice.uniform(-0.5, 0.5), y + flat * math.sin(turn) + dice.uniform(-0.4, 0.4)
-            picture[round(x), round(y)] = rgba(JOINT)
+    # The ends at the hole, tipped up: those in front towards us and the light, those behind away
+    for i in range(count):
+        (a, b), (d, c) = cracks[i][:2], cracks[(i + 1) % count][:2]
+        towards_us = (a[1] + d[1]) / 2 > cy
+        picture.update({p: TIPPED_UP if towards_us else TIPPED_AWAY for p in filled([a, b, c, d])})
 
-    # Roots out of the hole, each down the crack it opened, until it dives under
-    for turn in dice.sample(cuts, 5):
-        reach, sway = dice.uniform(17, 22), dice.uniform(-0.12, 0.12)
-        for step in range(40):
-            out = 5 + (reach - 5) * step / 40
-            x, y = (round(v) for v in spot(turn + sway * math.sin(step / 40 * math.pi * 2), out))
-            y -= 1 if out < 12 else 0
+    # The hole, and the broken ends round it: those behind show how thick the slab is, those in
+    # front are lifted and catch the light along the break
+    mouth = []
+    for i in range(count):
+        after = cracks[(i + 1) % count][0]
+        a, b = cracks[i][0], after
+        mouth += [a, ((a[0] + b[0]) / 2 + dice.uniform(-1.5, 1.5), (a[1] + b[1]) / 2 + dice.uniform(-1, 1))]
+    hole = filled(mouth)
+    picture.update({p: rgba(VOID) for p in hole})
+    for x, y in hole:
+        if (x, y - 1) not in hole:
+            for down, colour in ((-1, PAVING_HIGH), (0, JOINT), (1, JOINT), (2, SHADOW)):
+                picture[x, y + down] = rgba(colour)
+        if (x, y + 1) not in hole:
+            picture[x, y] = rgba(PAVING_HIGH)
+            picture[x, y + 1] = rgba(PAVING_LIGHT)
+
+    # The cracks: wide and dark at the hole, closing as they run out
+    for crack in cracks:
+        path = line(crack)
+        for k, (x, y) in enumerate(path):
+            x, y, wide = round(x), round(y), 1 - k / len(path)
+            picture[x, y] = rgba(JOINT if wide < 0.4 else SHADOW)
+            if wide > 0.45:
+                picture[x, y + 1] = rgba(VOID if wide > 0.75 else SHADOW)
+
+    # Roots out of the hole, each down a crack until it dives under
+    for i in dice.sample(range(count), 5):
+        path = line([spot(turns[i], 5)] + cracks[i])
+        path = path[:int(len(path) * dice.uniform(0.7, 0.95))]
+        for k, (x, y) in enumerate(path):
+            x, y = round(x), round(y)
             picture[x, y] = rgba(BARK)
-            if out < 16:
+            if k < len(path) * 0.65:
                 picture[x, y + 1] = rgba(BARK_DARK)
-    # Crumbs of slab
-    for _ in range(3):
-        x, y = (round(v) for v in spot(dice.uniform(0, 2 * math.pi), dice.uniform(19, 22)))
-        picture[x, y], picture[x + 1, y], picture[x, y + 1], picture[x + 1, y + 1] = map(rgba, (PAVING_HIGH, PAVING_LIGHT, JOINT, JOINT))
     return part(picture, lambda x, y, c: 0 <= x < 48 and 0 <= y < 48)
 
 

@@ -169,8 +169,9 @@ What's in the garden:
 - **Trees, one of each kind, never a wood:** dark trunks and one impossible thing apiece. A ring of
   leaves turns round one, another's leaves stream in a wind nobody feels, one is cut through and
   carries on above the gap, one is a spiral, one a circuit, and the biggest hangs upside down
-  over the floor. The ones that stand came up through the paving: a dark hole, slabs tipped up
-  round it, roots in the cracks. A tree never just stands on a slab.
+  over the floor. The ones that stand came up through the paving: a dark hole, cracks running
+  out from it with roots in them, and the slabs' ends tipped up at the trunk. The pieces are the
+  floor itself, level with it further out; they never lie on top of it.
 - **Plants to walk through:** combed grass, coiled ferns, horn flowers, a light in a cage, a ring of
   seeds.
 - **Patterns on the floor:** roots, laid square with the slabs, and leaves that never land over a
