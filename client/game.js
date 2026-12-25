@@ -122,7 +122,7 @@ let spriteFrames = new Map();  // object_id -> how many sprites it has (frames, 
 let itemInfo = new Map();  // item object_id -> { name, description, brokenDescription, rarity, effect }
 // How far outside the view to look for squares that give light (fungus), so their light
 // doesn't pop in at the edge
-const LIGHT_REACH_SQUARES = 3;
+const LIGHT_REACH_SQUARES = 4;
 // A monument is see-through only in a round window around whatever stands behind it: how
 // solid it stays in the middle of the window, and the window's radius in art pixels (a square
 // is 16), the last few of which fade back to solid stone
@@ -132,9 +132,13 @@ const MONUMENT_WINDOW_FADE = 4;
 let monumentCanvas = null;  // a monument with a window is drawn here first, then the window cut out
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity, rise in squares }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
-// Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
-// wall; drawn as one picture by drawMonuments()
+// Monuments (a statue, pillars, trees): object id -> { width, depth, height, pictureWidth } in
+// squares. Solid but not wall; drawn as one picture by drawMonuments()
 const monuments = new Map();
+// Decor that lies flat across several squares (roots, a ring of leaves), walked over: object id ->
+// { width, depth, motion, count }, the last two for the leaves hanging over it
+const floorPatterns = new Map();
+let frameTimes = new Map();  // object_id -> ms each of its sprites shows, for one that moves (`frame_ms`)
 let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
 let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
 let webglLighting = null;  // WebGL lighting overlay
@@ -183,7 +187,12 @@ async function loadGameConfig() {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
                 if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
-                if (obj.height) monuments.set(obj.id, { width: obj.width || 1, depth: obj.depth || 1, height: obj.height });
+                const [width, depth] = [obj.width || 1, obj.depth || 1];
+                if (obj.height && !obj.walkable) monuments.set(obj.id, { width, depth, height: obj.height, pictureWidth: obj.picture_width || width });
+                if (obj.object_type === 'decor' && obj.walkable && obj.width) {
+                    floorPatterns.set(obj.id, { width, depth, motion: obj.leaf_motion, count: obj.leaf_count || 0 });
+                }
+                if (obj.frame_ms) frameTimes.set(obj.id, obj.frame_ms);
                 if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
                 if (obj.scatter_percent) scatterPercents.set(obj.id, obj.scatter_percent);
                 if (obj.light_color) {
@@ -238,7 +247,7 @@ function spriteInfo(obj, { x, y }) {
         sprite_x: x,
         sprite_y: y,
         sprite_sheet: obj.sprite_sheet || DEFAULT_SPRITE_SHEET,
-        size: [obj.width || 1, obj.height || 1],
+        size: [obj.picture_width || obj.width || 1, obj.height || 1],
     };
 }
 
@@ -423,7 +432,9 @@ function render() {
     drawFloorThings(ctx, inView);
     window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
     const standing = standingCharacters();
+    drawHangingLeaves(ctx, standing, false);
     drawCharacters(ctx, standing);
+    drawHangingLeaves(ctx, standing, true);
     drawMonuments(ctx, standing);
     // Sparks and dust from hits, over the characters (their numbers go on the UI canvas below)
     window.HitEffects.drawOverlays(ctx, toScreen, TILE_SIZE);
@@ -607,10 +618,35 @@ function drawDecor(ctx) {
             scatterPercent: scatterPercents.get(id) || 0,
             sporeColor: sporeColors.get(id),
             shape: monuments.get(id),
+            pattern: floorPatterns.get(id),
         }));
-    for (const d of window.Decor.all()) {
-        if (d.kind !== 'monument') drawSprite(ctx, getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y);
+    // Patterns lie flat, so what grows beside one leans over it
+    const onFloor = window.Decor.all().filter(d => d.kind !== 'monument');
+    for (const d of onFloor.filter(d => d.kind === 'pattern')) drawSprite(ctx, decorSprite(d), d.x, d.y, { size: [d.width, d.depth] });
+    for (const d of onFloor.filter(d => d.kind !== 'pattern')) {
+        // A tall plant stands in the middle of its picture's bottom edge
+        const info = decorSprite(d);
+        const [width, height] = info.size;
+        drawSprite(ctx, info, d.x - (width - 1) / 2, d.y - (height - 1), { size: info.size });
     }
+}
+
+// The look the server gave a piece of decor, or for one that moves, the frame it's on now. Its
+// look is where it starts, so two of the same don't move in step.
+function decorSprite(d) {
+    const frameMs = frameTimes.get(d.objectId);
+    const frame = frameMs ? (Math.floor(performance.now() / frameMs) + d.variant) % spriteFrames.get(d.objectId) : d.variant;
+    return getVariantSpriteInfo(d.objectId, frame);
+}
+
+// The leaves in the air over the garden's patterns: the far ones before the characters, then the
+// `near` ones (see hanging_leaves.js)
+function drawHangingLeaves(ctx, standing, near) {
+    const leaf = currentLocation().leaf;
+    if (!leaf) return;
+    const people = standing.map(({ x, y, entity }) => ({ x, y, isDwarf: entity.controller === 'Player' }));
+    window.HangingLeaves.draw(ctx, near, window.Decor.all().filter(d => d.motion), people, window.Decor.chance, toScreen, TILE_SIZE,
+        (look, x, y) => drawSprite(ctx, getVariantSpriteInfo(leaf, look % (spriteFrames.get(leaf) || 1)), x - 0.5, y - 0.5));
 }
 
 // Monuments, over the characters: a statue rises over the squares behind it, nearer to us than
@@ -621,7 +657,7 @@ function drawMonuments(ctx, standing) {
     for (const d of window.Decor.all()) {
         if (d.kind !== 'monument') continue;
         const top = monumentTop(d);
-        const picture = [getVariantSpriteInfo(d.objectId, d.variant), top.x, top.y, { size: [d.width, d.height] }];
+        const picture = [decorSprite(d), top.x, top.y, { size: [d.pictureWidth, d.height] }];
         const behind = thingsBehind(d, top);
         if (behind.length === 0) {
             drawSprite(ctx, ...picture);
@@ -643,26 +679,26 @@ function drawInFrontOf(ctx, d, top, standing) {
     const middle = d.x + (d.width - 1) / 2;
     const inFront = standing.filter(c => c.y >= frontRow);
     const covered = inFront.some(({ x, y, info: { size: [width, height] } }) =>
-        width * height > 1 && Math.abs(x - middle) < (width + d.width) / 2 && y - height < frontRow);
+        width * height > 1 && Math.abs(x - middle) < (width + d.pictureWidth) / 2 && y - height < frontRow);
     if (!covered) return;
     const at = toScreen(top.x, top.y);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(at.x, at.y, d.width * TILE_SIZE, d.height * TILE_SIZE);
+    ctx.rect(at.x, at.y, d.pictureWidth * TILE_SIZE, d.height * TILE_SIZE);
     ctx.clip();
     drawCharacters(ctx, inFront);
     ctx.restore();
 }
 
 // The square at the top left of a monument's picture: its picture stands on its footprint's
-// bottom row and rises from there
+// bottom row, in the middle, and rises from there
 function monumentTop(d) {
-    return { x: d.x, y: d.y + d.depth - d.height };
+    return { x: d.x - (d.pictureWidth - d.width) / 2, y: d.y + d.depth - d.height };
 }
 
 // What stands on the squares a monument's picture rises over, mid-step included
 function thingsBehind(d, top) {
-    return thingSquares().filter(t => t.x > d.x - 1 && t.x < d.x + d.width && t.y > top.y - 1 && t.y < d.y);
+    return thingSquares().filter(t => t.x > top.x - 1 && t.x < top.x + d.pictureWidth && t.y > top.y - 1 && t.y < d.y);
 }
 
 // Cut a round window, on the art's own pixel grid, around each thing in `behind`. Where two
@@ -710,12 +746,20 @@ function thingSquares() {
 function drawFloorThings(ctx, shows) {
     if (gameState.stairs_position) {
         const [x, y] = gameState.stairs_position;
-        if (shows(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
+        // The garden's are wider than their square, which is in the middle of them
+        const info = getSpriteInfo(stairsObject());
+        const [width, height] = info.size;
+        if (shows(x, y)) drawSprite(ctx, info, x - (width - 1) / 2, y - (height - 1) / 2, { fallback: '#ffff00', size: info.size });
     }
     drawChests(ctx, shows);
     drawFires(ctx, shows);
     drawFeatures(ctx, shows);
     drawItems(ctx, shows);
+}
+
+// The way down looks like the location's own, if it has one
+function stairsObject() {
+    return currentLocation().stairs || 'stairs';
 }
 
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
@@ -1410,11 +1454,12 @@ function spriteSheetsFor(state) {
         mapSheets = { version: gameConfig ? version : null, names };
     }
     const names = new Set(mapSheets.names);
-    names.add(getSpriteInfo('stairs').sprite_sheet);
+    names.add(getSpriteInfo(stairsObject()).sprite_sheet);
     const place = currentLocation();
     for (const piece of WALL_PIECES) {
         if (place[piece]) names.add(getSpriteInfo(place[piece]).sprite_sheet);
     }
+    if (place.leaf) names.add(getSpriteInfo(place.leaf).sprite_sheet);
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);
     names.add(getSpriteInfo('burning').sprite_sheet);

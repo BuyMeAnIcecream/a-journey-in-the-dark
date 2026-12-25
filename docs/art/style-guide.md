@@ -108,14 +108,15 @@ What's in the halls:
 
 ## Where: the King's Garden (depths 4 to 6)
 
-Status: a first draft, December 2026. Decided: an English garden in autumn, golden and brown
-and warm, just before the leaves fall; one look and one set of colours for all three depths;
-that it's drawn in the same style as the halls; the thick, leafy golden hedges for walls; and
-the four monsters below, with the look they have in `art/garden-monsters-draft.png`. The story,
-the exact colours and the numbers are proposals until we've seen a mock room in the game.
-The hedges are drawn (`tools/draw_garden.py`) and the monsters are in the game, standing still:
-`SANDBOX=garden` shows both, on the halls' floor for now. The rest isn't in the game yet. The concept art is `art/garden-*-concept.png`, with
-its prompts beside it.
+Status: a first draft, December 2026. Decided: a garden in autumn, golden and brown and warm,
+just before the leaves fall, and a little otherworldly: not a Victorian garden, but one where
+stones float and trees spin, with a touch of brass and machinery. One look and one set of
+colours for all three depths; that it's drawn in the same style as the halls; the thick, leafy
+golden hedges for walls; the paving; the decor below; and the four monsters, with the look they
+have in `art/garden-monsters-draft.png`. The story, the exact colours and the numbers are
+proposals. Hedges, paving, decor and monsters (standing still) are in the game: `SANDBOX=garden`
+shows them. No depth uses them yet. The concept art is `art/garden-*-concept.png`, with its
+prompts beside it.
 
 In one sentence: a dwarf king once saw an English garden and ordered one for downstairs, and
 it has been kept at its golden best ever since, because nobody told the leaves they may fall.
@@ -162,17 +163,23 @@ What's in the garden:
   where the halls show only the dark.
 - **Old paving is the floor:** big worn slabs with lawn creeping in at a few corners. It's
   the calmest thing on screen, because everything has to read against it.
-- **Weathered stone, a little of it:** urns, benches, low balustrades, a sundial. Pale, plain
-  and never carved with runes.
-- **Trees:** tall and thin, with dark trunks. One kind hangs its gold down in strands; another is
-  nearly bare, with russet at the ends of its branches.
-- **Leaves and dry grass** in little fans and tufts of a few pixels, gold and russet, along the
-  edges like the halls' fungus. Only ever a few leaves, since they're forbidden to fall.
+- **Pale stone that has let go of the ground:** a stack of slabs, a broken column, stones circling
+  something dark, a ring with a small sun in it. Each hangs in the air over its own shadow and
+  bobs an art pixel at a time. Never carved with runes.
+- **Trees, one of each kind, never a wood:** dark trunks and one impossible thing apiece. A ring of
+  leaves turns round one, another's leaves stream in a wind nobody feels, one is cut through and
+  carries on above the gap, one is a spiral, one a circuit, and the biggest hangs upside down
+  over the floor.
+- **Plants to walk through:** combed grass, coiled ferns, horn flowers, a light in a cage, a ring of
+  seeds.
+- **Patterns on the floor:** roots, laid square with the slabs, and leaves that never land over a
+  brass ring, in a flat layer and round a tuning fork. They part round a dwarf.
+- **A leaf never lies alone.** Leaves are always held in a shape (a ring, a layer, a stream), since
+  they're forbidden to fall.
 
 **The same place all the way down.** Colours, light, hedges and floor never change between
 depths 4, 5 and 6. A depth differs in how much grows there (tidy at 4, overgrown at 6, with the
-same art) and in a piece or two of its own, such as a sundial, a folly (a ruin built new, on
-purpose) or one enormous tree.
+same art) and in a piece or two of its own.
 
 ### The garden's light
 

@@ -1,0 +1,380 @@
+"""Lay what stands and lies in the King's Garden into assets/garden_decor.png, moving parts and all.
+
+Gemini drew the designs (art/garden-decor-*-concept.png, prompts beside them). The ones we picked,
+cut out of the floor and put in the garden's own colours at one image pixel per art pixel, are
+art/garden-decor-draft.png. This script trims each to a whole number of squares and, for the ones
+that float, spin or drift, draws every frame of the loop. The frames of a loop follow each other
+on the sheet; `frame_ms` on the object says how long each shows.
+
+It prints each picture's size and squares, for `picture_width`, `height` and `sprites` in
+game_config.toml.
+
+Run from anywhere:
+    python3 tools/lay_garden_decor.py
+"""
+import math
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+DRAFT = ROOT / 'art' / 'garden-decor-draft.png'
+SHEET = ROOT / 'assets' / 'garden_decor.png'
+
+ART = 16     # art pixels a square
+SCALE = 2    # each shows as a 2x2 block
+ACROSS = 64  # squares across the sheet
+CELL = (72, 102)
+CELLS = ['1A', '1D', 'fork', '2B', '3A', '4A', '4B', '4C', '4D',
+         '5B', '5D', '6A', '7A', '7B', '8C', '9A', '9B', '9C',
+         '10A', '12C', '13A', '13C', '14A', '14B', '15C']
+
+HEDGE_DARK, HEDGE, LIT, EDGE = '#6E3E1E', '#A8682A', '#CC8E40', '#E2B27C'
+RUSSET, STONE_DARK, STONE, STONE_LIGHT = '#A8402A', '#86727E', '#B4A0A4', '#DCCBC4'
+BARK_DARK, BARK = '#2A1430', '#4A2238'
+SHADE = (0x24, 0x12, 0x2A, 150)        # the shadow under something, see-through
+SHADE_SOFT = (0x24, 0x12, 0x2A, 80)
+CLEAR = (0, 0, 0, 0)
+
+FLOAT_FRAMES = 8   # a slow bob up and down
+SPIN_FRAMES = 16   # a turn, or the part of one after which it looks the same again
+
+
+def rgba(colour):
+    return colour if isinstance(colour, tuple) else tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+
+
+GOLDS = {rgba(c) for c in (HEDGE_DARK, HEDGE, LIT, EDGE, RUSSET)}
+STONES = {rgba(c) for c in (STONE_DARK, STONE, STONE_LIGHT)}
+
+
+# Pictures are {(x, y): colour}: parts are easy to lift out, move and put back that way
+
+def design(name):
+    at = CELLS.index(name)
+    left, top = at % 9 * CELL[0], at // 9 * CELL[1]
+    cell = Image.open(DRAFT).convert('RGBA').crop((left, top, left + CELL[0], top + CELL[1]))
+    px = cell.load()
+    return {(x, y): px[x, y] for y in range(CELL[1]) for x in range(CELL[0]) if px[x, y][3]}
+
+
+def part(picture, wanted):
+    return {p: c for p, c in picture.items() if wanted(p[0], p[1], c)}
+
+
+def moved(picture, dx, dy):
+    return {(x + dx, y + dy): c for (x, y), c in picture.items()}
+
+
+def stack(*pictures):
+    """Laid over each other, the last on top"""
+    out = {}
+    for picture in pictures:
+        out.update(picture)
+    return out
+
+
+def without_rows(picture, rows):
+    """Shorter by these rows, everything above them moved down: a trunk's rows, every other one"""
+    rows = set(rows)
+    return {(x, y + sum(r > y for r in rows)): c for (x, y), c in picture.items() if y not in rows}
+
+
+def recoloured(picture, swaps):
+    swaps = {rgba(a): rgba(b) for a, b in swaps.items()}
+    return {p: swaps.get(c, c) for p, c in picture.items()}
+
+
+def ellipse(cx, cy, rx, ry, colour):
+    return {(x, y): rgba(colour) for y in range(int(cy - ry), int(cy + ry) + 2) for x in range(int(cx - rx), int(cx + rx) + 2)
+            if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1}
+
+
+def bob(frame, reach, start=0.0):
+    """How far down something floating is on this frame, in whole art pixels"""
+    return round(reach * math.sin(2 * math.pi * (frame / FLOAT_FRAMES + start)))
+
+
+def clumps(picture):
+    """The picture's separate pieces, touching corners counting as one"""
+    left, out = dict(picture), []
+    while left:
+        queue, piece = [next(iter(left))], {}
+        while queue:
+            p = queue.pop()
+            if p in left:
+                piece[p] = left.pop(p)
+                queue += [(p[0] + i, p[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+        out.append(piece)
+    return out
+
+
+def middle(piece):
+    xs, ys = [x for x, _ in piece], [y for _, y in piece]
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+# What lies on the floor
+
+def brass_ring():
+    """A thin ring hanging a little off the floor, its shadow inside it"""
+    ring = {}
+    for y in range(32):
+        for x in range(48):
+            d = math.hypot((x - 23.5) / 22.5, (y - 14.5) / 12.5)
+            if 0.93 <= d <= 1.02:
+                ring[x, y] = rgba(EDGE if y > 24 and 14 < x < 24 else LIT)
+    under = {(x, y + 1): rgba(HEDGE) for x, y in ring if (x, y + 1) not in ring}
+    shadow = {(x, y + 3): SHADE for x, y in ring if y + 3 < 32}
+    return stack(shadow, under, ring)
+
+
+def layer_shade():
+    """The soft shadow of leaves hanging in a flat ring; the client hangs the leaves"""
+    hole = ellipse(31.5, 25.5, 11, 6, SHADE_SOFT)
+    return {p: c for p, c in ellipse(31.5, 25.5, 26, 15, SHADE_SOFT).items() if p not in hole}
+
+
+def tuning_fork():
+    fork = part(design('fork'), lambda x, y, c: not (x in (3, 4) and y < 9))
+    return stack(ellipse(23.5, 29, 4.5, 1.5, SHADE), moved(fork, 20, 11))
+
+
+def circuit_roots():
+    """Roots along the joints round one slab, which starts at (16, 16) in the picture"""
+    roots = {(x - (x > 9) - (x > 7), y): c for (x, y), c in design('7A').items() if x not in (7, 9)}
+    roots = moved(roots, 16 - 19, 16 - 19)
+    return part(roots, lambda x, y, c: 0 <= x < 64 and 0 <= y < 64)  # the ends that run on
+
+
+def leaves():
+    """Single leaves for the client to hang in the air, each in the middle of its square"""
+    singles = [(design('1A'), box) for box in ((8, 4, 15, 8), (22, 2, 31, 6), (16, 9, 23, 12), (29, 9, 35, 16))]
+    singles += [(design('1D'), box) for box in ((8, 9, 13, 15), (48, 14, 52, 20), (30, 29, 36, 32), (51, 32, 56, 37))]
+    out = []
+    for picture, (x0, y0, x1, y1) in singles:
+        leaf = part(picture, lambda x, y, c: x0 <= x < x1 and y0 <= y < y1 and c in GOLDS)
+        cx, cy = middle(leaf)
+        out.append(moved(leaf, round(7.5 - cx), round(7.5 - cy)))
+    return out
+
+
+# What stands and moves
+
+def caged_light(frame):
+    pod = design('5B')
+    light = part(pod, lambda x, y, c: c == rgba(EDGE) and 11 < x < 18 and 11 < y < 19)
+    cage = {p: c for p, c in pod.items() if p not in light}
+    drift = round(math.sin(4 * math.pi * frame / FLOAT_FRAMES)), bob(frame, 4)
+    return stack(ellipse(14.5, 30, 5, 1.5, SHADE), cage, moved(light, *drift))
+
+
+def seed_ring(frame):
+    """Seeds on their way round a tilted ring, big and small in turn"""
+    plant = design('5D')
+    seeds = [s for s in clumps(plant) if len(s) < 20]
+    ring = {p: c for p, c in plant.items() if not any(p in s for s in seeds)}
+    big, small = max(seeds, key=len), min(seeds, key=len)
+    back, front = {}, {}
+    for i in range(8):
+        turn = 2 * math.pi * (i + 2 * frame / SPIN_FRAMES) / 8
+        x, y = 17.5 * math.cos(turn), 7.5 * math.sin(turn)
+        seed = big if i % 2 else small
+        cx, cy = middle(seed)
+        here = moved(seed, round(19 + x - cx), round(14 + y - 0.3 * x - cy))
+        (front if y > 0 else back).update(here)
+    return stack(ellipse(19, 31, 4, 1.2, SHADE), back, ring, front)
+
+
+def hovering_slabs(frame):
+    slabs = design('9A')
+    stone = {p: c for p, c in slabs.items() if c in STONES}
+    top, mid, low = (part(stone, lambda x, y, c: a <= y < b) for a, b in ((0, 21), (21, 37), (37, 60)))
+    shadow = {p: SHADE for p, c in slabs.items() if c not in STONES and p[1] > 50}
+    return stack(shadow, moved(low, 0, bob(frame, 1, .5) - 1), moved(mid, 0, bob(frame, 2, .25) - 1), moved(top, 0, bob(frame, 2)))
+
+
+def drifted_column(frame):
+    column = design('9B')
+    dark = rgba(BARK_DARK)
+    gold_mid = part(column, lambda x, y, c: c in GOLDS and y < 40)
+    gold_low = part(column, lambda x, y, c: c in GOLDS and y >= 40)
+    stone = {p: c for p, c in column.items() if c in STONES}
+    top = part(stone, lambda x, y, c: y < 29)
+    mid = part(stone, lambda x, y, c: 29 <= y < 50)
+    base = part(stone, lambda x, y, c: y >= 50)
+    shadow = {p: SHADE for p, c in column.items() if c == dark and p[1] > 60}
+    lift = bob(frame, 1, .3)
+    return stack(shadow, base, gold_low, moved(stack(mid, gold_mid), 0, lift), moved(top, 0, bob(frame, 2) - 1))
+
+
+def orbiting_stones(frame):
+    """Two crossed rings of stones round something dark, big and small in turn"""
+    design_ = design('9C')
+    stones = sorted((s for s in clumps(part(design_, lambda x, y, c: c in STONES)) if len(s) > 8), key=len)
+    big, small = stones[-3], stones[len(stones) // 2 - 2]
+    dark = {p: c for p, c in ellipse(20, 21, 7.5, 7.5, BARK_DARK).items()}
+    shine = {p: rgba(BARK) for p in ellipse(17.5, 18, 2, 2, BARK) if p in dark}
+    shadow = {p: SHADE for p in ellipse(20, 53, 10, 4.5, SHADE)}
+    back, front = {}, {}
+    lift = bob(frame / 2, 1)
+    for tilt in (1, -1):
+        lean = math.radians(40) * tilt
+        spot = lambda turn: (19 * math.cos(turn), 7.5 * math.sin(turn))
+        place = lambda x, y: (20 + x * math.cos(lean) - y * math.sin(lean), 21 + x * math.sin(lean) + y * math.cos(lean))
+        for step in range(0, 120, 2):
+            turn = 2 * math.pi * step / 120
+            x, y = place(*spot(turn))
+            (front if math.sin(turn) > 0 else back).setdefault((round(x), round(y)), rgba(HEDGE if step % 4 else LIT))
+        for i in range(6):
+            turn = 2 * math.pi * (i + 2 * frame / SPIN_FRAMES) / 6 * tilt
+            x, y = place(*spot(turn))
+            stone = big if i % 2 else small
+            cx, cy = middle(stone)
+            (front if math.sin(turn) > 0 else back).update(moved(stone, round(x - cx), round(y - cy)))
+    return stack(shadow, moved(stack(back, dark, shine, front), 0, lift))
+
+
+def ring_stone(frame):
+    stone = design('10A')
+    sun = part(stone, lambda x, y, c: c in GOLDS)
+    rest = {p: c for p, c in stone.items() if c in STONES}
+    shadow = {(x + 1, y + 2): SHADE for x, y in rest if (x + 1, y + 2) not in rest and y > 30}
+    return stack(shadow, rest, moved(sun, 0, bob(frame, 2)))
+
+
+def planet_tree(frame):
+    """A band of leaves turning round a bare trunk, behind it and in front of it"""
+    tree = design('12C')
+    band = {p: c for p, c in tree.items() if c in GOLDS}
+    trunk = {p: c for p, c in tree.items() if c not in GOLDS}
+    for y in range(44, 58):  # what the band covers of the trunk, from above it to below it
+        left = 29 + round((y - 44) * 4 / 13)
+        for x in range(left, left + 6):
+            trunk.setdefault((x, y), rgba(BARK_DARK if x > left + 3 else BARK))
+
+    cx, cy, rx, ry, lean = 30.5, 44.5, 26.5, 7.6, math.radians(-17)
+
+    def round_the_band(x, y):
+        """Where on the band (x, y) is: how far round it, and how far out"""
+        dx, dy = x - cx, y - cy
+        u, v = dx * math.cos(lean) + dy * math.sin(lean), dy * math.cos(lean) - dx * math.sin(lean)
+        return math.atan2(v / ry, u / rx) % (2 * math.pi), math.hypot(u / rx, v / ry)
+
+    # The stretch in front has nothing before it: that is the band's pattern, thrice round
+    third = 2 * math.pi / 3
+    pattern = {}
+    for (x, y), colour in band.items():
+        turn, out = round_the_band(x, y)
+        if math.pi / 6 <= turn < math.pi / 6 + third:
+            pattern[int((turn - math.pi / 6) / third * 48), round((out - 1) * 9)] = colour
+    near, far = {}, {}
+    for y in range(28, 62):
+        for x in range(0, 64):
+            turn, out = round_the_band(x, y)
+            thick = 1 if math.sin(turn) > 0 else 1.5  # further off, thinner
+            across = round((out - 1) * 9 * thick)
+            if abs(across) > 4:
+                continue
+            along = int(((turn - math.pi / 6) / third + frame / SPIN_FRAMES) % 1 * 48)
+            nearby = (pattern.get((along + i, across)) for i in (0, 1, -1, 2, -2))
+            colour = next(filter(None, nearby), rgba(LIT) if abs(across) < 2 else None)
+            if colour:
+                (near if math.sin(turn) > 0 else far)[x, y] = colour
+    far = recoloured(far, {EDGE: LIT, LIT: HEDGE, HEDGE: RUSSET})
+    return without_rows(stack(far, trunk, near), range(62, 88, 2))
+
+
+def parted_tree(frame):
+    """A tree whose crown has come off its stump, with a ring in the gap"""
+    tree = design('13C')
+    crown = part(tree, lambda x, y, c: y < 60)
+    ring = part(tree, lambda x, y, c: 60 <= y < 72)
+    stump = part(tree, lambda x, y, c: y >= 72)
+    cut = {(x, 75): rgba(HEDGE) for x in range(17, 21)}
+    whole = stack(stump, cut, moved(ring, 0, bob(frame, 1, .5)), moved(crown, 0, bob(frame, 2) - 1))
+    return without_rows(whole, [20, 24, 28, 30, 34, 38, 42, 71, 72] + list(range(76, 96, 2)))
+
+
+def upside_down_tree(frame):
+    tree = design('15C')
+    floating = without_rows(part(tree, lambda x, y, c: y < 69), range(20, 32, 2))
+    plate = part(tree, lambda x, y, c: 69 <= y < 84 and c in GOLDS)
+    plate = recoloured(plate, {HEDGE: HEDGE_DARK, LIT: HEDGE, EDGE: LIT})
+    groove = {p: rgba(BARK) for p in ellipse(31, 76, 9.5, 4, BARK)}
+    groove = {p: c for p, c in groove.items() if p not in ellipse(31, 76, 8.4, 3, BARK)}
+    shadow = ellipse(31, 77.5, 22, 7, SHADE_SOFT)
+    return stack(shadow, plate, groove, moved(floating, 0, bob(frame, 2) - 1))
+
+
+def still(name, rows=()):
+    return without_rows(design(name), rows)
+
+
+def standing(pictures, width, height, feet):
+    """Pictures `width` by `height` squares, standing on the bottom edge with their feet, `feet`
+    pixels from the design's left, in the middle. All frames share the lowest foot."""
+    low = max(y for picture in pictures for _, y in picture)
+    return [moved(p, width * ART // 2 - feet, height * ART - 1 - low) for p in pictures], width, height
+
+
+def lying(picture, width, height, dx=0, dy=0):
+    return [moved(picture, dx, dy)], width, height
+
+
+def loop(draw, frames):
+    return [draw(frame) for frame in range(frames)]
+
+
+def pictures():
+    """Every object: its id, its pictures and their size in squares"""
+    yield 'hanging_leaf', leaves(), 1, 1
+    yield 'leaf_ring', *lying(brass_ring(), 3, 2)
+    yield 'leaf_layer', *lying(layer_shade(), 4, 3)
+    yield 'leaf_fork', *lying(tuning_fork(), 3, 3)
+    yield 'leaf_field', *lying(still('2B', [8, 45]), 4, 3, -2, -4)
+    yield 'root_circuit', *lying(circuit_roots(), 4, 4)
+    yield 'root_seam', *lying(design('7B'), 4, 4, 3, 2)
+    yield 'root_stairs', *lying(design('8C'), 2, 2, 1, 0)
+    yield 'combed_grass', *standing([still('3A')], 3, 2, 18)
+    ferns = [standing([still(name)], 3, 3, feet)[0][0] for name, feet in (('4A', 20), ('4B', 15), ('4C', 11), ('4D', 20))]
+    yield 'coil_fern', ferns, 3, 3
+    yield 'caged_light', *standing(loop(caged_light, FLOAT_FRAMES), 2, 2, 15)
+    yield 'seed_ring', *standing(loop(seed_ring, SPIN_FRAMES), 3, 3, 19)
+    yield 'horn_flower', *standing([still('6A')], 3, 3, 15)
+    yield 'hovering_slabs', *standing(loop(hovering_slabs, FLOAT_FRAMES), 3, 5, 20)
+    yield 'drifted_column', *standing(loop(drifted_column, FLOAT_FRAMES), 2, 5, 15)
+    yield 'orbiting_stones', *standing(loop(orbiting_stones, SPIN_FRAMES), 3, 4, 20)
+    yield 'ring_stone', *standing(loop(ring_stone, FLOAT_FRAMES), 3, 3, 19)
+    yield 'planet_tree', *standing(loop(planet_tree, SPIN_FRAMES), 4, 5, 32)
+    yield 'windswept_tree', *standing([still('13A', range(57, 80, 2))], 4, 5, 19)
+    yield 'parted_tree', *standing(loop(parted_tree, FLOAT_FRAMES), 3, 5, 18)
+    yield 'spiral_tree', *standing([still('14A', range(56, 74, 2))], 4, 5, 30)
+    yield 'circuit_tree', *standing([still('14B', range(58, 78, 2))], 4, 5, 29)
+    yield 'upside_down_tree', *standing(loop(upside_down_tree, FLOAT_FRAMES), 4, 5, 31)
+
+
+def main():
+    placed, x, y, tall = [], 0, 0, 0
+    for name, frames, width, height in pictures():
+        spots = []
+        for picture in frames:
+            if x + width > ACROSS:
+                x, y, tall = 0, y + tall, 0
+            out = [p for p in picture if not (0 <= p[0] < width * ART and 0 <= p[1] < height * ART)]
+            if out:
+                raise SystemExit(f'{name} does not fit {width}x{height}: {len(out)} pixels outside, like {out[:4]}')
+            placed.append((picture, x, y))
+            spots.append((x, y))
+            x, tall = x + width, max(tall, height)
+        print(f'{name}: {width}x{height}, sprites', ', '.join(f'{sx},{sy}' for sx, sy in spots))
+    sheet = Image.new('RGBA', (ACROSS * ART, (y + tall) * ART), CLEAR)
+    for picture, sx, sy in placed:
+        for (px, py), colour in picture.items():
+            sheet.putpixel((sx * ART + px, sy * ART + py), colour)
+    sheet.resize((sheet.width * SCALE, sheet.height * SCALE), Image.NEAREST).save(SHEET, optimize=True)
+    print(f'Wrote {SHEET.relative_to(ROOT)}: {sheet.width * SCALE}x{sheet.height * SCALE}')
+
+
+if __name__ == '__main__':
+    main()

@@ -607,6 +607,746 @@ y = 2
 
 
 [[game_objects]]
+id = "hanging_leaf"
+name = "Hanging leaf"
+object_type = "effect"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+[[game_objects.sprites]]
+x = 2
+y = 0
+
+[[game_objects.sprites]]
+x = 3
+y = 0
+
+[[game_objects.sprites]]
+x = 4
+y = 0
+
+[[game_objects.sprites]]
+x = 5
+y = 0
+
+[[game_objects.sprites]]
+x = 6
+y = 0
+
+[[game_objects.sprites]]
+x = 7
+y = 0
+
+[[game_objects]]
+id = "leaf_ring"
+name = "Ring of hanging leaves"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 3
+depth = 2
+height = 2
+leaf_count = 12
+leaf_motion = "circle"
+[[game_objects.sprites]]
+x = 8
+y = 0
+
+[[game_objects]]
+id = "leaf_layer"
+name = "Layer of hanging leaves"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 4
+depth = 3
+height = 3
+leaf_count = 44
+leaf_motion = "float"
+[[game_objects.sprites]]
+x = 11
+y = 0
+
+[[game_objects]]
+id = "leaf_fork"
+name = "Tuning fork and hanging leaves"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 3
+depth = 3
+height = 3
+leaf_count = 30
+leaf_motion = "ripple"
+[[game_objects.sprites]]
+x = 15
+y = 0
+
+[[game_objects]]
+id = "leaf_field"
+name = "Leaves in a magnet's field"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 4
+depth = 3
+height = 3
+[[game_objects.sprites]]
+x = 18
+y = 0
+
+[[game_objects]]
+id = "root_circuit"
+name = "Gold roots along the joints"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 4
+depth = 4
+height = 4
+[[game_objects.sprites]]
+x = 22
+y = 0
+
+[[game_objects]]
+id = "root_seam"
+name = "Slab mended with gold roots"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 4
+depth = 4
+height = 4
+[[game_objects.sprites]]
+x = 26
+y = 0
+
+[[game_objects]]
+id = "combed_grass"
+name = "Combed grass"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+height = 2
+picture_width = 3
+[[game_objects.sprites]]
+x = 32
+y = 0
+
+[[game_objects]]
+id = "coil_fern"
+name = "Coil fern"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+height = 3
+picture_width = 3
+[[game_objects.sprites]]
+x = 35
+y = 0
+
+[[game_objects.sprites]]
+x = 38
+y = 0
+
+[[game_objects.sprites]]
+x = 41
+y = 0
+
+[[game_objects.sprites]]
+x = 44
+y = 0
+
+[[game_objects]]
+id = "caged_light"
+name = "Caged light"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+light_color = "#E2B27C"
+light_radius = 1.5
+light_intensity = 0.5
+height = 2
+picture_width = 2
+frame_ms = 350
+[[game_objects.sprites]]
+x = 47
+y = 0
+
+[[game_objects.sprites]]
+x = 49
+y = 0
+
+[[game_objects.sprites]]
+x = 51
+y = 0
+
+[[game_objects.sprites]]
+x = 53
+y = 0
+
+[[game_objects.sprites]]
+x = 55
+y = 0
+
+[[game_objects.sprites]]
+x = 57
+y = 0
+
+[[game_objects.sprites]]
+x = 59
+y = 0
+
+[[game_objects.sprites]]
+x = 61
+y = 0
+
+[[game_objects]]
+id = "seed_ring"
+name = "Ring of seeds"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+height = 3
+picture_width = 3
+frame_ms = 150
+[[game_objects.sprites]]
+x = 0
+y = 4
+
+[[game_objects.sprites]]
+x = 3
+y = 4
+
+[[game_objects.sprites]]
+x = 6
+y = 4
+
+[[game_objects.sprites]]
+x = 9
+y = 4
+
+[[game_objects.sprites]]
+x = 12
+y = 4
+
+[[game_objects.sprites]]
+x = 15
+y = 4
+
+[[game_objects.sprites]]
+x = 18
+y = 4
+
+[[game_objects.sprites]]
+x = 21
+y = 4
+
+[[game_objects.sprites]]
+x = 24
+y = 4
+
+[[game_objects.sprites]]
+x = 27
+y = 4
+
+[[game_objects.sprites]]
+x = 30
+y = 4
+
+[[game_objects.sprites]]
+x = 33
+y = 4
+
+[[game_objects.sprites]]
+x = 36
+y = 4
+
+[[game_objects.sprites]]
+x = 39
+y = 4
+
+[[game_objects.sprites]]
+x = 42
+y = 4
+
+[[game_objects.sprites]]
+x = 45
+y = 4
+
+[[game_objects]]
+id = "horn_flower"
+name = "Horn flower"
+object_type = "decor"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+height = 3
+picture_width = 3
+[[game_objects.sprites]]
+x = 48
+y = 4
+
+[[game_objects]]
+id = "hovering_slabs"
+name = "Hovering slabs"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 2
+depth = 1
+height = 5
+picture_width = 3
+frame_ms = 450
+[[game_objects.sprites]]
+x = 51
+y = 4
+
+[[game_objects.sprites]]
+x = 54
+y = 4
+
+[[game_objects.sprites]]
+x = 57
+y = 4
+
+[[game_objects.sprites]]
+x = 60
+y = 4
+
+[[game_objects.sprites]]
+x = 0
+y = 9
+
+[[game_objects.sprites]]
+x = 3
+y = 9
+
+[[game_objects.sprites]]
+x = 6
+y = 9
+
+[[game_objects.sprites]]
+x = 9
+y = 9
+
+[[game_objects]]
+id = "drifted_column"
+name = "Drifted column"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 2
+depth = 1
+height = 5
+frame_ms = 500
+[[game_objects.sprites]]
+x = 12
+y = 9
+
+[[game_objects.sprites]]
+x = 14
+y = 9
+
+[[game_objects.sprites]]
+x = 16
+y = 9
+
+[[game_objects.sprites]]
+x = 18
+y = 9
+
+[[game_objects.sprites]]
+x = 20
+y = 9
+
+[[game_objects.sprites]]
+x = 22
+y = 9
+
+[[game_objects.sprites]]
+x = 24
+y = 9
+
+[[game_objects.sprites]]
+x = 26
+y = 9
+
+[[game_objects]]
+id = "orbiting_stones"
+name = "Orbiting stones"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 2
+depth = 1
+height = 4
+picture_width = 3
+frame_ms = 200
+[[game_objects.sprites]]
+x = 28
+y = 9
+
+[[game_objects.sprites]]
+x = 31
+y = 9
+
+[[game_objects.sprites]]
+x = 34
+y = 9
+
+[[game_objects.sprites]]
+x = 37
+y = 9
+
+[[game_objects.sprites]]
+x = 40
+y = 9
+
+[[game_objects.sprites]]
+x = 43
+y = 9
+
+[[game_objects.sprites]]
+x = 46
+y = 9
+
+[[game_objects.sprites]]
+x = 49
+y = 9
+
+[[game_objects.sprites]]
+x = 52
+y = 9
+
+[[game_objects.sprites]]
+x = 55
+y = 9
+
+[[game_objects.sprites]]
+x = 58
+y = 9
+
+[[game_objects.sprites]]
+x = 61
+y = 9
+
+[[game_objects.sprites]]
+x = 0
+y = 14
+
+[[game_objects.sprites]]
+x = 3
+y = 14
+
+[[game_objects.sprites]]
+x = 6
+y = 14
+
+[[game_objects.sprites]]
+x = 9
+y = 14
+
+[[game_objects]]
+id = "ring_stone"
+name = "Ring stone"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+light_color = "#E2B27C"
+light_radius = 1.5
+light_intensity = 0.4
+light_rise = 1.0
+width = 2
+depth = 1
+height = 3
+picture_width = 3
+frame_ms = 400
+[[game_objects.sprites]]
+x = 12
+y = 14
+
+[[game_objects.sprites]]
+x = 15
+y = 14
+
+[[game_objects.sprites]]
+x = 18
+y = 14
+
+[[game_objects.sprites]]
+x = 21
+y = 14
+
+[[game_objects.sprites]]
+x = 24
+y = 14
+
+[[game_objects.sprites]]
+x = 27
+y = 14
+
+[[game_objects.sprites]]
+x = 30
+y = 14
+
+[[game_objects.sprites]]
+x = 33
+y = 14
+
+[[game_objects]]
+id = "planet_tree"
+name = "Planet tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+light_color = "#E2B27C"
+light_radius = 2.5
+light_intensity = 0.3
+light_rise = 2.5
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+frame_ms = 150
+[[game_objects.sprites]]
+x = 36
+y = 14
+
+[[game_objects.sprites]]
+x = 40
+y = 14
+
+[[game_objects.sprites]]
+x = 44
+y = 14
+
+[[game_objects.sprites]]
+x = 48
+y = 14
+
+[[game_objects.sprites]]
+x = 52
+y = 14
+
+[[game_objects.sprites]]
+x = 56
+y = 14
+
+[[game_objects.sprites]]
+x = 60
+y = 14
+
+[[game_objects.sprites]]
+x = 0
+y = 19
+
+[[game_objects.sprites]]
+x = 4
+y = 19
+
+[[game_objects.sprites]]
+x = 8
+y = 19
+
+[[game_objects.sprites]]
+x = 12
+y = 19
+
+[[game_objects.sprites]]
+x = 16
+y = 19
+
+[[game_objects.sprites]]
+x = 20
+y = 19
+
+[[game_objects.sprites]]
+x = 24
+y = 19
+
+[[game_objects.sprites]]
+x = 28
+y = 19
+
+[[game_objects.sprites]]
+x = 32
+y = 19
+
+[[game_objects]]
+id = "windswept_tree"
+name = "Windswept tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+[[game_objects.sprites]]
+x = 36
+y = 19
+
+[[game_objects]]
+id = "parted_tree"
+name = "Parted tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 3
+frame_ms = 450
+[[game_objects.sprites]]
+x = 40
+y = 19
+
+[[game_objects.sprites]]
+x = 43
+y = 19
+
+[[game_objects.sprites]]
+x = 46
+y = 19
+
+[[game_objects.sprites]]
+x = 49
+y = 19
+
+[[game_objects.sprites]]
+x = 52
+y = 19
+
+[[game_objects.sprites]]
+x = 55
+y = 19
+
+[[game_objects.sprites]]
+x = 58
+y = 19
+
+[[game_objects.sprites]]
+x = 61
+y = 19
+
+[[game_objects]]
+id = "spiral_tree"
+name = "Spiral tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+[[game_objects.sprites]]
+x = 0
+y = 24
+
+[[game_objects]]
+id = "circuit_tree"
+name = "Circuit tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+width = 1
+depth = 1
+height = 5
+picture_width = 4
+[[game_objects.sprites]]
+x = 4
+y = 24
+
+[[game_objects]]
+id = "upside_down_tree"
+name = "Upside-down tree"
+object_type = "decor"
+walkable = false
+sprite_sheet = "garden_decor.png"
+monster = false
+light_color = "#E2B27C"
+light_radius = 2.5
+light_intensity = 0.3
+light_rise = 1.5
+width = 2
+depth = 1
+height = 5
+picture_width = 4
+frame_ms = 500
+[[game_objects.sprites]]
+x = 8
+y = 24
+
+[[game_objects.sprites]]
+x = 12
+y = 24
+
+[[game_objects.sprites]]
+x = 16
+y = 24
+
+[[game_objects.sprites]]
+x = 20
+y = 24
+
+[[game_objects.sprites]]
+x = 24
+y = 24
+
+[[game_objects.sprites]]
+x = 28
+y = 24
+
+[[game_objects.sprites]]
+x = 32
+y = 24
+
+[[game_objects.sprites]]
+x = 36
+y = 24
+
+[[game_objects]]
+id = "root_stairs"
+name = "Root stairs"
+object_type = "goal"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+height = 2
+picture_width = 2
+[[game_objects.sprites]]
+x = 30
+y = 0
+
+[[game_objects]]
 id = "statue"
 name = "Statue of a dwarf king"
 object_type = "decor"
@@ -1833,6 +2573,13 @@ face_edge_east = "hedge_face_edge_east"
 crack_face = "hollow_hedge_face"
 crack_top = "hollow_hedge_top"
 crack_effect = "snip"
+pillars = [ "hovering_slabs", "drifted_column", "orbiting_stones", "ring_stone",]
+giants = [ "upside_down_tree",]
+trees = [ "planet_tree", "windswept_tree", "parted_tree", "spiral_tree", "circuit_tree",]
+bushes = [ "combed_grass", "combed_grass", "combed_grass", "coil_fern", "coil_fern", "caged_light", "seed_ring", "horn_flower",]
+patterns = [ "leaf_ring", "leaf_layer", "leaf_fork", "leaf_field", "root_circuit", "root_seam",]
+leaf = "hanging_leaf"
+stairs = "root_stairs"
 base_light = "#E8CDB4"
 void_color = "#24122A"
 

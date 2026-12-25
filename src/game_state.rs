@@ -1191,6 +1191,25 @@ mod tests {
     }
 
     #[test]
+    fn nothing_in_the_garden_hides_the_stairs_down() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let objects = GameObjectRegistry::load_from_config(&config);
+        let garden = config.locations.iter().find(|l| l.id == "garden").expect("the garden");
+        let depth = crate::config::LevelConfig { tree_percent: 4, bush_percent: 8, giant_percent: 30, pattern_percent: 60, pillar_percent: 60, ..config.levels[0].clone() };
+        let mut hidden = 0;
+        for _ in 0..40 {
+            let map = MapGenerator::generate_map(&TileRegistry::load_from_config(&config), &objects, Some(&depth), garden);
+            let (x, y) = map.stairs.expect("stairs");
+            assert!(map.dungeon.is_walkable(x, y));
+            let trunk_below = (1..5).any(|down| map.dungeon.tiles.get(y + down).is_some_and(|row| {
+                objects.get_object(&row[x].tile_id).is_some_and(|o| o.object_type == "decor" && !o.walkable && o.height.unwrap_or(1) as usize > down)
+            }));
+            hidden += usize::from(trunk_below);
+        }
+        assert!(hidden <= 2, "only in a room with no clear square: {hidden} of 40");
+    }
+
+    #[test]
     fn the_glowing_trees_never_stand_between_a_dwarf_and_the_stairs() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         // Trees on each depth, over all the runs: a single depth 1 is bare enough to have none
@@ -2871,7 +2890,7 @@ mod tests {
     }
 
     #[test]
-    fn the_test_room_shows_every_feature_chest_monster_item_and_decor_in_the_config() {
+    fn the_test_rooms_show_every_feature_chest_monster_item_and_decor_in_the_config() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let mut g = GameState::sandbox(&config, "1");
         g.add_player("a".into());
@@ -2882,11 +2901,14 @@ mod tests {
         assert_eq!(g.chests.iter().filter(|c| c.mimic).count(), 1);
         assert_eq!(g.chests.iter().filter(|c| !c.mimic && !c.is_open).count(), 1);
         assert_eq!(g.chests.iter().filter(|c| c.is_open).count(), 1);
+        let garden = GameState::sandbox(&config, "garden");
+        let lies_in = |g: &GameState, id: &str| g.dungeon.tiles.iter().flatten().any(|t| t.tile_id == id);
+        assert!(!lies_in(&g, "planet_tree") && !lies_in(&garden, "fungus"), "each location shows its own decor");
         for o in &config.game_objects {
             let shown = match o.object_type.as_str() {
                 "character" if o.monster == Some(true) && o.id != "mimic" => g.entities.iter().any(|e| e.object_id == o.id),
                 "consumable" | "item" | "gold" => g.consumables.iter().any(|c| c.object_id == o.id),
-                "decor" if o.walkable || o.width.is_some() => g.dungeon.tiles.iter().flatten().any(|t| t.tile_id == o.id),
+                "decor" if o.walkable || o.width.is_some() => lies_in(&g, &o.id) || lies_in(&garden, &o.id),
                 _ => continue,
             };
             assert!(shown, "{} isn't on show", o.id);

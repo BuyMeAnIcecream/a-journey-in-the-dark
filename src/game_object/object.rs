@@ -126,6 +126,26 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,  // Squares tall a monument's or a monster's picture is: what's above the squares it stands on rises over those behind (1 when missing)
+    /// For decor whose picture is wider than what it stands on, squares across the picture: a
+    /// tree's crown over its trunk, a plant that leans over the squares beside it. It stands in
+    /// the middle of it. The width when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture_width: Option<u32>,
+    /// For decor that moves (floats, spins): its sprites are the frames of one loop, and each
+    /// shows for this many milliseconds. When missing, they're looks and each square keeps one.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_ms: Option<u32>,
+    /// For decor that lies on the floor with leaves hanging in the air over it: how they move
+    /// ("circle" above the middle, "float" in a flat ring, "ripple" outward now and then), and
+    /// how many there are. client/hanging_leaves.js draws them, from the location's `leaf`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaf_motion: Option<String>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaf_count: Option<u32>,
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]
