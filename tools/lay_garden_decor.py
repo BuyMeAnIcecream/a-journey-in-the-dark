@@ -417,8 +417,8 @@ def planet_tree(frame):
 
 
 def windswept_tree(frame):
-    """A bent tree whose leaves stream away downwind like weed in a current: waves run along them
-    from the wood to the tips, growing on the way"""
+    """A bent tree whose leaves stream away downwind like weed in a current: waves run along the
+    whole of them, from where they curl round the wood to the tips, growing on the way"""
     tree = design('13A')
     streaming = lambda x, y, c: y < 54 and (c in GOLDS or (x > 22 and not (y > 49 and x < 28)))
     crown = part(tree, streaming)
@@ -432,15 +432,28 @@ def windswept_tree(frame):
         """Which way the leaves at (x, y) swing just now (-1 to 1), and how far they can"""
         held = 25 if y > 43 and x > 23 else 13  # where this streamer is tied to the wood
         turn = 2 * math.pi * (x / 30 - frame / SPIN_FRAMES) + 0.07 * y  # it runs left to right
-        return math.sin(turn), 2.9 * min(1, max(0, (x - held) / 30)) ** 0.8, math.cos(turn)
+        # Even the leaves at the wood swing a pixel, or the thick end of a streamer looks frozen
+        return math.sin(turn), 1.2 + 1.7 * min(1, max(0, (x - held) / 30)), math.cos(turn)
+
+    # Light and shade run along the leaves with the waves: up round the curl at the wood, then
+    # out to the tips. A thick streamer that only swings hardly shows it, as its middle is one colour.
+    lighter = {rgba(HEDGE_DARK): rgba(HEDGE), rgba(HEDGE): rgba(LIT), rgba(LIT): rgba(EDGE)}
+    darker = {rgba(EDGE): rgba(LIT), rgba(LIT): rgba(HEDGE), rgba(RUSSET): rgba(HEDGE_DARK)}
+
+    def rippled(x, y, colour):
+        along = x - 0.6 * y
+        ripple = math.sin(2 * math.pi * (along / 15 - 2 * frame / SPIN_FRAMES))
+        if ripple > 0.8:
+            return lighter.get(colour, colour)
+        return darker.get(colour, colour) if ripple < -0.65 else colour
 
     flowing = {}
     for y in range(-4, 60):
         for x in range(0, 52):
             swing, reach, pull = wave(x, y)
-            colour = crown.get((x + round(reach * 0.3 * (1 + pull)), y - round(reach * swing)))
-            if colour:
-                flowing[x, y] = colour
+            leaf = x + round(reach * 0.3 * (1 + pull)), y - round(reach * swing)
+            if leaf in crown:
+                flowing[x, y] = rippled(*leaf, crown[leaf])
     # A steep wave tears a thin streamer: mend it where its next column is a step or two off
     for (x, y), colour in list(flowing.items()):
         if x > 24 and not any((x + 1, y + i) in flowing for i in (-1, 0, 1)):
@@ -451,7 +464,6 @@ def windswept_tree(frame):
         if len(speck) < 5:
             flowing = {p: c for p, c in flowing.items() if p not in speck}
     # The top of a wave catches the light
-    lighter = {rgba(HEDGE_DARK): rgba(HEDGE), rgba(HEDGE): rgba(LIT), rgba(LIT): rgba(EDGE)}
     crest = {(x, y): lighter[c] for (x, y), c in flowing.items()
              if c in lighter and (x, y - 1) not in flowing and wave(x, y)[0] < -0.5 and wave(x, y)[1] > 0.8}
     return without_rows(stack(behind, wood, flowing, crest), range(57, 80, 2))
