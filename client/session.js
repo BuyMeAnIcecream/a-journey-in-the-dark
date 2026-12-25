@@ -5,6 +5,8 @@
 //   link invites someone into the same dungeon.
 // - The browser keeps a random token per room. Reconnecting with it gives you your own
 //   character back, after a reload, a dropped connection or closing and reopening the tab.
+// - The browser also remembers which room it was last in, so the start screen can offer to
+//   go on with that run while the server still keeps it.
 // - Two tabs in the same browser get different tokens (a Web Lock marks a token as in use),
 //   so they play as two players rather than fighting over one character.
 (function () {
@@ -42,12 +44,19 @@
         });
     }
 
+    const LAST_ROOM = 'ajitd:last-room';
+
+    // The tokens this page may use for a room: this tab's own first (survives reloads), then
+    // the browser's (survives closing the tab)
+    function savedTokens(room) {
+        const key = `ajitd:token:${room}`;
+        return [sessionStorage.getItem(key), localStorage.getItem(key)].filter(Boolean);
+    }
+
     async function claimToken(room) {
         const key = `ajitd:token:${room}`;
-        // This tab's own token first (survives reloads), then the browser's (survives closing the tab)
-        const candidates = [sessionStorage.getItem(key), localStorage.getItem(key)].filter(Boolean);
         let token = null;
-        for (const t of candidates) {
+        for (const t of savedTokens(room)) {
             if (await tryClaim(room, t)) { token = t; break; }
         }
         if (!token) {
@@ -57,6 +66,28 @@
         sessionStorage.setItem(key, token);
         localStorage.setItem(key, token);
         return token;
+    }
+
+    // The run this browser last played, if the server still keeps it and no other tab is in it:
+    // { room, name, depth, fallen }; null if not, undefined if the server didn't answer
+    async function waitingRun() {
+        const room = normalizeCode(localStorage.getItem(LAST_ROOM));
+        if (!room) return null;
+        const locks = navigator.locks ? (await navigator.locks.query()).held : [];
+        const token = savedTokens(room).find(t => !locks.some(l => l.name === `ajitd:${room}:${t}`));
+        if (!token) return null;
+        try {
+            const answer = await fetch('api/waiting-run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ room, token }),
+                signal: AbortSignal.timeout(2000),  // the start screen waits for this
+            });
+            const run = await answer.json();
+            return run && { room, ...run };
+        } catch {
+            return undefined;
+        }
     }
 
     function inviteLink() {
@@ -79,10 +110,29 @@
         el('lobby').style.display = 'none';
     }
 
+    // Offer to go on with `run`, or nothing if it's null
+    function offerRun(run) {
+        el('continueRun').classList.toggle('waiting', !!run);
+        if (!run) return;
+        el('continueHint').textContent = run.fallen
+            ? `${run.name} fell on depth ${run.depth}, but the party fights on`
+            : `${run.name} is on depth ${run.depth}, pretending not to have noticed you left`;
+    }
+
     // Ask how to play; resolves with the room to join once the player chooses
-    function chooseGame(message) {
+    async function chooseGame(message) {
+        offerRun(await waitingRun());
         showLobby(message);
         return new Promise(resolve => {
+            el('continueRun').onclick = async () => {
+                // The page may have sat here longer than the dungeon waits. Joining then would
+                // quietly start a new one, so ask again first
+                const run = await waitingRun();
+                if (run) return resolve({ room: run.room, players: null });
+                if (run === undefined) return showLobby('No answer from the dungeon. Try again in a moment.');
+                offerRun(null);
+                showLobby('That run is gone. The dungeon got tired of waiting.');
+            };
             el('playSolo').onclick = () => resolve({ room: newRoomCode(), players: 1 });
             el('playFriend').onclick = () => resolve({ room: newRoomCode(), players: 2 });
             const join = () => {
@@ -119,6 +169,7 @@
 
     function onWelcome(msg) {
         el('roomCode').textContent = msg.room;
+        localStorage.setItem(LAST_ROOM, msg.room);
     }
 
     // The server refused the game (full, bad code): back to the start screen
@@ -215,6 +266,7 @@
         const key = `ajitd:token:${session.room}`;
         sessionStorage.removeItem(key);
         localStorage.removeItem(key);
+        if (localStorage.getItem(LAST_ROOM) === session.room) localStorage.removeItem(LAST_ROOM);
         location.href = location.pathname;
     }
 

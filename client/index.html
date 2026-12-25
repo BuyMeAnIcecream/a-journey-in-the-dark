@@ -724,6 +724,17 @@
             border-color: #0f0;
         }
 
+        /* Only for a player whose last run still waits: it comes first, in the gold of things
+           you can use */
+        #lobby #continueRun {
+            display: none;
+            border-color: var(--gold);
+        }
+
+        #lobby #continueRun.waiting {
+            display: block;
+        }
+
         #lobby .hint {
             display: block;
             font-size: 11px;
@@ -1644,6 +1655,8 @@
             <h2>A Journey in the Dark</h2>
             <div id="lobbyMessage"></div>
             <div id="lobbyChoices">
+                <button class="big" id="continueRun">Continue your run
+                    <span class="hint" id="continueHint"></span></button>
                 <button class="big" id="playSolo">Play solo</button>
                 <button class="big" id="playFriend">Play with a friend
                     <span class="hint">You get a link to send them</span></button>

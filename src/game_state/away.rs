@@ -26,6 +26,16 @@ impl Default for RejoinWaits {
     }
 }
 
+/// A run a player can go back to, as the start screen offers it
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct WaitingRun {
+    /// Their dwarf
+    pub name: String,
+    pub depth: u32,
+    /// The dwarf is dead, but the rest of the party fights on
+    pub fallen: bool,
+}
+
 /// A dwarf the dungeon stopped waiting for
 pub struct GoneForGood {
     pub player_id: String,
@@ -52,6 +62,17 @@ impl GameState {
         } else {
             self.rejoin_waits.fallen
         }
+    }
+
+    /// The run the holder of this rejoin token left behind, if their dwarf is still in it and it
+    /// isn't over
+    pub fn waiting_run(&self, token: &str) -> Option<WaitingRun> {
+        let player_id = self.sessions.get(token)?;
+        let dwarf = self.entities.iter().find(|e| &e.id == player_id)?;
+        if self.victory || self.are_all_players_dead() {
+            return None;
+        }
+        Some(WaitingRun { name: dwarf.display_name(&self.object_registry), depth: self.level, fallen: !dwarf.is_alive() })
     }
 
     /// How long until everyone now away has had their wait; None if nobody is away

@@ -20,7 +20,7 @@ mod idle;
 mod sandbox;
 mod skills;
 
-pub use away::{GoneForGood, RejoinWaits};
+pub use away::{GoneForGood, RejoinWaits, WaitingRun};
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -2049,6 +2049,23 @@ mod tests {
         gone_for(&mut g, &b, 10);
         assert_eq!(g.give_up_on_away().len(), 1);
         assert_eq!(g.player_count(), 1, "the friend plays on, with a seat free");
+    }
+
+    #[test]
+    fn the_start_screen_offers_the_run_you_left() {
+        let mut g = game();
+        let [(a, ea), (b, _)] = two_friends(&mut g);
+        g.connection_lost(&a, ea);
+        g.level = 2;
+        let name = g.entities.iter().find(|e| e.id == a).unwrap().name.clone().unwrap();
+        let run = |fallen| Some(WaitingRun { name: name.clone(), depth: 2, fallen });
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), run(false));
+        assert_eq!(g.waiting_run("someone-else-aaaaaaaa"), None, "nobody else hears about it");
+
+        g.entities.iter_mut().find(|e| e.id == a).unwrap().current_health = 0;
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), run(true), "the friend fights on");
+        g.entities.iter_mut().find(|e| e.id == b).unwrap().current_health = 0;
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), None, "nothing to go back to");
     }
 
     #[test]
