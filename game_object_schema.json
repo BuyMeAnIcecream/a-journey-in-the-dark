@@ -239,6 +239,16 @@
       "label": "How many leaves hang over it"
     },
     {
+      "name": "breaks_ground",
+      "field_type": "Option<String>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Object id of the broken floor round its foot"
+    },
+    {
       "name": "scatter_percent",
       "field_type": "Option<u32>",
       "optional": true,

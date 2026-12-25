@@ -13,6 +13,7 @@ Run from anywhere:
     python3 tools/lay_garden_decor.py
 """
 import math
+import random
 from pathlib import Path
 
 from PIL import Image
@@ -32,6 +33,8 @@ CELLS = ['1A', '1D', 'fork', '2B', '3A', '4A', '4B', '4C', '4D',
 HEDGE_DARK, HEDGE, LIT, EDGE = '#6E3E1E', '#A8682A', '#CC8E40', '#E2B27C'
 RUSSET, STONE_DARK, STONE, STONE_LIGHT = '#A8402A', '#86727E', '#B4A0A4', '#DCCBC4'
 BARK_DARK, BARK = '#2A1430', '#4A2238'
+VOID, SHADOW, JOINT = '#24122A', '#3A1C3C', '#552C48'
+PAVING, PAVING_LIGHT, PAVING_HIGH = '#6B4A58', '#7E5A64', '#9C7678'
 SHADE = (0x24, 0x12, 0x2A, 150)        # the shadow under something, see-through
 SHADE_SOFT = (0x24, 0x12, 0x2A, 80)
 CLEAR = (0, 0, 0, 0)
@@ -46,6 +49,7 @@ def rgba(colour):
 
 GOLDS = {rgba(c) for c in (HEDGE_DARK, HEDGE, LIT, EDGE, RUSSET)}
 STONES = {rgba(c) for c in (STONE_DARK, STONE, STONE_LIGHT)}
+STONE_TOPS = {rgba(c) for c in (PAVING, PAVING_LIGHT, PAVING_HIGH)}
 
 
 # Pictures are {(x, y): colour}: parts are easy to lift out, move and put back that way
@@ -147,6 +151,102 @@ def circuit_roots():
     return part(roots, lambda x, y, c: 0 <= x < 64 and 0 <= y < 64)  # the ends that run on
 
 
+def inside(polygon, x, y):
+    crossings = 0
+    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            crossings += 1
+    return crossings % 2 == 1
+
+
+def filled(polygon):
+    xs, ys = [x for x, _ in polygon], [y for _, y in polygon]
+    return {(x, y) for y in range(int(min(ys)) - 1, int(max(ys)) + 2) for x in range(int(min(xs)) - 1, int(max(xs)) + 2)
+            if inside(polygon, x + 0.01, y + 0.01)}
+
+
+def broken_paving(seed):
+    """Slabs a tree has come up through: a dark hole, the shards round it tipped up by the trunk,
+    and roots that run out in the cracks they've forced open. Three squares by three, the
+    trunk's own square in the middle; its foot is on that square's bottom edge."""
+    dice = random.Random(seed)
+    cx, cy, flat = 24, 29, 0.62
+    spot = lambda turn, out: (cx + out * math.cos(turn), cy + out * flat * math.sin(turn))
+    count = 6
+    cuts = [2 * math.pi * (i + dice.uniform(-0.18, 0.18)) / count + 0.1 for i in range(count)]
+    picture = {}
+
+    # The shards, those further off first. The trunk lifts each by its inner edge.
+    shards = []
+    for i, start in enumerate(cuts):
+        end = cuts[(i + 1) % count] + (2 * math.pi if i == count - 1 else 0)
+        inner, outer = dice.uniform(7, 9), dice.uniform(17, 21)
+        gap = 0.09
+        a, b, mid = start + gap, end - gap, (start + end) / 2
+        lift = dice.choice((3, 4, 4, 5))
+        rim = [spot(b, inner + dice.uniform(-1, 1)), spot(mid, inner + dice.uniform(-1.5, 0.5)), spot(a, inner + dice.uniform(-1, 1))]
+        edge = [spot(a, outer + dice.uniform(-2, 2)), spot(mid, outer + dice.uniform(-1, 3)), spot(b, outer + dice.uniform(-2, 2))]
+        shards.append((math.sin(mid), rim, edge, lift))
+    hole = filled([p for _, rim, _, _ in shards for p in reversed(rim)])
+    ground = set()
+    for _, rim, edge, _ in shards:
+        ground |= filled(rim + edge)
+    # Everything under the shards is the dark of the hole and the cracks between them
+    whole = filled([p for _, _, edge, _ in shards for p in edge])
+    picture.update({p: rgba(VOID if p in hole else JOINT) for p in whole | hole | ground})
+    for depth, rim, edge, lift in sorted(shards, key=lambda s: s[0]):
+        up = [(x, y - lift) for x, y in rim]
+        top = filled(up + edge)
+        for x, y in top:  # the broken side, seen under the lifted edge
+            for down in range(1, lift + 1):
+                if (x, y + down) not in top and (x, y + down) in hole:
+                    picture[x, y + down] = rgba(JOINT if down < lift else SHADOW)
+        for x, y in top:
+            colour = PAVING_LIGHT if depth > 0.2 else PAVING
+            near_rim = min(math.hypot(x - u, y - v) for u, v in line(up)) < 0.9
+            if near_rim or (depth > 0.2 and (x, y - 1) not in top):
+                colour = PAVING_HIGH
+            elif depth < 0 and (x, y - 1) not in top:
+                colour = JOINT  # the crack it tore along
+            picture[x, y] = rgba(colour)
+        if depth > 0.2:  # it stands a little proud of the slab in front of it
+            for down, colour in ((3, SHADOW), (2, JOINT), (1, JOINT)):
+                side = {(x, y + down) for x, y in top} - top - hole
+                picture.update({p: rgba(colour) for p in side if picture.get(p) not in STONE_TOPS})
+
+    # Cracks running on over the slabs that held
+    for turn in dice.sample(cuts, 4):
+        x, y = spot(turn, 19)
+        for _ in range(dice.randint(3, 7)):
+            x, y = x + math.cos(turn) + dice.uniform(-0.5, 0.5), y + flat * math.sin(turn) + dice.uniform(-0.4, 0.4)
+            picture[round(x), round(y)] = rgba(JOINT)
+
+    # Roots out of the hole, each down the crack it opened, until it dives under
+    for turn in dice.sample(cuts, 5):
+        reach, sway = dice.uniform(17, 22), dice.uniform(-0.12, 0.12)
+        for step in range(40):
+            out = 5 + (reach - 5) * step / 40
+            x, y = (round(v) for v in spot(turn + sway * math.sin(step / 40 * math.pi * 2), out))
+            y -= 1 if out < 12 else 0
+            picture[x, y] = rgba(BARK)
+            if out < 16:
+                picture[x, y + 1] = rgba(BARK_DARK)
+    # Crumbs of slab
+    for _ in range(3):
+        x, y = (round(v) for v in spot(dice.uniform(0, 2 * math.pi), dice.uniform(19, 22)))
+        picture[x, y], picture[x + 1, y], picture[x, y + 1], picture[x + 1, y + 1] = map(rgba, (PAVING_HIGH, PAVING_LIGHT, JOINT, JOINT))
+    return part(picture, lambda x, y, c: 0 <= x < 48 and 0 <= y < 48)
+
+
+def line(points):
+    """Every half pixel along the points"""
+    out = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        steps = max(1, int(2 * math.hypot(x1 - x0, y1 - y0)))
+        out += [(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) for i in range(steps + 1)]
+    return out
+
+
 def leaves():
     """Single leaves for the client to hang in the air, each in the middle of its square"""
     singles = [(design('1A'), box) for box in ((8, 4, 15, 8), (22, 2, 31, 6), (16, 9, 23, 12), (29, 9, 35, 16))]
@@ -243,8 +343,29 @@ def ring_stone(frame):
     return stack(shadow, rest, moved(sun, 0, bob(frame, 2)))
 
 
+# The leaves on the turning band: how far out each sits (1 is the band's middle), whether it points
+# away from the trunk (1) or towards it (-1), and its two halves' colours
+LEAVES_ON_THE_BAND = [
+    (1.08, 1, (LIT, EDGE)), (0.90, -1, (RUSSET, LIT)), (1.10, 1, (RUSSET, LIT)), (1.00, 1, (HEDGE, EDGE)),
+    (1.10, 1, (HEDGE, LIT)), (0.92, -1, (LIT, EDGE)), (1.06, 1, (LIT, EDGE)), (0.98, -1, (RUSSET, HEDGE)),
+]
+
+
+def single_leaf(x, y, way, length, shade, light):
+    """A pointed leaf from its stem at (x, y), one half darker than the other"""
+    leaf = {}
+    for b in range(int(y) - length - 1, int(y) + length + 2):
+        for a in range(int(x) - length - 1, int(x) + length + 2):
+            along = (a - x) * math.cos(way) + (b - y) * math.sin(way)
+            aside = (b - y) * math.cos(way) - (a - x) * math.sin(way)
+            if 0 <= along <= length and abs(aside) <= 0.5 + 1.3 * math.sin(math.pi * min(1, along / length)):
+                leaf[a, b] = rgba(shade if aside > 0.3 else light)
+    return leaf
+
+
 def planet_tree(frame):
-    """A band of leaves turning round a bare trunk, behind it and in front of it"""
+    """A band of leaves turning round a bare trunk, behind it and in front of it, with single
+    leaves sticking out of it all round"""
     tree = design('12C')
     band = {p: c for p, c in tree.items() if c in GOLDS}
     trunk = {p: c for p, c in tree.items() if c not in GOLDS}
@@ -253,9 +374,10 @@ def planet_tree(frame):
         for x in range(left, left + 6):
             trunk.setdefault((x, y), rgba(BARK_DARK if x > left + 3 else BARK))
 
-    cx, cy, rx, ry, lean = 30.5, 44.5, 26.5, 7.6, math.radians(-17)
+    cx, cy, lean = 30.5, 44.5, math.radians(-17)
+    drawn, turning = (26.5, 7.6), (23, 7)  # drawn in from the picture's edge, so the leaves fit
 
-    def round_the_band(x, y):
+    def round_the_band(x, y, rx, ry):
         """Where on the band (x, y) is: how far round it, and how far out"""
         dx, dy = x - cx, y - cy
         u, v = dx * math.cos(lean) + dy * math.sin(lean), dy * math.cos(lean) - dx * math.sin(lean)
@@ -265,13 +387,13 @@ def planet_tree(frame):
     third = 2 * math.pi / 3
     pattern = {}
     for (x, y), colour in band.items():
-        turn, out = round_the_band(x, y)
+        turn, out = round_the_band(x, y, *drawn)
         if math.pi / 6 <= turn < math.pi / 6 + third:
             pattern[int((turn - math.pi / 6) / third * 48), round((out - 1) * 9)] = colour
     near, far = {}, {}
     for y in range(28, 62):
         for x in range(0, 64):
-            turn, out = round_the_band(x, y)
+            turn, out = round_the_band(x, y, *turning)
             thick = 1 if math.sin(turn) > 0 else 1.5  # further off, thinner
             across = round((out - 1) * 9 * thick)
             if abs(across) > 4:
@@ -282,6 +404,22 @@ def planet_tree(frame):
             if colour:
                 (near if math.sin(turn) > 0 else far)[x, y] = colour
     far = recoloured(far, {EDGE: LIT, LIT: HEDGE, HEDGE: RUSSET})
+
+    # Eight leaves to each third: out from the rim, in from it, and curling up off its face
+    for i in range(24):
+        turn = (math.pi / 6 + third * (i / 8 - frame / SPIN_FRAMES)) % (2 * math.pi)
+        out, points, colours = LEAVES_ON_THE_BAND[i % 8]
+        x, y = turning[0] * out * math.cos(turn), turning[1] * out * math.sin(turn)
+        # Away from the trunk or towards it, and trailing behind as the band turns
+        way = math.atan2(math.sin(turn) * 0.6, math.cos(turn)) + (0 if points > 0 else math.pi)
+        way += 1.15 * points
+        x, y = cx + x * math.cos(lean) - y * math.sin(lean), cy + x * math.sin(lean) + y * math.cos(lean)
+        is_near = math.sin(turn) > 0
+        picture = near if is_near else far
+        leaf = single_leaf(x, y, way + lean, 7 if is_near else 5, *(colours if is_near else (HEDGE, LIT)))
+        if is_near:  # the shade it casts on the band sets it off from the rest
+            picture.update({(a, b + 1): rgba(HEDGE_DARK) for a, b in leaf if (a, b + 1) in picture})
+        picture.update(leaf)
     return without_rows(stack(far, trunk, near), range(62, 88, 2))
 
 
@@ -352,6 +490,7 @@ def pictures():
     yield 'spiral_tree', *standing([still('14A', range(56, 74, 2))], 4, 5, 30)
     yield 'circuit_tree', *standing([still('14B', range(58, 78, 2))], 4, 5, 29)
     yield 'upside_down_tree', *standing(loop(upside_down_tree, FLOAT_FRAMES), 4, 5, 31)
+    yield 'broken_paving', [broken_paving(seed) for seed in (1, 2, 4, 5)], 3, 3
 
 
 def main():

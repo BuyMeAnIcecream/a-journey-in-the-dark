@@ -146,6 +146,11 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leaf_count: Option<u32>,
+    /// For a tree that has come up through the floor: the object id of the broken slabs and roots
+    /// drawn round its foot, one of its looks at random. They're walked over like any floor.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breaks_ground: Option<String>,
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

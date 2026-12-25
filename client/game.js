@@ -138,6 +138,7 @@ const monuments = new Map();
 // Decor that lies flat across several squares (roots, a ring of leaves), walked over: object id ->
 // { width, depth, motion, count }, the last two for the leaves hanging over it
 const floorPatterns = new Map();
+const brokenGround = new Map();  // object_id -> the broken floor drawn round its foot (`breaks_ground`)
 let frameTimes = new Map();  // object_id -> ms each of its sprites shows, for one that moves (`frame_ms`)
 let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
 let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
@@ -192,6 +193,7 @@ async function loadGameConfig() {
                 if (obj.object_type === 'decor' && obj.walkable && obj.width) {
                     floorPatterns.set(obj.id, { width, depth, motion: obj.leaf_motion, count: obj.leaf_count || 0 });
                 }
+                if (obj.breaks_ground) brokenGround.set(obj.id, obj.breaks_ground);
                 if (obj.frame_ms) frameTimes.set(obj.id, obj.frame_ms);
                 if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
                 if (obj.scatter_percent) scatterPercents.set(obj.id, obj.scatter_percent);
@@ -620,6 +622,12 @@ function drawDecor(ctx) {
             shape: monuments.get(id),
             pattern: floorPatterns.get(id),
         }));
+    for (const d of window.Decor.all().filter(d => brokenGround.has(d.objectId))) {
+        // As far to every side of its foot, which is on its footprint's bottom edge
+        const info = lookAt(brokenGround.get(d.objectId), d.x, d.y);
+        const [width, height] = info.size;
+        drawSprite(ctx, info, d.x - (width - d.width) / 2, d.y + d.depth - (height + 1) / 2, { size: info.size });
+    }
     // Patterns lie flat, so what grows beside one leans over it
     const onFloor = window.Decor.all().filter(d => d.kind !== 'monument');
     for (const d of onFloor.filter(d => d.kind === 'pattern')) drawSprite(ctx, decorSprite(d), d.x, d.y, { size: [d.width, d.depth] });

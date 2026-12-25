@@ -1117,10 +1117,37 @@ x = 33
 y = 14
 
 [[game_objects]]
+id = "broken_paving"
+name = "Broken paving"
+object_type = "effect"
+walkable = true
+sprite_sheet = "garden_decor.png"
+monster = false
+picture_width = 3
+height = 3
+
+[[game_objects.sprites]]
+x = 40
+y = 24
+
+[[game_objects.sprites]]
+x = 43
+y = 24
+
+[[game_objects.sprites]]
+x = 46
+y = 24
+
+[[game_objects.sprites]]
+x = 49
+y = 24
+
+[[game_objects]]
 id = "planet_tree"
 name = "Planet tree"
 object_type = "decor"
 walkable = false
+breaks_ground = "broken_paving"
 sprite_sheet = "garden_decor.png"
 monster = false
 light_color = "#E2B27C"
@@ -1201,6 +1228,7 @@ id = "windswept_tree"
 name = "Windswept tree"
 object_type = "decor"
 walkable = false
+breaks_ground = "broken_paving"
 sprite_sheet = "garden_decor.png"
 monster = false
 width = 1
@@ -1216,6 +1244,7 @@ id = "parted_tree"
 name = "Parted tree"
 object_type = "decor"
 walkable = false
+breaks_ground = "broken_paving"
 sprite_sheet = "garden_decor.png"
 monster = false
 width = 1
@@ -1260,6 +1289,7 @@ id = "spiral_tree"
 name = "Spiral tree"
 object_type = "decor"
 walkable = false
+breaks_ground = "broken_paving"
 sprite_sheet = "garden_decor.png"
 monster = false
 width = 1
@@ -1275,6 +1305,7 @@ id = "circuit_tree"
 name = "Circuit tree"
 object_type = "decor"
 walkable = false
+breaks_ground = "broken_paving"
 sprite_sheet = "garden_decor.png"
 monster = false
 width = 1

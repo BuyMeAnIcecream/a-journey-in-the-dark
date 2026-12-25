@@ -195,6 +195,14 @@ impl GameObjectSchema {
                 label: Some("How many leaves hang over it".to_string()),
             },
             FieldSchema {
+                name: "breaks_ground".to_string(),
+                field_type: "Option<String>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Object id of the broken floor round its foot".to_string()),
+            },
+            FieldSchema {
                 name: "scatter_percent".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
