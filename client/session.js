@@ -68,15 +68,16 @@
         return token;
     }
 
-    // The run this browser last played, if the server still keeps it and no other tab is in it:
-    // { room, name, depth, fallen }; null if not, undefined if the server didn't answer
-    async function waitingRun() {
-        const room = normalizeCode(localStorage.getItem(LAST_ROOM));
-        if (!room) return null;
-        const locks = navigator.locks ? (await navigator.locks.query()).held : [];
-        const token = savedTokens(room).find(t => !locks.some(l => l.name === `ajitd:${room}:${t}`));
-        if (!token) return null;
+    // The run this browser has in a room (the last one it played, unless told which), if the
+    // server still keeps it and no other tab is in it: { room, name, depth, fallen }; null if
+    // not, undefined if we couldn't find out (no answer, storage blocked)
+    async function waitingRun(inRoom) {
         try {
+            const room = inRoom || normalizeCode(localStorage.getItem(LAST_ROOM));
+            if (!room) return null;
+            const locks = navigator.locks ? (await navigator.locks.query()).held : [];
+            const token = savedTokens(room).find(t => !locks.some(l => l.name === `ajitd:${room}:${t}`));
+            if (!token) return null;
             const answer = await fetch('api/waiting-run', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -121,13 +122,15 @@
 
     // Ask how to play; resolves with the room to join once the player chooses
     async function chooseGame(message) {
-        offerRun(await waitingRun());
+        const offered = await waitingRun();
+        offerRun(offered);
         showLobby(message);
         return new Promise(resolve => {
             el('continueRun').onclick = async () => {
                 // The page may have sat here longer than the dungeon waits. Joining then would
-                // quietly start a new one, so ask again first
-                const run = await waitingRun();
+                // quietly start a new one, so ask again first, about the run on the button:
+                // another tab may have started a newer one since
+                const run = await waitingRun(offered.room);
                 if (run) return resolve({ room: run.room, players: null });
                 if (run === undefined) return showLobby('No answer from the dungeon. Try again in a moment.');
                 offerRun(null);
