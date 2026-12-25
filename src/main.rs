@@ -49,7 +49,7 @@ async fn main() {
     let app_state = api::AppState::new(config);
 
     // With BASE_PATH set every address sits in that folder, and anything outside it is a 404
-    // but /robots.txt: the rest of the domain belongs to other things (or, for now, to nothing).
+    // but /robots.txt: the rest of the domain belongs to the website, which passes on only these.
     let base = share::base_path();
     let at = |path: &str| format!("{base}{path}");
     let mut app = Router::new()
