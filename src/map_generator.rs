@@ -241,8 +241,9 @@ impl MapGenerator {
     }
 
     /// Where the stairs go: near the middle of the room farthest from `start`, in plain sight if
-    /// there's such a square: no tree or monument rises in front, nothing grows over them. None
-    /// if the config has no "stairs" object.
+    /// the room has such a square: no tree or monument rises in front, nothing grows over them.
+    /// Never out in a corridor, which is always bare: a boss stands here too. None if the config
+    /// has no "stairs" object.
     pub fn place_stairs(
         dungeon: &Dungeon,
         start: (usize, usize),
@@ -259,7 +260,7 @@ impl MapGenerator {
         // The middle if it's floor, else the nearest floor square around it
         let nearest: Vec<(usize, usize)> = (0..=5usize)
             .flat_map(|r| (cy.saturating_sub(r)..=cy + r).flat_map(move |y| (cx.saturating_sub(r)..=cx + r).map(move |x| (x, y))))
-            .filter(|&(x, y)| dungeon.is_walkable(x, y))
+            .filter(|&(x, y)| room.contains(x, y) && dungeon.is_walkable(x, y))
             .collect();
         nearest.iter().find(|&&(x, y)| Self::in_plain_sight(dungeon, x, y, object_registry)).or(nearest.first()).copied()
     }

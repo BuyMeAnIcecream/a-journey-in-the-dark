@@ -1191,6 +1191,21 @@ mod tests {
     }
 
     #[test]
+    fn the_stairs_and_the_boss_are_in_a_room_never_out_in_a_corridor() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let (tiles, objects) = (TileRegistry::load_from_config(&config), GameObjectRegistry::load_from_config(&config));
+        for depth in &config.levels {
+            let place = crate::config::Location::find(&config.locations, &depth.location);
+            for _ in 0..40 {
+                let map = MapGenerator::generate_map(&tiles, &objects, Some(depth), &place);
+                let boss = map.monsters.iter().find(|m| m.id == crate::map_generator::BOSS_ID).map(|m| (m.x, m.y));
+                let (x, y) = map.stairs.or(boss).expect("stairs or a boss");
+                assert!(map.dungeon.rooms.iter().any(|r| r.contains(x, y)), "depth {}: ({x}, {y})", depth.level_number);
+            }
+        }
+    }
+
+    #[test]
     fn nothing_in_the_garden_hides_the_stairs_down() {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let objects = GameObjectRegistry::load_from_config(&config);
