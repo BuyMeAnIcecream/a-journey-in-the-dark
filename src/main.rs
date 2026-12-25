@@ -1,4 +1,4 @@
-use axum::{routing::get, Router};
+use axum::{routing::{get, post}, Router};
 use axum::http::{header, HeaderValue};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -59,6 +59,7 @@ async fn main() {
         // The same page by its file name, so nobody meets it with its blanks unfilled
         .route(&at("/client/index.html"), get(api::index))
         .route(&at("/ws"), get(api::websocket_handler))
+        .route(&at("/api/waiting-run"), post(api::waiting_run_endpoint))
         .route(&at("/api/map"), get(api::generate_map_endpoint))
         .route(&at("/api/schema"), get(api::schema_endpoint))
         .route(&at("/api/config"), get(api::config_endpoint))

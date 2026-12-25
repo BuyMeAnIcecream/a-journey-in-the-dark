@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
-use crate::game_state::{GameState, GoneForGood, JoinError, JoinOutcome, RejoinWaits, TurnPhase};
+use crate::game_state::{GameState, GoneForGood, JoinError, JoinOutcome, RejoinWaits, TurnPhase, WaitingRun};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::entity::EntityController;
 use crate::consumable::Consumable;
@@ -361,6 +361,22 @@ pub async fn index(
     axum::response::IntoResponse::into_response(Html(crate::share::fill(page(), &site, invite.as_deref())))
 }
 
+/// The game a browser was last in, and the rejoin token it kept for it
+#[derive(Deserialize)]
+pub struct LastGame {
+    room: String,
+    token: String,
+}
+
+/// Whether the run a browser last played still waits for it, for the start screen's Continue
+/// button: the run, or null. A POST, so the token stays out of addresses and logs.
+pub async fn waiting_run_endpoint(
+    axum::extract::State(app): axum::extract::State<AppState>,
+    Json(last): Json<LastGame>,
+) -> Json<Option<WaitingRun>> {
+    Json(normalize_room_code(&last.room).and_then(|code| app.waiting_run(&code, &last.token)))
+}
+
 /// The page with the build written into its corner, so a player who meets a bug can say
 /// which version they met it in, and the game's folder as the page's base, so its scripts,
 /// pictures and game are found next to it wherever the server put it.
@@ -526,6 +542,14 @@ impl AppState {
             let (tx, _rx) = broadcast::channel(100);
             Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
         }).clone()
+    }
+
+    /// The run waiting in this room for the player with this rejoin token, if there is one.
+    /// Asking never opens a room.
+    fn waiting_run(&self, code: &str, token: &str) -> Option<WaitingRun> {
+        let room = self.rooms.lock().unwrap().get(code).cloned()?;
+        let game = room.state.lock().unwrap();
+        game.waiting_run(token)
     }
 
     /// Whether a game with this code is open and has room for one more dwarf.
@@ -960,6 +984,16 @@ mod tests {
         assert!(app.has_free_seat("DUO12"), "the host is waiting for a friend");
         app.room("SOLO1", 1).state.lock().unwrap().join("solo-token-0123456789").unwrap();
         assert!(!app.has_free_seat("SOLO1"), "a solo game is full with its one dwarf");
+    }
+
+    #[test]
+    fn asking_about_a_run_that_is_gone_does_not_open_a_new_one() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let app = AppState::new(config);
+        assert!(app.waiting_run("GONE1", "solo-token-0123456789").is_none());
+        assert!(app.rooms.lock().unwrap().is_empty());
+        app.room("SOLO2", 1).state.lock().unwrap().join("solo-token-0123456789").unwrap();
+        assert!(app.waiting_run("SOLO2", "solo-token-0123456789").is_some());
     }
 
     #[test]
