@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
-use crate::game_state::{GameState, JoinError, JoinOutcome, TurnPhase};
+use crate::game_state::{GameState, GoneForGood, JoinError, JoinOutcome, RejoinWaits, TurnPhase, WaitingRun};
 use crate::message::{GameMessage, PlayerCommand};
 use crate::entity::EntityController;
 use crate::consumable::Consumable;
@@ -186,8 +186,11 @@ pub struct GameUpdate {
     pub victory: bool,
     #[serde(default)]
     pub run: crate::game_state::RunStats,
-    /// Everyone fell; the run starts over after RESTART_DELAY
+    /// Everyone fell; the game waits for someone to play again
     pub all_players_dead: bool,
+    /// What the party didn't get to see, for the death screen. Only once everyone has fallen.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub beyond: Option<String>,
     /// Most players this game takes. 1 is a solo game, until its player invites a friend.
     pub capacity: usize,
     /// "player" or "ai". Each client works out whether it is its own turn from `players`.
@@ -288,7 +291,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 is_alive: entity.is_alive(),
                 has_acted_this_turn: has_acted,
                 in_fight: game.in_fight(&entity.id),
-                away: game.away.contains(&entity.id),
+                away: game.away.contains_key(&entity.id),
                 idle: game.is_idle(&entity.id),
                 skipped: game.skipped.contains(&entity.id),
             }
@@ -332,6 +335,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         victory: game.victory,
         run: game.run.clone(),
         all_players_dead: game.are_all_players_dead(),
+        beyond: game.beyond(),
         capacity: game.capacity,
         turn_phase: game.turn_phase,
         current_turn: game.current_turn,
@@ -355,6 +359,22 @@ pub async fn index(
     let invite = params.get("room").and_then(|r| normalize_room_code(r)).filter(|code| app.has_free_seat(code));
     let site = crate::share::game_url(host.as_ref().map(|h| h.0.as_str()), &headers);
     axum::response::IntoResponse::into_response(Html(crate::share::fill(page(), &site, invite.as_deref())))
+}
+
+/// The game a browser was last in, and the rejoin token it kept for it
+#[derive(Deserialize)]
+pub struct LastGame {
+    room: String,
+    token: String,
+}
+
+/// Whether the run a browser last played still waits for it, for the start screen's Continue
+/// button: the run, or null. A POST, so the token stays out of addresses and logs.
+pub async fn waiting_run_endpoint(
+    axum::extract::State(app): axum::extract::State<AppState>,
+    Json(last): Json<LastGame>,
+) -> Json<Option<WaitingRun>> {
+    Json(normalize_room_code(&last.room).and_then(|code| app.waiting_run(&code, &last.token)))
 }
 
 /// The page with the build written into its corner, so a player who meets a bug can say
@@ -464,28 +484,6 @@ pub fn full_state_json(game: &GameState) -> Option<String> {
     serde_json::to_string(&game_state_to_update(game, true)).ok()
 }
 
-/// How long the "YOU DIED" screen stays up before a party wipe starts the run over.
-const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(5);  // long enough to read the death screen
-
-/// If every player is dead, start the run over from level 1 after a short pause and tell everyone.
-fn schedule_restart_if_wiped(game: &mut GameState, state: &SharedState, tx: &Tx) {
-    if !game.are_all_players_dead() || game.restart_pending {
-        return;
-    }
-    game.restart_pending = true;
-    let state = state.clone();
-    let tx = tx.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(RESTART_DELAY).await;
-        let mut game = state.lock().unwrap();
-        if game.restart_pending {
-            game.new_run();
-            let msg = GameMessage::level_event("Everyone fell. The journey starts over from depth 1.".to_string());
-            broadcast_state(&mut game, &tx, vec![msg]);
-        }
-    });
-}
-
 /// If a fight has started waiting for someone, look again once they've had their time, and if
 /// it is still waiting tell everyone, so the dwarf left waiting is offered to go on without them.
 fn watch_for_idle(game: &mut GameState, state: &SharedState, tx: &Tx) {
@@ -543,11 +541,20 @@ impl AppState {
                 None => GameState::from_config(&self.config),
             };
             game.capacity = capacity;
+            game.rejoin_waits = rejoin_waits();
             game.recorder = crate::recorder::Recorder::for_room(code);
             eprintln!("[ROOM] Created room {} for {} player(s){}", code, capacity, if sandbox { " in the test room" } else { "" });
             let (tx, _rx) = broadcast::channel(100);
             Arc::new(Room { state: Arc::new(Mutex::new(game)), tx })
         }).clone()
+    }
+
+    /// The run waiting in this room for the player with this rejoin token, if there is one.
+    /// Asking never opens a room.
+    fn waiting_run(&self, code: &str, token: &str) -> Option<WaitingRun> {
+        let room = self.rooms.lock().unwrap().get(code).cloned()?;
+        let game = room.state.lock().unwrap();
+        game.waiting_run(token)
     }
 
     /// Whether a game with this code is open and has room for one more dwarf.
@@ -602,10 +609,16 @@ fn control_json(kind: &str, fields: serde_json::Value) -> String {
     msg.to_string()
 }
 
-/// How long a disconnected player keeps their character and slot. REJOIN_GRACE_SECS overrides it.
-fn rejoin_grace() -> std::time::Duration {
-    let secs = std::env::var("REJOIN_GRACE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);
-    std::time::Duration::from_secs(secs)
+/// How long a disconnected player keeps their character and slot, unless REJOIN_ALONE_SECS
+/// (nobody left playing) or REJOIN_PARTY_SECS (a friend plays on) says otherwise.
+fn rejoin_waits() -> RejoinWaits {
+    let secs = |name: &str| std::env::var(name).ok().and_then(|s| s.parse().ok()).map(std::time::Duration::from_secs);
+    let usual = RejoinWaits::default();
+    RejoinWaits {
+        alone: secs("REJOIN_ALONE_SECS").unwrap_or(usual.alone),
+        party: secs("REJOIN_PARTY_SECS").unwrap_or(usual.party),
+        ..usual
+    }
 }
 
 /// A closed tab, a locked phone or lost signal drops the socket without the WebSocket goodbye,
@@ -622,7 +635,7 @@ fn dropped_without_goodbye(e: &axum::Error) -> bool {
 }
 
 /// A player's connection ended. They stay in the game as "away" (not holding up turns) and can
-/// rejoin with their token; if they don't within the grace period, they are removed.
+/// rejoin with their token for as long as the game waits for them (`wait_for_away`).
 fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &str, epoch: u64) {
     {
         let mut game = room.state.lock().unwrap();
@@ -634,26 +647,44 @@ fn connection_closed(app: &AppState, code: &str, room: &Arc<Room>, player_id: &s
         messages.insert(0, GameMessage::level_event(format!("{} disconnected.", name)));
         broadcast_state(&mut game, &room.tx, messages);
         watch_for_idle(&mut game, &room.state, &room.tx);
+        if !game.someone_is_playing() {
+            crate::recorder::rest(&mut game);
+        }
     }
+    wait_for_away(app, code, room);
+}
 
+/// If anyone is away, look again once the game has waited long enough, remove those who still
+/// aren't back, and close the room if that was everyone. Called whenever somebody comes, goes or
+/// falls, since that can change how long the game waits; a look that comes too early finds
+/// nobody overdue.
+fn wait_for_away(app: &AppState, code: &str, room: &Arc<Room>) {
+    let Some(wait) = room.state.lock().unwrap().time_left_for_away() else { return };
     let app = app.clone();
     let code = code.to_string();
-    let room = room.clone();
-    let player_id = player_id.to_string();
+    // Weak, so an hour's wait doesn't keep a room that closed in the meantime in memory
+    let room = Arc::downgrade(room);
     tokio::spawn(async move {
-        tokio::time::sleep(rejoin_grace()).await;
-        {
+        tokio::time::sleep(wait).await;
+        let Some(room) = room.upgrade() else { return };
+        let someone_went = {
             let mut game = room.state.lock().unwrap();
-            if let Some((name, mut messages)) = game.expire_if_away(&player_id, epoch) {
+            let gone = game.give_up_on_away();
+            let someone_went = !gone.is_empty();
+            for GoneForGood { player_id, name, mut messages } in gone {
                 eprintln!("[WS] {} ({}) left room {}", player_id, name, code);
                 crate::recorder::event(&mut game, "left", &player_id);
                 messages.insert(0, GameMessage::level_event(format!("{} left the game.", name)));
                 broadcast_state(&mut game, &room.tx, messages);
-                schedule_restart_if_wiped(&mut game, &room.state, &room.tx);
                 watch_for_idle(&mut game, &room.state, &room.tx);
             }
+            someone_went
+        };
+        if someone_went {
+            // Their going can end a round, and a dwarf still here may have fallen in it
+            wait_for_away(&app, &code, &room);
+            app.drop_room_if_empty(&code);
         }
-        app.drop_room_if_empty(&code);
     });
 }
 
@@ -761,6 +792,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
         // Someone coming back mid-fight may be who the round now waits for
         watch_for_idle(&mut game, &state, &tx);
     }
+    wait_for_away(&app, &code, &room);
 
     // Messages for this client only (a resync it asked for)
     let (direct_tx, mut direct_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -820,6 +852,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     let player_id_clone = player_id.clone();
     let state_for_recv = state.clone();
     let tx_for_recv = tx.clone();
+    let (app_for_recv, code_for_recv, room_for_recv) = (app.clone(), code.clone(), room.clone());
     let mut recv_task = tokio::spawn(async move {
         loop {
             let next = match tokio::time::timeout(CLIENT_TIMEOUT, receiver.next()).await {
@@ -852,11 +885,16 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
                         }
                         _ => {
                             crate::recorder::command(&mut game, &player_id_clone, &text);
+                            let wait = game.rejoin_wait();
                             let messages = game.handle_command(&cmd, &player_id_clone);
                             broadcast_state(&mut game, &tx_for_recv, messages);
-                            // If that turn killed the last living player, restart after a short pause
-                            schedule_restart_if_wiped(&mut game, &state_for_recv, &tx_for_recv);
                             watch_for_idle(&mut game, &state_for_recv, &tx_for_recv);
+                            // The last dwarf still here may have fallen
+                            let wait_changed = game.rejoin_wait() != wait;
+                            drop(game);
+                            if wait_changed {
+                                wait_for_away(&app_for_recv, &code_for_recv, &room_for_recv);
+                            }
                         }
                     }
                     if cmd == PlayerCommand::Leave {
@@ -884,6 +922,7 @@ async fn handle_socket(socket: WebSocket, app: AppState, params: std::collection
     };
     if left {
         eprintln!("[WS] {} left room {}", player_id, code);
+        wait_for_away(&app, &code, &room);
         app.drop_room_if_empty(&code);
     } else {
         connection_closed(&app, &code, &room, &player_id, epoch);
@@ -950,6 +989,16 @@ mod tests {
         assert!(app.has_free_seat("DUO12"), "the host is waiting for a friend");
         app.room("SOLO1", 1).state.lock().unwrap().join("solo-token-0123456789").unwrap();
         assert!(!app.has_free_seat("SOLO1"), "a solo game is full with its one dwarf");
+    }
+
+    #[test]
+    fn asking_about_a_run_that_is_gone_does_not_open_a_new_one() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let app = AppState::new(config);
+        assert!(app.waiting_run("GONE1", "solo-token-0123456789").is_none());
+        assert!(app.rooms.lock().unwrap().is_empty());
+        app.room("SOLO2", 1).state.lock().unwrap().join("solo-token-0123456789").unwrap();
+        assert!(app.waiting_run("SOLO2", "solo-token-0123456789").is_some());
     }
 
     #[test]
