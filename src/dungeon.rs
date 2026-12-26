@@ -28,7 +28,14 @@ fn landmark_spot(landmark: &GameObject, room: &Room) -> (usize, usize) {
     (cx.saturating_sub(w / 2), cy.saturating_sub(d / 2))
 }
 
-/// The squares a monument stands on: (across, rows)
+/// Whether a pattern with its top left on (x, y) lies square on the floor's slabs: the square
+/// one across and one down is a slab's top left (see `flagstone` in client/game.js)
+pub fn on_the_slabs(x: usize, y: usize) -> bool {
+    let (slab_x, slab_y) = (x + 1, y + 1);
+    slab_y % 2 == 0 && (slab_x + slab_y / 2) % 2 == 0
+}
+
+/// The squares a monument stands on, or a pattern covers: (across, rows)
 fn footprint(monument: &GameObject) -> (usize, usize) {
     (monument.width.unwrap_or(1) as usize, monument.depth.unwrap_or(1) as usize)
 }
@@ -365,13 +372,17 @@ impl Dungeon {
     /// chance of `percent`, half that away from the walls (see `near_solid`), so a room's edges
     /// and the stone round its monuments grow thickest. A tree stands like a monument on a square
     /// with floor all round it, so it never touches a wall, a doorway, a corridor or another tree,
-    /// and every floor square, the stairs' included, stays reachable.
+    /// and every floor square, the stairs' included, stays reachable. One with a crown wider than
+    /// its trunk also keeps its distance from anything else that stands in a room.
     pub fn plant_trees(&mut self, trees: &[&GameObject], percent: u32) {
         let mut rng = rand::thread_rng();
         let mut spots = self.room_squares();
         spots.shuffle(&mut rng);
         for (x, y) in spots {
             if let Some(tree) = trees.choose(&mut rng) {
+                if tree.picture_width.is_some_and(|across| self.stands_near(x, y, across as usize)) {
+                    continue;
+                }
                 let chance = if self.near_solid(x, y) { percent.min(100) } else { percent.min(100) / 2 };
                 if rng.gen_ratio(chance, 100) {
                     self.raise(tree, x, y);
@@ -380,10 +391,51 @@ impl Dungeon {
         }
     }
 
+    /// Lays one of `patterns` at random on the floor of a room, with a chance of `percent` each:
+    /// roots, a ring of leaves. It is floor, walked over like any other, and covers its `width`
+    /// by `depth` squares, all of them room floor that `bare` says nothing grows on. Its second
+    /// square across and down is a flagstone's top left one (the client lays those two by two,
+    /// every other row shifted by a square), so roots drawn along the joints follow them.
+    pub fn lay_patterns(&mut self, patterns: &[&GameObject], percent: u32, bare: impl Fn(&Tile) -> bool) {
+        let mut rng = rand::thread_rng();
+        for room in self.rooms.clone() {
+            let Some(pattern) = patterns.choose(&mut rng) else { return };
+            if !rng.gen_ratio(percent.min(100), 100) {
+                continue;
+            }
+            let (w, d) = footprint(pattern);
+            let mut spots: Vec<(usize, usize)> = (room.y..(room.y + room.height + 1).saturating_sub(d))
+                .flat_map(|y| (room.x..(room.x + room.width + 1).saturating_sub(w)).map(move |x| (x, y)))
+                .filter(|&(x, y)| on_the_slabs(x, y))
+                .collect();
+            spots.shuffle(&mut rng);
+            spots.into_iter().find(|&(x, y)| self.lay(pattern, x, y, &bare));
+        }
+    }
+
+    /// Lays `pattern` with its top left on (x, y) if every square it covers is `bare`, and none
+    /// of the same lies right beside it (they'd run into one). Whether it lies there now.
+    pub fn lay(&mut self, pattern: &GameObject, x: usize, y: usize, bare: impl Fn(&Tile) -> bool) -> bool {
+        let (w, d) = footprint(pattern);
+        let clear = (y..y + d).all(|ny| (x..x + w).all(|nx| {
+            self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable && bare(t))
+        }));
+        let another = (y.saturating_sub(1)..=y + d).any(|ny| (x.saturating_sub(1)..=x + w).any(|nx| {
+            self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.tile_id == pattern.id)
+        }));
+        if clear && !another {
+            for row in &mut self.tiles[y..y + d] {
+                row[x..x + w].fill(Tile::from(pattern));
+            }
+        }
+        clear && !another
+    }
+
     /// Grows `bushes` (each one of them at random) on room floor that `bare` says nothing grows
     /// on yet, near something solid (see `near_solid`), with a chance of `percent`. Out in the
     /// open none grow, so a hall's middle is bare stone that's easy to read and to fight in.
-    /// Bushes are walked through like floor and never grow in a doorway.
+    /// Bushes are walked through like floor and never grow in a doorway. One that leans over the
+    /// squares beside it (`picture_width`) needs floor on both sides and nothing growing round it.
     pub fn grow_bushes(&mut self, bushes: &[&GameObject], percent: u32, bare: impl Fn(&Tile) -> bool) {
         let mut rng = rand::thread_rng();
         for (x, y) in self.room_squares() {
@@ -393,11 +445,29 @@ impl Dungeon {
                 continue;
             }
             if let Some(bush) = bushes.choose(&mut rng) {
-                if rng.gen_ratio(percent.min(100), 100) {
+                let room_for_it = bush.picture_width.is_none() || self.open_round(x, y, &bare);
+                if room_for_it && rng.gen_ratio(percent.min(100), 100) {
                     self.tiles[y][x] = Tile::from(*bush);
                 }
             }
         }
+    }
+
+    /// Whether (x, y) has floor on both sides and nothing growing on any floor square round it
+    fn open_round(&self, x: usize, y: usize, bare: impl Fn(&Tile) -> bool) -> bool {
+        let at = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx));
+        let floor = |nx: usize| at(nx, y).is_some_and(|t| t.walkable);
+        x > 0 && y > 0 && floor(x - 1) && floor(x + 1)
+            && (y - 1..=y + 1).all(|ny| (x - 1..=x + 1).all(|nx| at(nx, ny).is_none_or(|t| !t.walkable || bare(t))))
+    }
+
+    /// Whether something stands in a room (a monument, a tree) less than `across` squares to
+    /// the side of (x, y) and less than that up or down: two wide crowns there would tangle.
+    fn stands_near(&self, x: usize, y: usize, across: usize) -> bool {
+        let rock = &self.tiles[0][0].tile_id;  // the map's corner is never dug out
+        (y.saturating_sub(across - 1)..y + across).any(|ny| (x.saturating_sub(across - 1)..x + across).any(|nx| {
+            self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| !t.walkable && t.tile_id != *rock)
+        }))
     }
 
     /// Every square of every room, once each
@@ -840,6 +910,49 @@ mod tests {
         }
         assert!(!grown(9, 7), "the doorway stays clear");
         assert!((10..15).all(|x| !grown(x, 7)), "the corridor stays bare");
+    }
+
+    #[test]
+    fn a_pattern_lies_whole_on_bare_floor_square_with_the_slabs() {
+        let ring = GameObject { walkable: true, ..monument("leaf_ring", 3, 2) };
+        for _ in 0..50 {
+            let mut d = big_room(8, 8);
+            d.tiles[5][5] = Tile::from(&fungus());
+            d.lay_patterns(&[&ring], 100, |t| t.tile_id == "tile_1_0");
+            let squares = solid_squares(&d, "leaf_ring");
+            assert_eq!(squares.len(), 6, "one ring, three squares by two");
+            assert!(on_the_slabs(squares[0].0, squares[0].1), "{:?}", squares[0]);
+            assert_eq!(reachable(&d, (2, 2)), 64, "it is walked over");
+        }
+    }
+
+    #[test]
+    fn wide_crowned_trees_never_tangle() {
+        let tree = GameObject { picture_width: Some(4), ..monument("planet_tree", 1, 1) };
+        for _ in 0..20 {
+            let mut d = big_room(15, 15);
+            d.plant_trees(&[&tree], 100);
+            let trees = solid_squares(&d, "planet_tree");
+            assert!(trees.len() > 1, "a hall has space for a few");
+            for (i, a) in trees.iter().enumerate() {
+                for b in &trees[i + 1..] {
+                    assert!(a.0.abs_diff(b.0) >= 4 || a.1.abs_diff(b.1) >= 4, "{a:?} and {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_big_plant_grows_with_floor_on_both_sides_and_no_other_plant_touching_it() {
+        let fern = GameObject { picture_width: Some(3), ..object("coil_fern", true) };
+        let mut d = big_room(9, 9);
+        d.grow_bushes(&[&fern], 100, |t| t.tile_id == "tile_1_0");
+        let ferns = solid_squares(&d, "coil_fern");
+        assert!(ferns.len() > 1);
+        for (i, a) in ferns.iter().enumerate() {
+            assert!((3..=9).contains(&a.0), "{a:?} would lean into the wall");
+            assert!(ferns[i + 1..].iter().all(|b| a.0.abs_diff(b.0) > 1 || a.1.abs_diff(b.1) > 1), "{a:?} is crowded");
+        }
     }
 
     #[test]

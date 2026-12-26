@@ -59,6 +59,10 @@ pub struct LevelConfig {
     /// all of it near the walls, half in the open. Bushes are walked through. None if left out.
     #[serde(default)]
     pub bush_percent: u32,
+    /// Chance in percent that a room has one of the location's `patterns` on its floor. None if
+    /// left out.
+    #[serde(default)]
+    pub pattern_percent: u32,
     /// The object id of the monument this depth is remembered by, like the king's statue: one,
     /// in the middle of its biggest room with the space for it, every run. None if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,6 +146,13 @@ pub struct Location {
     pub giants: Vec<String>,
     pub trees: Vec<String>,
     pub bushes: Vec<String>,
+    /// What lies across several squares of a room's floor, walked over like any other, one of
+    /// the list at random: roots along the slabs' joints, leaves hanging in a ring
+    pub patterns: Vec<String>,
+    /// The single leaves that hang over a pattern with a `leaf_motion`
+    pub leaf: String,
+    /// The way down, if it looks different here from the halls' stairs
+    pub stairs: String,
     /// The light where no light falls, as a colour, #RRGGBB: how much red, green and blue is
     /// left of what's drawn. Darker is a darker place; bluer is a colder one.
     pub base_light: String,
@@ -154,6 +165,13 @@ impl Location {
     /// that (a depth that names none). With no locations at all, a place with nothing in it.
     pub fn find(locations: &[Location], id: &str) -> Location {
         locations.iter().find(|l| l.id == id).or(locations.first()).cloned().unwrap_or_default()
+    }
+
+    /// Whether object `id` is one of the things that stand, lie or grow here
+    pub fn grows(&self, id: &str) -> bool {
+        [&self.fungus, &self.fungus_sprig, &self.wall_glow].into_iter()
+            .chain([&self.pillars, &self.giants, &self.trees, &self.bushes, &self.patterns].into_iter().flatten())
+            .any(|grown| grown == id)
     }
 }
 

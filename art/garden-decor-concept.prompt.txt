@@ -1,0 +1,100 @@
+Gemini app (Nano Banana), attached: art/garden-decor-reference.png (a halls room and an empty garden room, both from our own sheets).
+The answers are the garden-decor-*-concept.png sheets, cut into rows and numbered. The shared prompt first, then what went into it for each object.
+
+Generate an image. The attached picture shows two rooms of our own pixel art game, "A Journey in the Dark". Left: the dwarf halls, where the glowing plants show how we draw things that grow. Right: a new place, the King's Garden, still empty: thick golden autumn hedges and old mauve paving, deep underground. Design new decor for the garden on the right.
+
+THE THING: {THING}
+
+MOOD: otherworldly, strange and surprising. Nobody remembers who planted this place: part of it grew, part of it was built, and it is hard to tell which. Mix alien plant life with old, half-forgotten science fiction and clockwork: tarnished brass tubes, tuning forks, dials without numbers, rings that levitate things, antennae that flower, seams where a plant should have none. Quiet, beautiful and subtly wrong. NOT an English or Victorian garden, nothing cosy, no garden furniture, no pots, no ordinary plants. Avoid every cliche: no gears glued onto things, no steam pipes with rivets, no neon, no holograms, no crystals, no mushrooms. Each design needs one strange idea you notice at a glance and have not seen in another game. Eerie but harmless: no eyes, no faces, no teeth, no thorns, no skulls.
+
+SHEET: one wide picture, four clearly different designs of this one thing in a single row, left to right, evenly spaced, with plenty of empty floor between them, all on the same plain mauve paving as the right-hand room. {SIZE} The same small dwarf from the attached picture stands once at the far left, for scale.
+{FOUR}
+
+STYLE: exactly the pixel art of the attached rooms, same size of art pixel as the dwarf, seen from the same slightly raised camera. Strong simple silhouettes. Flat areas of solid color, two or three shades each, thin parts one pixel wide, a few bright pixels at the tips. No outlines round anything. No gradients, no soft glow, no blur, no dithering, no noise. Every art pixel is one crisp square on one grid.
+
+COLORS: dark plum bark #2A1430 and #4A2238; old gold #A8682A, lit gold #CC8E40, pale gold #E2B27C; russet #A8402A; pale dusty stone #86727E, #B4A0A4, #DCCBC4; a little olive #6E6A2A. No bright green, no teal, no pink, no blue, no pure yellow. No text, no letters, no numbers, no frames, no border.
+
+---
+THING: autumn leaves that stopped in mid-air on their way down and never landed. They hang a hand above the paving, perfectly still, each with a small dark shadow on the floor directly under it, with a clear gap between leaf and shadow. A dwarf can walk through them.
+SIZE: Each design is low and about one floor square across, no taller than the dwarf.
+FOUR: First: a thin tarnished brass ring lying on the paving that holds a slow frozen whirl of leaves in the air above it. Second: leaves hanging edge to edge in one perfectly flat layer, like the surface of invisible water, with one round hole in it. Third: leaves in a strict three-dimensional grid, evenly spaced, as if a machine had sorted them. Fourth: leaves frozen in a ripple spreading out from a small brass tuning fork planted in a paving joint.
+
+---
+THING: a coil fern: a low autumn fern whose fronds are wound into spirals far too tight and too perfect to be natural, russet and gold with pale tips. A dwarf can walk through it.
+SIZE: Each design is low, about one floor square across and no taller than the dwarf.
+FOUR: First: a clump of thin fronds that are really flat brass watch springs, half unwound, with small russet leaflets growing along the metal. Second: one tall frond ending in a single huge spiral, with a small pale ball floating exactly in its centre, touching nothing. Third: two fronds climbing round each other in a double helix with leaflets as the rungs. Fourth: fronds bent outward like radio dishes, all aimed at the same point in the sky.
+
+---
+THING: lantern pods: papery hollow russet seed pods on thin dark stalks, dimly lit from inside, drawn as a few pale gold pixels in the middle of each pod. A dwarf can walk through them.
+SIZE: Each design is about one floor square across and no taller than the dwarf.
+FOUR: First: pods floating like little airships, held down by hair-thin stems. Second: a stalk like an old radio valve, a clear pod with a glowing filament shaped like a tiny bare tree inside it. Third: pods stacked one above another along a stalk without touching, each smaller than the one below. Fourth: one large ribbed pod folded like a camera bellows, half opened, light showing between the folds.
+
+---
+THING: fallen leaves that lie on the floor in a pattern too exact to be an accident, although nobody ever laid it. Completely flat on the paving. A dwarf can walk over it.
+SIZE: Each design is flat and about one floor square across.
+FOUR: First: a perfect ring of overlapping leaves with bare, clean paving inside it. Second: leaves lined up like iron filings around a magnet, showing the curved lines of an invisible field between two points. Third: leaves laid as a dial without numbers, with one long leaf as its single hand. Fourth: leaves in a tight spiral that ends in a small round brass drain set in the paving, as if they were slowly being swallowed.
+
+---
+THING: a tuft of dry pale gold grass that does something grass does not do. A dwarf can walk through it.
+SIZE: Each design is low, about one floor square across and no more than half as tall as the dwarf.
+FOUR: First: every blade bent at the same sharp angle halfway up, all pointing the same way, as if combed by a wind nobody feels. Second: blades that are thin brass reeds standing in a neat row by height, like the pipes of a tiny organ, going to seed at the tips. Third: a tuft growing out of a paving joint whose upper half has been cut clean off and floats a little above the lower half. Fourth: blades that rise and curve into a perfect empty dome, like a cage around nothing.
+
+---
+THING: bell stalks: thin dark stems carrying pale dusty bells that open upwards, listening to something above instead of hanging down. A dwarf can walk through them.
+SIZE: Each design is about one floor square across and no taller than the dwarf.
+FOUR: First: a cluster of narrow trumpet horns like the horns of old gramophones, all grown from one root and all turned the same way. Second: one wide shallow bell like a receiver dish on a jointed brass stem, with a small ball floating over its middle. Third: a row of bells from big to small strung along one arched stem like a musical scale. Fourth: a bell whose clapper has drifted out and hangs in the air beside it, joined by nothing.
+
+---
+THING: gold roots: something thin and dull gold that runs through the joints between the paving slabs, half root and half wiring. Completely flat in the floor. A dwarf can walk over it.
+SIZE: Each design is flat and covers about two by two floor squares.
+FOUR: First: roots that follow the straight joints and turn only at right angles, like the tracks on a circuit board, ending in small round dots. Second: a slab split in two and mended with a thick seam of gold, with fine root hairs growing out of the seam. Third: roots spreading from one point in perfect concentric rings and spokes, like a map of an orbit. Fourth: a slab lifted by a finger width, with a bundle of thin gold root-cables running out from under it into the joints.
+
+---
+THING: the way down to the next depth: an opening in the paving that a dwarf steps onto to go deeper. It must read at a glance as a way DOWN, dark in the middle, and as a place to step.
+SIZE: Each design is set into the floor, seen from above like the paving, and covers one to two floor squares.
+FOUR: First: the round leaves of a brass camera iris set in the floor, half open, with steps showing in the dark below. Second: paving slabs that sink one after another into the dark and hang there with nothing under them, held apart by thin roots. Third: a spiral stair grown from a single curled root, winding down a round shaft. Fourth: a square shaft with a small platform of old brass and woven roots floating in it, level with the floor, waiting.
+
+---
+THING: lantern pods: dry papery seed pods, dimly lit from inside in pale gold, on thin dark stems. They must never look like pumpkins, eyes or light bulbs. A dwarf can walk through them.
+SIZE: Each design is about one floor square across and no taller than the dwarf.
+FOUR: First: a long pod shaped like a small airship, floating level in the air and moored to the paving by three hair-thin stems. Second: a pod that is only a skeleton of thin curved ribs, with a small warm light floating free inside. Third: a pod opened flat like a paper fan, light along its folds. Fourth: a stem that carries a tilted ring, with a dozen tiny lit seeds floating along the ring like a small planet with moons.
+
+---
+THING: a drifting tree: a tall thin tree with a dark trunk whose gold strands of leaves do not hang down but float up and sideways, as if the tree stood under water. It blocks the way.
+SIZE: Each tree is tall and slim, about two floor squares wide and three to four times as tall as the dwarf.
+FOUR: First: long gold strands all drifting to one side in a slow current. Second: strands that rise straight up like bubbles in a line, coming loose at the top. Third: a trunk cut through in the middle, the upper half with its crown floating a little above the lower half, with a thin brass ring hanging level in the gap. Fourth: a trunk that grows out of a tarnished brass funnel, its crown a round cloud of strands held in shape by two crossing rings.
+
+---
+THING: a spiral tree: a nearly leafless dark tree whose bare branches follow a rule no real tree follows, with a few russet leaves only at the very ends. It blocks the way.
+SIZE: Each tree is slim, about two floor squares wide and two to three times as tall as the dwarf.
+FOUR: First: every branch ends in a tight flat spiral with one russet leaf at its centre. Second: branches that split only at right angles, growing like a circuit or a lightning diagram. Third: a trunk that is one long coil like a giant spring, standing slightly stretched. Fourth: branches spread as a flat fan antenna with even spacing, a russet leaf on the tip of every rod.
+
+---
+THING: floating stones: broken pieces of the same old paving and pale stone that hover above the floor, with a dark shadow under them and clear air between the pieces. They block the way.
+SIZE: Each design stands on one floor square, one to two times as tall as the dwarf.
+FOUR: First: three worn slabs hovering one above another, each turned a little further than the one below. Second: a broken column whose pieces have drifted apart but still keep their order, joined by a single thin gold root. Third: small stones circling a dark empty centre in two tilted orbits, like a model of planets with the sun missing. Fourth: one large smooth boulder balanced in the air above a small brass dish, with moss hanging from its underside.
+
+---
+THING: a ring stone: an old standing stone or arch of pale dusty stone with a perfectly round hole through it, and something not quite right in the hole. It blocks the way.
+SIZE: Each design stands on one floor square and is about one and a half to two times as tall as the dwarf. No runes or carved writing.
+FOUR: First: a leaning slab with a round hole in which a small dim gold sun hangs, seen nowhere else. Second: a stone ring standing on its edge on a small brass cradle, its middle showing a dark sky with three stars instead of the garden behind it. Third: a stone from which the round piece has been cut out and floats beside it, still turning. Fourth: a stone with three nested brass rings set in the hole, each tilted differently, like an instrument for measuring something forgotten.
+
+---
+THING: a split pod: a dry seed pod far bigger than any seed should be, standing upright on the paving and cracked open, long since empty, as if something or somebody arrived in it. Half plant, half vessel. It blocks the way.
+SIZE: Each design stands on one floor square and is about one and a half to two times as tall as the dwarf.
+FOUR: First: a tall almond-shaped pod split down the front, its inside smooth and lined with thin gold ribs, dark in the depth. Second: a pod landed at an angle, half sunk in cracked paving, three woody legs unfolded from its base. Third: a pod opened into four curved shells like a flower, with an empty round cradle in the middle. Fourth: a round pod with a small round door hatch grown out of its own bark, standing open.
+
+---
+THING: an upside-down tree, a landmark: a huge old tree that grows the wrong way round. Its golden crown is buried in the floor and its thick trunk rises out of it, spreading wide bare roots into the air where branches should be. It blocks the way.
+SIZE: Each design is big, about three floor squares wide and four to five times as tall as the dwarf, so leave plenty of height above it.
+FOUR: First: gold leaves spill out of cracked paving round the base, and the roots above spread flat like a second floor, small lumps of earth still floating around them. Second: the roots hold a slab of old paving with a tuft of grass on it, as if the tree had pulled it down from a garden above. Third: a tree whose crown never touches the floor: it hangs in the air, roots up, over a round tarnished brass plate, with a dark shadow under it. Fourth: two trees grown into each other, one the right way up and one upside down, sharing one trunk, gold crown above and gold crown below.
+
+---
+THING: a moon gate, a landmark: a tall round gateway you cannot go through, standing alone in the middle of the floor with no wall round it. Through it you see a place that is not here. It blocks the way.
+SIZE: Each design is big, about three floor squares wide and three to four times as tall as the dwarf.
+FOUR: First: two dark living trees that have grown towards each other into a perfect circle, a dusk sky with a low russet sun inside it. Second: a ring of old brass segments, slightly apart and floating in place, thin roots reaching from one to the next, and only deep dark with a few pale stars inside. Third: a circle cut out of a freestanding piece of golden hedge, and inside it the same garden, but in snow. Fourth: a ring of pale stone half sunk in the paving, with still, flat, dark water standing upright inside it and one gold leaf resting on its surface.
+
+---
+THING: a drifting tree: a tall thin tree with a dark trunk whose gold leaves do not obey gravity. It must never look like fire or flames, and it never stands in a pot. It blocks the way.
+SIZE: Each tree is tall and slim, about two floor squares wide and three to four times as tall as the dwarf.
+FOUR: First: a tree whose leaves have all lifted off at once: the bare dark branches below, and just above them, with a clear gap, the whole crown of gold leaves still hanging in the exact shape of the tree. Second: a kelp tree: a few very long ribbons with small paired leaves swaying upward from thin branches in one slow S-curve, like seaweed. Third: a bare trunk with its leaves circling it in a flat tilted ring, like the rings of a planet. Fourth: a trunk cut into four floating pieces that keep their order with clear gaps between them, a thin gold thread running through the gaps, a light crown of single leaves on top.

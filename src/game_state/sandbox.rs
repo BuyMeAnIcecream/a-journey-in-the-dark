@@ -1,7 +1,8 @@
 //! A test room for trying the room features by hand and for seeing every sprite in the game
 //! in place. Start the server with `SANDBOX=1` (or `SANDBOX=garden`, to build it in that
 //! location) and every new game opens in one hall with every
-//! kind of feature and chest, every monster, consumable, item and piece of decor in the config,
+//! kind of feature and chest, every monster, consumable and item in the config, that location's
+//! decor,
 //! a passage with a sealed alcove off each side of it, and each dwarf arrives with gold and
 //! items to spend. The monsters stand still to be looked at.
 //! The stairs lead on to the real depth 2.
@@ -13,7 +14,7 @@ use rand::seq::SliceRandom;
 
 use super::GameState;
 use crate::chest::Chest;
-use crate::config::GameConfig;
+use crate::config::{GameConfig, LevelConfig};
 use crate::consumable::Consumable;
 use crate::dungeon::{Dungeon, Room};
 use crate::entity::{Entity, EntityController};
@@ -27,12 +28,12 @@ use crate::tile::Tile;
 const SANDBOX_GOLD: u32 = 500;
 const SANDBOX_ITEMS: [&str; 3] = ["match_box", "loaded_die", "porcupine_vest"];
 
-/// The hall: walls round a room from (2, 2) to (37, 24), with rock east of it for the passage.
+/// The hall: walls round a room from (2, 2) to (37, 41), with rock east of it for the passage.
 /// The dwarves start in its top left corner (the first floor square, see `Dungeon::start`),
 /// clear of everything on show.
 const WIDTH: usize = 76;
-const HEIGHT: usize = 27;
-const ROOM: Room = Room { x: 2, y: 2, width: 36, height: 23 };
+const HEIGHT: usize = 44;
+const ROOM: Room = Room { x: 2, y: 2, width: 36, height: 40 };
 /// Where each row of things on show starts; they run left to right with a square between them
 const FIRST_X: usize = 4;
 const LAST_X: usize = 36;
@@ -41,13 +42,16 @@ const MONSTER_ROW: usize = 8;
 const CONSUMABLE_ROW: usize = 11;
 /// Items take two rows if they need them
 const ITEM_ROW: usize = 14;
-const MONUMENT_ROW: usize = 19;
-/// Walkable decor (the fungus, its sprigs, the bushes) lies in patches two squares wide along
-/// the bottom wall, right of the monuments and the trees
-const DECOR_ROW: usize = 24;
-const DECOR_FIRST_X: usize = 22;
-const DECOR_STEP: usize = 3;
-const STAIRS: (usize, usize) = (35, 21);
+/// Monuments and trees, each as wide as its picture, in as many rows as they need
+const MONUMENT_ROW: usize = 20;
+const MONUMENT_ROWS_APART: usize = 6;
+/// Walkable decor (the fungus, its sprigs, the bushes) grows below them, a patch two squares
+/// wide of each, or one of each look of a plant that leans over the squares beside it
+const DECOR_ROW: usize = 32;
+const DECOR_STEP: usize = 4;
+/// Then the patterns on the floor, square on its slabs
+const PATTERN_ROW: usize = 35;
+const STAIRS: (usize, usize) = (35, 32);
 /// A passage out of the hall's east wall along row 12, then up and down column 66, with a
 /// sealed alcove off it on every side: from the square and toward the side given. Each holds
 /// the next of what depth 1's alcoves can hold.
@@ -75,13 +79,21 @@ impl GameState {
             }
         }
         game.sandbox = true;
-        game.build_sandbox_room(&config.game_objects);
+        // What only another location has isn't on show in this one
+        let here = game.location().id;
+        let elsewhere = |id: &str| {
+            let landmark_of = |l: &LevelConfig| l.landmark.as_deref() == Some(id) && l.location != here;
+            !config.locations.iter().any(|l| l.id == here && l.grows(id))
+                && (config.locations.iter().any(|l| l.grows(id)) || config.levels.iter().any(landmark_of))
+        };
+        let on_show: Vec<GameObject> = config.game_objects.iter().filter(|o| !elsewhere(&o.id)).cloned().collect();
+        game.build_sandbox_room(&on_show);
         game
     }
 
     /// The hall, then everything on show in rows down it: the features and chests, the
-    /// monsters, the potions and gold, the items, and the monuments and trees with
-    /// fungus and bushes by the bottom wall. `objects` is the config's list, which gives the order.
+    /// monsters, the potions and gold, the items, the monuments and trees, and what grows and
+    /// lies on the floor. `objects` is the config's list, which gives the order.
     fn build_sandbox_room(&mut self, objects: &[GameObject]) {
         self.dungeon = self.empty_hall();
         self.map_version += 1;
@@ -118,17 +130,47 @@ impl GameState {
         }
 
         let decor: Vec<&GameObject> = of_type("decor").collect();
-        let mut x = FIRST_X;
-        for monument in decor.iter().filter(|o| !o.walkable && o.width.is_some()) {
-            if self.dungeon.raise(monument, x, MONUMENT_ROW) {
-                x += monument.width.unwrap_or(1) as usize + 2;
+        self.show_monuments(decor.iter().copied().filter(|o| !o.walkable && o.width.is_some()));
+        self.show_growth(decor.iter().copied().filter(|o| o.walkable && o.width.is_none()));
+        self.show_patterns(decor.iter().copied().filter(|o| o.walkable && o.width.is_some()));
+    }
+
+    /// Side by side with a square between their pictures, a new row when one is full
+    fn show_monuments<'a>(&mut self, monuments: impl Iterator<Item = &'a GameObject>) {
+        let (mut x, mut y) = (FIRST_X, MONUMENT_ROW);
+        for monument in monuments {
+            let stands_on = monument.width.unwrap_or(1) as usize;
+            let across = monument.picture_width.unwrap_or(0).max(monument.width.unwrap_or(1)) as usize;
+            if x + across > LAST_X {
+                (x, y) = (FIRST_X, y + MONUMENT_ROWS_APART);
+            }
+            self.dungeon.raise(monument, x + (across - stands_on) / 2, y);
+            x += across + 1;
+        }
+    }
+
+    fn show_growth<'a>(&mut self, growth: impl Iterator<Item = &'a GameObject>) {
+        let mut spots = (FIRST_X..STAIRS.0 - 1).step_by(DECOR_STEP);
+        for plant in growth {
+            let looks = if plant.picture_width.is_some() && plant.frame_ms.is_none() { plant.sprites.len() } else { 1 };
+            for (look, x) in (0..looks).zip(spots.by_ref()) {
+                let mut tile = Tile::from(plant);
+                if plant.picture_width.is_none() {
+                    self.dungeon.tiles[DECOR_ROW][x + 1] = Tile::from(plant);
+                } else if let Some(sprite) = plant.sprites.get(look) {
+                    (tile.sprite_x, tile.sprite_y) = (sprite.x, sprite.y);
+                }
+                self.dungeon.tiles[DECOR_ROW][x] = tile;
             }
         }
-        for (i, patch) in decor.iter().filter(|o| o.walkable).enumerate() {
-            let x = DECOR_FIRST_X + i * DECOR_STEP;
-            for x in x..(x + DECOR_STEP - 1).min(LAST_X + 1) {
-                self.dungeon.tiles[DECOR_ROW][x] = Tile::from(*patch);
-            }
+    }
+
+    fn show_patterns<'a>(&mut self, patterns: impl Iterator<Item = &'a GameObject>) {
+        let mut x = FIRST_X - 1;
+        for pattern in patterns {
+            let slab = (x..x + 2).find(|&x| crate::dungeon::on_the_slabs(x, PATTERN_ROW)).unwrap_or(x);
+            self.dungeon.lay(pattern, slab, PATTERN_ROW, |_| true);
+            x = slab + pattern.width.unwrap_or(1) as usize + 1;
         }
     }
 

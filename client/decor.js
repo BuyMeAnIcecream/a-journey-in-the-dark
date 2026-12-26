@@ -53,8 +53,9 @@
     // size in game pixels, `isWall(x, y)` whether a square is wall, `isDecor(tile)` whether a
     // floor square grows decor (fungus, sprigs), `glowId` the location's wall glow (none if
     // it has none), and `object(id)` what an object needs here:
-    // { frames, scatterPercent, sporeColor, shape } (`shape` a monument's { width, depth,
-    // height }; `scatterPercent` for the wall glow, the share of wall faces with fungus at
+    // { frames, scatterPercent, sporeColor, shape, pattern } (`shape` a monument's { width, depth,
+    // height, pictureWidth }, `pattern` { width, depth, motion, count } for one that lies across
+    // several squares, with its hanging leaves if any; `scatterPercent` for the wall glow, the share of wall faces with fungus at
     // their foot that glow).
     function update(view, reach, square, tileAt, isWall, isDecor, glowId, object) {
         placed = [];
@@ -77,6 +78,10 @@
                             y,
                             kind: 'glow',
                         });
+                    }
+                } else if (tile.walkable && object(tile.tile_id).pattern) {
+                    if (cornerOf(tile.tile_id, x, y, tileAt)) {
+                        placed.push({ objectId: tile.tile_id, variant: tile.variant, x, y, kind: 'pattern', ...object(tile.tile_id).pattern });
                     }
                 } else if (tile.walkable && isDecor(tile)) {
                     const { dx, dy } = offset(x, y, tileAt);
@@ -104,7 +109,7 @@
         return false;
     }
 
-    // Whether (x, y) is the top left square of the monument on it: monuments never touch, so
+    // Whether (x, y) is the top left square of the monument or pattern on it: two of the same never touch, so
     // that's the one with none of it to the left or above
     function cornerOf(id, x, y, tileAt) {
         const left = tileAt(x - 1, y), above = tileAt(x, y - 1);
@@ -113,8 +118,8 @@
 
     // The decor laid out by update(): { objectId, variant, x, y, kind } with x and y in squares,
     // off the grid. `kind` is 'growth' (fungus or a sprig, with `spores` its spore colour if
-    // any), 'glow' (on a wall's face) or 'monument' (x and y its top left square, with its
-    // width, depth and height in squares). game.js draws them and gives each its light.
+    // any), 'glow' (on a wall's face), 'pattern' (flat on the floor) or 'monument' (x and y the top
+    // left square of these two, with their width, depth and the rest in squares). game.js draws them and gives each its light.
     function all() {
         return placed;
     }
@@ -145,5 +150,10 @@
         return Math.round(v / ART_PX) * ART_PX;
     }
 
-    window.Decor = { update, all, draw };
+    // A number from 0 to 1 for a square, the same on every client
+    function chance(x, y, salt) {
+        return spot(x, y, salt) / 2 ** 32;
+    }
+
+    window.Decor = { update, all, draw, chance };
 })();

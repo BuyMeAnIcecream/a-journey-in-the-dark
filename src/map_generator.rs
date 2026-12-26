@@ -2,6 +2,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 
 use crate::dungeon::{Corridors, Dungeon, Room};
+use crate::tile::Tile;
 use crate::tile_registry::TileRegistry;
 use crate::game_object::{GameObject, GameObjectRegistry};
 use crate::entity::{Entity, EntityController};
@@ -57,6 +58,10 @@ impl MapGenerator {
             dungeon.plant_giants(&objects(object_registry, &location.giants), depth.giant_percent);
             dungeon.plant_trees(&objects(object_registry, &location.trees), depth.tree_percent);
         }
+        let bare = |t: &Tile| location.floors.contains(&t.tile_id);
+        if let Some(depth) = level_config {
+            dungeon.lay_patterns(&objects(object_registry, &location.patterns), depth.pattern_percent, bare);
+        }
         if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(&location.fungus)) {
             dungeon.grow_along_walls(fungus, depth.fungus_percent);
             if let Some(sprig) = object_registry.get_object(&location.fungus_sprig) {
@@ -64,7 +69,7 @@ impl MapGenerator {
             }
         }
         if let Some(depth) = level_config {
-            dungeon.grow_bushes(&objects(object_registry, &location.bushes), depth.bush_percent, |t| location.floors.contains(&t.tile_id));
+            dungeon.grow_bushes(&objects(object_registry, &location.bushes), depth.bush_percent, bare);
         }
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
@@ -235,8 +240,10 @@ impl MapGenerator {
         }).collect()
     }
 
-    /// Where the stairs go: near the middle of the room farthest from `start`. None if the
-    /// config has no "stairs" object.
+    /// Where the stairs go: near the middle of the room farthest from `start`, in plain sight if
+    /// the room has such a square: no tree or monument rises in front, nothing grows over them.
+    /// Never out in a corridor, which is always bare: a boss stands here too. None if the config
+    /// has no "stairs" object.
     pub fn place_stairs(
         dungeon: &Dungeon,
         start: (usize, usize),
@@ -251,16 +258,28 @@ impl MapGenerator {
             })?;
         let (cx, cy) = center(room);
         // The middle if it's floor, else the nearest floor square around it
-        for r in 0..=5usize {
-            for y in cy.saturating_sub(r)..=cy + r {
-                for x in cx.saturating_sub(r)..=cx + r {
-                    if dungeon.is_walkable(x, y) {
-                        return Some((x, y));
-                    }
-                }
-            }
-        }
-        None
+        let nearest: Vec<(usize, usize)> = (0..=5usize)
+            .flat_map(|r| (cy.saturating_sub(r)..=cy + r).flat_map(move |y| (cx.saturating_sub(r)..=cx + r).map(move |x| (x, y))))
+            .filter(|&(x, y)| room.contains(x, y) && dungeon.is_walkable(x, y))
+            .collect();
+        nearest.iter().find(|&&(x, y)| Self::in_plain_sight(dungeon, x, y, object_registry)).or(nearest.first()).copied()
+    }
+
+    /// Whether no decor touches (x, y) and none further down the map rises in front of it
+    fn in_plain_sight(dungeon: &Dungeon, x: usize, y: usize, object_registry: &GameObjectRegistry) -> bool {
+        const TALLEST: usize = 6;  // no picture is as tall as this, or wider than it to one side
+        (y.saturating_sub(1)..y + TALLEST).all(|ny| (x.saturating_sub(TALLEST)..x + TALLEST).all(|nx| {
+            let tile = dungeon.tiles.get(ny).and_then(|row| row.get(nx));
+            let Some(decor) = tile.and_then(|t| object_registry.get_object(&t.tile_id)).filter(|o| o.object_type == "decor") else {
+                return true;
+            };
+            let (across, down) = (nx.abs_diff(x), ny.abs_diff(y));
+            let [width, wide, tall] = [decor.width, decor.picture_width, decor.height].map(|n| n.unwrap_or(1) as usize);
+            // The stairs are drawn a little wider than their square, so one square more each way
+            let beside = across <= 1 && down <= 1;
+            let in_front = !decor.walkable && ny > y && down <= tall && across <= width.max(wide) / 2 + 1;
+            !beside && !in_front
+        }))
     }
 }
 
