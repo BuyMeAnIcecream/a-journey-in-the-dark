@@ -1825,8 +1825,14 @@ gold_max = 10
 xp = 8
 potion_drop_percent = 15
 heavy = true
+sweep_cooldown = 4
+sweep_power_percent = 200
 [[game_objects.sprites]]
 x = 0
+y = 0
+
+[[game_objects.sprites]]
+x = 3
 y = 0
 
 
@@ -1851,8 +1857,17 @@ gold_min = 1
 gold_max = 4
 xp = 3
 potion_drop_percent = 15
+ranged_reach = 4
+stands_ground = true
+shot_color = "#A8E04A"
+bramble_cooldown = 4
+bramble_rounds = 3
 [[game_objects.sprites]]
 x = 6
+y = 0
+
+[[game_objects.sprites]]
+x = 8
 y = 0
 
 
@@ -1877,8 +1892,14 @@ gold_min = 3
 gold_max = 6
 xp = 5
 potion_drop_percent = 15
+rage_cooldown = 4
+rage_blows = 3
 [[game_objects.sprites]]
 x = 10
+y = 0
+
+[[game_objects.sprites]]
+x = 12
 y = 0
 
 
@@ -1903,8 +1924,21 @@ gold_min = 0
 gold_max = 2
 xp = 2
 potion_drop_percent = 15
+bites_and_runs = true
 [[game_objects.sprites]]
 x = 0
+y = 2
+
+[[game_objects.sprites]]
+x = 2
+y = 2
+
+[[game_objects.sprites]]
+x = 4
+y = 2
+
+[[game_objects.sprites]]
+x = 6
 y = 2
 
 

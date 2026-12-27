@@ -69,6 +69,17 @@ pub struct Dungeon {
     /// Alcoves still sealed behind a cracked wall. Until a dwarf punches through, they are
     /// solid rock on the map, so nobody can see in.
     pub secrets: Vec<SecretRoom>,
+    /// Brambles a monster grew (see `ai::special`). Nobody can walk through them, but a dwarf can
+    /// cut one down, and a stone or a seed goes over.
+    pub brambles: Vec<Bramble>,
+}
+
+/// A square of brambles, and how many more rounds before it wilts
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct Bramble {
+    pub x: usize,
+    pub y: usize,
+    pub rounds: u32,
 }
 
 /// An alcove dug out of the rock but not yet open: `wall` is the cracked square between it and
@@ -94,7 +105,7 @@ impl Dungeon {
             let wide = rng.gen_ratio(corridors.wide_percent.min(100), 100);
             carve_corridor(&mut tiles, rooms[a].center(), rooms[b].center(), wide, &floors);
         }
-        Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new(), secrets: Vec::new() }
+        Self { width, height, tiles, rooms, blocked: std::collections::HashSet::new(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     fn generate_rooms(tiles: &mut [Vec<Tile>], width: usize, height: usize, floors: &[Tile], min_rooms: u32, max_rooms: u32) -> Vec<Room> {
@@ -525,11 +536,41 @@ impl Dungeon {
     }
 
     pub fn is_walkable(&self, x: usize, y: usize) -> bool {
+        self.is_open(x, y) && !self.brambles.iter().any(|b| (b.x, b.y) == (x, y))
+    }
+
+    /// Whether (x, y) is floor with nothing on it taller than brambles: what's thrown gets across
+    pub fn is_open(&self, x: usize, y: usize) -> bool {
         if y >= self.height || x >= self.width {
             return false;
         }
         self.tiles[y][x].walkable && !self.blocked.contains(&(x, y))
     }
+}
+
+/// The squares a straight line from `a` to `b` passes over, not counting either end
+pub fn squares_between(a: (usize, usize), b: (usize, usize)) -> Vec<(usize, usize)> {
+    let (x0, y0) = (a.0 as i64, a.1 as i64);
+    let (x1, y1) = (b.0 as i64, b.1 as i64);
+    let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
+    let (sx, sy) = ((x1 - x0).signum(), (y1 - y0).signum());
+    let (mut x, mut y, mut err) = (x0, y0, dx + dy);
+    let mut squares = Vec::new();
+    while (x, y) != (x1, y1) {
+        let e2 = 2 * err;
+        if e2 >= dy {
+            err += dy;
+            x += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y += sy;
+        }
+        if (x, y) != (x1, y1) {
+            squares.push((x as usize, y as usize));
+        }
+    }
+    squares
 }
 
 /// The fewest squares (counting diagonals as one) between the middles of two alcoves, so
@@ -701,7 +742,7 @@ mod tests {
             tiles[7][x] = Tile::new(true, 1, 0);
         }
         let rooms = vec![Room { x: 5, y: 5, width: 5, height: 5 }];
-        Dungeon { width: 20, height: 20, tiles, rooms, blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: 20, height: 20, tiles, rooms, blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     fn fungus() -> crate::game_object::GameObject {
@@ -732,7 +773,7 @@ mod tests {
                 *tile = Tile::new(true, 1, 0);
             }
         }
-        Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     fn object(id: &str, walkable: bool) -> GameObject {
@@ -974,7 +1015,7 @@ mod tests {
         }
         tiles[1][1] = Tile::new(true, 1, 0);
         let start = Room { x: 1, y: 1, width: 1, height: 1 };
-        Dungeon { width: 40, height: 30, tiles, rooms: vec![start], blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: 40, height: 30, tiles, rooms: vec![start], blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     fn on_corridor((x, y): (usize, usize), down: bool) -> bool {

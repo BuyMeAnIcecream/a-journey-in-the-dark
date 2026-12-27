@@ -68,6 +68,12 @@ pub struct EntityData {
     /// A monster whose chop is ready: its next blow leaves a dwarf bleeding, and its cleaver glints
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chop_ready: bool,
+    /// What a monster has warned it does next round: the squares a trunk will hit, or a rage
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<crate::entity::Warning>,
+    /// A hound with nowhere to run
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cornered: bool,
     /// The skill this dwarf has learned (left out until they learn one)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<crate::entity::Skill>,
@@ -158,6 +164,9 @@ pub struct GameUpdate {
     /// Tiles on fire, and how many rounds each has left
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fires: Vec<crate::items::FireTile>,
+    /// Brambles in the way, and how many rounds before each wilts
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brambles: Vec<crate::dungeon::Bramble>,
     pub players: Vec<PlayerData>,  // List of all players
     pub width: usize,
     pub height: usize,
@@ -239,6 +248,8 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 stunned: entity.statuses.stunned,
                 chop_ready: !entity.asleep && entity.cooldowns.chop == 0
                     && game.object_registry.get_object(&entity.object_id).is_some_and(|o| o.chop_cooldown.is_some()),
+                warning: entity.warned.clone(),
+                cornered: entity.cornered,
                 skill: entity.skill,
                 toss_cooldown: entity.cooldowns.toss,
                 slam_cooldown: entity.cooldowns.slam,
@@ -320,6 +331,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
         chests,
         features: game.features.clone(),
         fires: game.fires.clone(),
+        brambles: game.dungeon.brambles.clone(),
         players,
         width: game.dungeon.width,
         height: game.dungeon.height,
@@ -1018,6 +1030,7 @@ mod tests {
             to: [2, 1],
             action_index: 0,
             speed: 110,
+            squares: Vec::new(),
         }
     }
 

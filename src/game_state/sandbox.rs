@@ -191,7 +191,7 @@ impl GameState {
                 _ => wall.clone(),
             }).collect())
             .collect();
-        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     /// Along the top: a vending machine, a gambling machine, a shrine, an anvil, a second

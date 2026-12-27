@@ -9,6 +9,7 @@
 use super::GameState;
 use crate::ai::{MonsterStep, StepKind};
 use crate::combat::{self, Fight};
+use crate::dungeon::squares_between;
 use crate::entity::{EntityController, Skill};
 use crate::message::GameMessage;
 
@@ -20,31 +21,6 @@ fn distance(a: (usize, usize), b: (usize, usize)) -> usize {
 /// The square one step from `at` by (dx, dy), if it's on the map's side of zero
 fn step(at: (usize, usize), (dx, dy): (i32, i32)) -> Option<(usize, usize)> {
     Some((at.0.checked_add_signed(dx as isize)?, at.1.checked_add_signed(dy as isize)?))
-}
-
-/// The squares a straight line from `a` to `b` passes over, not counting either end
-fn squares_between(a: (usize, usize), b: (usize, usize)) -> Vec<(usize, usize)> {
-    let (x0, y0) = (a.0 as i64, a.1 as i64);
-    let (x1, y1) = (b.0 as i64, b.1 as i64);
-    let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
-    let (sx, sy) = ((x1 - x0).signum(), (y1 - y0).signum());
-    let (mut x, mut y, mut err) = (x0, y0, dx + dy);
-    let mut squares = Vec::new();
-    while (x, y) != (x1, y1) {
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
-        if (x, y) != (x1, y1) {
-            squares.push((x as usize, y as usize));
-        }
-    }
-    squares
 }
 
 impl GameState {
@@ -70,6 +46,7 @@ impl GameState {
             to: [landing.0, landing.1],
             action_index: 0,
             speed: self.entities[thrown].speed,
+            squares: Vec::new(),
         });
 
         let thrower_name = self.entities[thrower].display_name(&self.object_registry);
@@ -128,7 +105,7 @@ impl GameState {
                 if !self.dungeon.is_walkable(x, y) || self.someone_on(square) {
                     continue;
                 }
-                if !squares_between(from, square).iter().all(|&(bx, by)| self.dungeon.is_walkable(bx, by)) {
+                if !squares_between(from, square).iter().all(|&(bx, by)| self.dungeon.is_open(bx, by)) {
                     continue;
                 }
                 let crowd = self.entities.iter().enumerate()
@@ -162,7 +139,7 @@ impl GameState {
         let power = self.skills.toss_damage_percent;
         let dropped_from = self.consumables.len();
         let gold_percent = self.gold_percent();
-        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        let mut fight = Fight::new(&mut self.entities, &mut self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         fight.gold_percent = gold_percent;
         if !dwarf_thrown {
             combat::stepped_onto(&mut fight, thrown);
@@ -205,6 +182,7 @@ impl GameState {
                 to: [at.0, at.1],
                 action_index: 0,
                 speed: self.entities[dwarf].speed,
+                squares: Vec::new(),
             });
         }
         let mut messages = Vec::new();
@@ -223,6 +201,7 @@ impl GameState {
                     to: [to.0, to.1],
                     action_index: 0,
                     speed: self.entities[dwarf].speed,
+                    squares: Vec::new(),
                 });
             }
         }
@@ -278,7 +257,7 @@ impl GameState {
         let from = (self.entities[t].x, self.entities[t].y);
         let dropped_from = self.consumables.len();
         let gold_percent = self.gold_percent();
-        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        let mut fight = Fight::new(&mut self.entities, &mut self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         fight.gold_percent = gold_percent;
         combat::skill_blow(&mut fight, dwarf, t, power);
         if fight.entities[t].is_alive() {
@@ -300,6 +279,7 @@ impl GameState {
                 to: [to.0, to.1],
                 action_index: 0,
                 speed: self.entities[t].speed,
+                squares: Vec::new(),
             });
         }
         self.spread_drops(dropped_from);
