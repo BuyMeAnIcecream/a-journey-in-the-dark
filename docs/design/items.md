@@ -11,6 +11,8 @@ first and makes it stronger. A small chance on one copy becomes a real plan at t
 - **Where they come from.** Chests drop an item (they used to drop a potion), and each depth
   has one more chest than before: 3, 3 and 4. The vending machine sells them. Potions still
   drop from monsters, and the vending machine can still offer one.
+- **The Warchief's.** He leaves three random items when he falls, at a chest's odds. Any monster can:
+  `item_drops` is how many it always leaves.
 - **Rarity.** Each item is common, uncommon or rare. Chests roll 70 / 25 / 5; the shop uses the
   same weights. Commons cost 18 gold, uncommons 30, rares 50.
 - **Who gets it.** Whoever steps on it first. In co-op the party sorts that out between them.

@@ -23,6 +23,8 @@ pub const DEFAULT_POTION_DROP_PERCENT: u32 = 25;
 pub struct Kill {
     pub entity_id: String,
     pub object_id: String,
+    /// The square it died on
+    pub at: (usize, usize),
 }
 
 /// Everything a fight can touch, and what came of it: the messages for the clients, in the
@@ -450,7 +452,9 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
             }
         }
         let item_chance = reg.get_object(&object_id).and_then(|o| o.item_drop_percent).unwrap_or(0);
-        if rand::thread_rng().gen_range(0..100) < item_chance {
+        let lucky = rand::thread_rng().gen_range(0..100) < item_chance;
+        let always = reg.get_object(&object_id).and_then(|o| o.item_drops).unwrap_or(0);
+        for _ in 0..always + lucky as u32 {
             if let Some(item) = crate::items::random_item(reg) {
                 f.consumables.push(Consumable::new(x, y, item.id.clone()));
             }
@@ -458,7 +462,7 @@ fn on_death(f: &mut Fight, killer: Option<usize>, t: usize, chain: u32) {
         if let Some(pile) = drop_gold(reg, &object_id, x, y, f.gold_percent) {
             f.consumables.push(pile);
         }
-        f.kills.push(Kill { entity_id: f.entities[t].id.clone(), object_id });
+        f.kills.push(Kill { entity_id: f.entities[t].id.clone(), object_id, at: (x, y) });
     }
 
     // A killer who has fallen since (a burn they lit outlived them) sets off nothing
@@ -758,7 +762,7 @@ mod tests {
         w.give("dwarf", "belt", 1);
         w.fight(|f| melee(f, 0, 1));  // 15 -> 5
         let (_, kills) = w.fight(tick_statuses);
-        assert_eq!(kills, vec![Kill { entity_id: "o".into(), object_id: "orc".into() }]);
+        assert_eq!(kills, vec![Kill { entity_id: "o".into(), object_id: "orc".into(), at: (3, 2) }]);
         assert_eq!(w.get("dwarf").max_health, 101, "the trophy belt counts a burn kill");
     }
 

@@ -8,11 +8,14 @@
 //!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
 //!     cargo run --release -- sim --no-skills            # the bot never tosses or slams
 //!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
+//!     cargo run --release -- sim --save-winners w.jsonl # keep the dwarves of every won run
+//!     cargo run --release -- sim --from w.jsonl         # start with them, on the depth after
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
 //! punches through the cracked walls it notices (about 3 in 4, see `noticed`), hunts every
 //! monster it can reach, drinks potions when hurt, uses the room features once the
-//! depth is clear (see `feature_to_use`), then takes the stairs. It never flees and doesn't use
+//! depth is clear (see `feature_to_use`), then takes the stairs. Hurt once the boss is dead, it
+//! goes straight down, since the depth below heals everyone. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
 
@@ -20,8 +23,10 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use crate::config::GameConfig;
-use crate::entity::{EntityController, Skill, Warning};
+use serde::{Deserialize, Serialize};
+
+use crate::config::{GameConfig, LevelConfig};
+use crate::entity::{Entity, EntityController, Skill, Warning};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
@@ -37,6 +42,8 @@ const MAX_ACTIONS: u32 = 40_000;
 const DEPTH_PATIENCE: u32 = 6_000;
 /// Go for a potion below this share of max health, and don't waste one above it
 const DRINK_BELOW_PERCENT: u32 = 60;
+/// Loot this many squares from the stairs a boss left is what he dropped, worth a hurt bot's steps
+const SPOILS_REACH: usize = 4;
 /// Gambling-machine pulls that count as shopping when we price a depth (see `Economy`). The
 /// first two cost less together than a common item; from the third on it's a real gamble.
 const PRICED_PULLS: u32 = 2;
@@ -52,6 +59,44 @@ pub struct Options {
     pub skip: Vec<FeatureKind>,
     /// The bot never tosses or slams, to measure what the skills are worth
     pub no_skills: bool,
+    /// Write the dwarves of every won run here (see `Party`)
+    pub save_winners: Option<String>,
+    /// The depth whose stairs down to it end a run as a win: the one below the first boss when we
+    /// save winners, or None to play until the game itself is won
+    pub goal: Option<u32>,
+    /// Start the runs with the dwarves saved in this file, instead of new ones on depth 1
+    pub from: Option<String>,
+}
+
+/// A party that beat a depth's boss, as it arrives on the depth below: health, level, stats,
+/// items, gold and skill. A file of them holds one party to a line, as JSON, and lets us test the
+/// depths after a boss with the dwarves who really get there.
+#[derive(Clone, Serialize, Deserialize)]
+struct Party {
+    /// The depth they arrive on
+    depth: u32,
+    dwarves: Vec<Entity>,
+}
+
+impl Party {
+    fn load(path: &str) -> Result<Vec<Party>, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("can't read {path}: {e}"))?;
+        let parties = text.lines().enumerate()
+            .map(|(i, line)| serde_json::from_str(line).map_err(|e| format!("{path}, line {}: {e}", i + 1)))
+            .collect::<Result<Vec<Party>, String>>()?;
+        let first = parties.first().ok_or(format!("{path} has no parties in it"))?;
+        if parties.iter().any(|p| p.depth != first.depth || p.dwarves.len() != first.dwarves.len()) {
+            return Err(format!("{path} mixes parties of different sizes or depths"));
+        }
+        Ok(parties)
+    }
+
+    fn save(path: &str, parties: &[&Party]) -> Result<(), String> {
+        let lines: String = parties.iter()
+            .map(|p| serde_json::to_string(p).expect("a party is plain data") + "\n")
+            .collect();
+        std::fs::write(path, lines).map_err(|e| format!("can't write {path}: {e}"))
+    }
 }
 
 impl Options {
@@ -65,6 +110,9 @@ impl Options {
             config: "game_config.toml".into(),
             skip: Vec::new(),
             no_skills: false,
+            save_winners: None,
+            goal: None,
+            from: None,
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
@@ -76,6 +124,8 @@ impl Options {
                 "--csv" => o.csv = Some(value()?),
                 "--config" => o.config = value()?,
                 "--no-skills" => o.no_skills = true,
+                "--save-winners" => o.save_winners = Some(value()?),
+                "--from" => o.from = Some(value()?),
                 "--skip" => {
                     for name in value()?.split(',') {
                         let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
@@ -161,6 +211,8 @@ struct Run {
     /// Hidden alcoves on the depths the party left by the stairs, and how many it opened
     secrets_there: u32,
     secrets_opened: u32,
+    /// The dwarves as they arrive below the boss, if they won and we save them
+    winners: Option<Party>,
 }
 
 /// One bot move
@@ -177,10 +229,10 @@ enum Act {
 }
 
 pub fn main(args: &[String]) {
-    let opts = match Options::parse(args) {
+    let mut opts = match Options::parse(args) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil,dummy,wardrum] [--config file] [--csv file]");
+            eprintln!("{e}\nusage: sim [--runs N] [--players N] [--threads N] [--give item:copies,...] [--skip shop,gamble,shrine,anvil,dummy,wardrum] [--config file] [--csv file] [--save-winners file] [--from file]");
             std::process::exit(2);
         }
     };
@@ -191,6 +243,28 @@ pub fn main(args: &[String]) {
             std::process::exit(1);
         }
     };
+    let parties = match opts.from.as_deref().map(Party::load).transpose() {
+        Ok(p) => p.unwrap_or_default(),
+        Err(e) => {
+            eprintln!("--from: {e}");
+            std::process::exit(2);
+        }
+    };
+    let config = if opts.save_winners.is_some() {
+        let start = parties.first().map_or(1, |p| p.depth);
+        match with_a_depth_below_the_boss(config, start) {
+            Some((config, below)) => {
+                opts.goal = Some(below);
+                config
+            }
+            None => {
+                eprintln!("--save-winners: {} has no boss on depth {start} or below", opts.config);
+                std::process::exit(2);
+            }
+        }
+    } else {
+        config
+    };
     let registry = GameObjectRegistry::load_from_config(&config);
     for (id, _) in &opts.give {
         if registry.get_object(id).and_then(items::stats).is_none() {
@@ -199,14 +273,24 @@ pub fn main(args: &[String]) {
         }
     }
 
+    if let Some(p) = parties.first() {
+        if !config.levels.iter().any(|l| l.level_number == p.depth) {
+            eprintln!("--from: these dwarves are on their way to depth {}, which {} doesn't have", p.depth, opts.config);
+            std::process::exit(2);
+        }
+        opts.players = p.dwarves.len();
+    }
+
     let started = Instant::now();
     let per_thread = opts.runs.div_ceil(opts.threads);
     let runs: Vec<Run> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..opts.threads)
             .map(|t| {
                 let n = per_thread.min(opts.runs.saturating_sub(t * per_thread));
-                let (config, opts) = (&config, &opts);
-                s.spawn(move || (0..n).map(|_| play(config, opts)).collect::<Vec<_>>())
+                let (config, opts, parties) = (&config, &opts, &parties);
+                // Every saved party gets its turn, so two configs are tried by the same dwarves
+                let party = move |i: usize| parties.get((t * per_thread + i) % parties.len().max(1));
+                s.spawn(move || (0..n).map(|i| play(config, opts, party(i))).collect::<Vec<_>>())
             })
             .collect();
         handles.into_iter().flat_map(|h| h.join().expect("a sim thread panicked")).collect()
@@ -220,32 +304,62 @@ pub fn main(args: &[String]) {
             Err(e) => eprintln!("can't write {path}: {e}"),
         }
     }
+    if let Some(path) = &opts.save_winners {
+        let winners: Vec<&Party> = runs.iter().filter_map(|r| r.winners.as_ref()).collect();
+        match Party::save(path, &winners) {
+            Ok(()) => println!("\nsaved {} winning parties to {path}", winners.len()),
+            Err(e) => eprintln!("{e}"),
+        }
+    }
 }
 
-/// A game the way the server makes one, with `opts.players` bot dwarves
-fn new_game(config: &GameConfig, opts: &Options) -> GameState {
+/// `config` with somewhere to go once the first boss from depth `start` on falls, so the game plays
+/// on past him: a bare copy of his own depth, if the config has none below it yet. Arriving there is
+/// the runs' goal, so it comes back too. None if no boss waits there.
+fn with_a_depth_below_the_boss(mut config: GameConfig, start: u32) -> Option<(GameConfig, u32)> {
+    let boss_depth = config.levels.iter()
+        .filter(|l| l.boss.is_some() && l.level_number >= start)
+        .min_by_key(|l| l.level_number)?
+        .clone();
+    let below = boss_depth.level_number + 1;
+    if !config.levels.iter().any(|l| l.level_number == below) {
+        config.levels.push(LevelConfig { level_number: below, boss: None, ..boss_depth });
+    }
+    Some((config, below))
+}
+
+/// A game the way the server makes one, with `opts.players` bot dwarves on depth 1, or with
+/// `party` coming down the stairs to where they were headed
+fn new_game(config: &GameConfig, opts: &Options, party: Option<&Party>) -> GameState {
     let mut g = GameState::from_config(config);
-    for p in 0..opts.players {
-        let id = format!("bot{p}");
-        if let Some(i) = g.add_player(id) {
-            for (item, copies) in &opts.give {
-                items::give(&mut g.entities[i], item, *copies);
-            }
+    if let Some(party) = party {
+        g.level = party.depth - 1;
+        g.entities = party.dwarves.clone();
+        g.descend(None);
+    } else {
+        for p in 0..opts.players {
+            g.add_player(format!("bot{p}"));
+        }
+    }
+    for e in g.entities.iter_mut().filter(|e| e.controller == EntityController::Player) {
+        for (item, copies) in &opts.give {
+            items::give(e, item, *copies);
         }
     }
     g
 }
 
-/// One whole run, from depth 1 to a win, a wipe or MAX_ACTIONS
-fn play(config: &GameConfig, opts: &Options) -> Run {
-    let mut g = new_game(config, opts);
-    let mut run = Run { depth: 1, economy: vec![economy(&g)], ..Default::default() };
+/// One whole run, from depth 1 (or where `party` starts) to a win, a wipe or MAX_ACTIONS
+fn play(config: &GameConfig, opts: &Options, party: Option<&Party>) -> Run {
+    let mut g = new_game(config, opts, party);
+    let mut run = Run { depth: g.level, economy: vec![economy(&g)], ..Default::default() };
     let mut actions = 0u32;
     let mut on_depth = 0u32;
     let (mut depth_rounds, mut depth_kills) = (g.run.turns, g.run.kills);
     let mut secrets_on_arrival = g.dungeon.secrets.len();
 
-    while !g.victory && !g.are_all_players_dead() {
+    let over = |g: &GameState| g.victory || g.are_all_players_dead() || Some(g.level) == opts.goal;
+    while !over(&g) {
         if actions >= MAX_ACTIONS {
             run.timed_out = true;
             if std::env::var("SIM_DEBUG").is_ok() {
@@ -299,7 +413,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
                 run.secrets_opened += (secrets_on_arrival - secrets_left) as u32;
                 secrets_on_arrival = g.dungeon.secrets.len();
             }
-            if g.victory || g.are_all_players_dead() {
+            if over(&g) {
                 break;
             }
         }
@@ -310,7 +424,10 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
         }
     }
 
-    run.won = g.victory;
+    run.won = g.victory || Some(g.level) == opts.goal;
+    if run.won && opts.save_winners.is_some() {
+        run.winners = Some(Party { depth: g.level, dwarves: players(&g).cloned().collect() });
+    }
     run.rounds = g.run.turns;
     run.kills = g.run.kills;
     run.depths.push(party_snapshot(&g, g.level, g.run.turns - depth_rounds, g.run.kills - depth_kills));
@@ -585,6 +702,22 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
     }
 
     if hurt {
+        // The boss is dead and the depth below him heals everyone: leave the rest of the depth and go
+        if let Some(stairs) = g.stairs_position.filter(|_| g.boss_name().is_some()) {
+            // But not without what he dropped
+            let spoils: Vec<_> = loot.iter().copied()
+                .filter(|&(x, y)| x.abs_diff(stairs.0) + y.abs_diff(stairs.1) <= SPOILS_REACH)
+                .collect();
+            if let Some(step) = paths.toward(&spoils, usize::MAX) {
+                return Some(step);
+            }
+            if (px, py) == stairs {
+                return Some(Act::Stairs);
+            }
+            if let Some(step) = paths.toward(&[stairs], usize::MAX) {
+                return Some(step);
+            }
+        }
         if let Some(step) = paths.toward(&potions.iter().copied().collect::<Vec<_>>(), usize::MAX) {
             return Some(step);
         }
@@ -957,16 +1090,20 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
     let timeouts = runs.iter().filter(|r| r.timed_out).count();
     let p = wins as f64 / n.max(1) as f64;
     let margin = 196.0 * (p * (1.0 - p) / n.max(1) as f64).sqrt();
-    let final_depth = config.levels.iter().map(|l| l.level_number).max().unwrap_or(1);
+    let final_depth = opts.goal.map(|below| below - 1)
+        .or(config.levels.iter().map(|l| l.level_number).max())
+        .unwrap_or(1);
 
-    let _ = writeln!(out, "{n} runs, {} player(s){} in {secs:.1}s",
+    let _ = writeln!(out, "{n} runs, {} player(s){}{} in {secs:.1}s",
         opts.players,
+        opts.from.as_ref().map_or(String::new(), |f| format!(", starting from {f}")),
         if opts.give.is_empty() { String::new() } else {
             format!(", starting with {}", opts.give.iter().map(|(i, c)| format!("{c}x {i}")).collect::<Vec<_>>().join(", "))
         });
     let _ = writeln!(out, "\nOutcome");
     let _ = writeln!(out, "  won              {:5.1}%  (± {margin:.1})", 100.0 * p);
-    for d in 1..=final_depth {
+    let first_depth = runs.iter().filter_map(|r| r.depths.first()).map(|e| e.depth).min().unwrap_or(1);
+    for d in first_depth..=final_depth {
         let died = runs.iter().filter(|r| !r.won && !r.timed_out && r.depth == d).count();
         let _ = writeln!(out, "  died on depth {d}  {:5.1}%", pct(died, n));
     }
@@ -1106,7 +1243,8 @@ fn csv(runs: &[Run], config: &GameConfig) -> String {
     for s in sources {
         let _ = write!(out, ",dealt_{s}");
     }
-    for d in 1..=3 {
+    let depths: Vec<u32> = config.levels.iter().map(|l| l.level_number).collect();
+    for d in &depths {
         let _ = write!(out, ",d{d}_health,d{d}_level,d{d}_items,d{d}_rounds");
     }
     for id in &item_ids {
@@ -1120,7 +1258,7 @@ fn csv(runs: &[Run], config: &GameConfig) -> String {
         for s in sources {
             let _ = write!(out, ",{}", r.dealt.get(s).copied().unwrap_or(0));
         }
-        for d in 1..=3u32 {
+        for &d in &depths {
             match r.depths.iter().find(|e| e.depth == d) {
                 Some(e) => { let _ = write!(out, ",{:.0},{:.1},{:.1},{}", e.health_percent, e.level, e.items, e.rounds); }
                 None => out.push_str(",,,,"),
@@ -1132,4 +1270,83 @@ fn csv(runs: &[Run], config: &GameConfig) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Options {
+        Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap()
+    }
+
+    /// The real config with one more depth below the boss
+    fn deeper_config() -> GameConfig {
+        let mut config = GameConfig::load("game_config.toml").unwrap();
+        let mut below = config.levels.iter().find(|l| l.level_number == 2).unwrap().clone();
+        below.level_number = 4;
+        config.levels.push(below);
+        config
+    }
+
+    #[test]
+    fn saved_dwarves_start_on_the_depth_below_the_boss_as_they_were() {
+        for path in ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl"] {
+            let parties = Party::load(path).unwrap();
+            let party = parties.iter().find(|p| p.dwarves.iter().all(|d| d.is_alive())).unwrap();
+            let g = new_game(&deeper_config(), &options(&[]), Some(party));
+
+            assert_eq!(g.level, 4);
+            assert_eq!(players(&g).count(), party.dwarves.len());
+            for (now, saved) in players(&g).zip(&party.dwarves) {
+                let stats = |e: &Entity| (e.level, e.xp, e.attack, e.max_health, e.current_health, e.gold, e.skill, e.items.clone());
+                assert_eq!(stats(now), stats(saved));
+            }
+            assert!(g.entities.iter().any(|e| e.controller == EntityController::AI), "monsters wait for them");
+        }
+    }
+
+    #[test]
+    fn saving_winners_aims_for_the_first_boss_below_where_they_start() {
+        let two_bosses = || {
+            let mut config = deeper_config();
+            config.levels.iter_mut().find(|l| l.level_number == 4).unwrap().boss = Some("orc_warchief".into());
+            config
+        };
+        assert_eq!(with_a_depth_below_the_boss(two_bosses(), 1).unwrap().1, 4);
+        let (longer, goal) = with_a_depth_below_the_boss(two_bosses(), 4).unwrap();
+        assert_eq!(goal, 5, "not depth 4, where they already are");
+        assert!(longer.levels.iter().any(|l| l.level_number == 5 && l.boss.is_none()));
+        assert!(with_a_depth_below_the_boss(deeper_config(), 4).is_none(), "nobody to beat");
+    }
+
+    #[test]
+    fn every_item_the_saved_dwarves_carry_is_still_in_the_game() {
+        let registry = GameObjectRegistry::load_from_config(&GameConfig::load("game_config.toml").unwrap());
+        for path in ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl"] {
+            for id in Party::load(path).unwrap().iter().flat_map(|p| &p.dwarves).flat_map(|d| d.items.keys()) {
+                assert!(registry.get_object(id).and_then(items::stats).is_some(), "{path} has {id}: save the dwarves again");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hurt_bot_goes_straight_down_once_the_boss_is_dead_and_a_healthy_one_clears_up_first() {
+        let opts = options(&[]);
+        for (health_percent, goes_down) in [(30, true), (100, false)] {
+            let mut g = new_game(&deeper_config(), &opts, None);
+            g.descend(None);
+            g.descend(None);
+            g.entities.retain(|e| e.controller == EntityController::Player);  // the boss too
+            let me = &mut g.entities[0];
+            me.current_health = me.max_health * health_percent / 100;
+            g.consumables.clear();
+            // Standing on the stairs, with the depth's chests still closed
+            g.stairs_position = Some((me.x, me.y));
+            assert!(g.chests.iter().any(|c| !c.is_open));
+
+            let act = choose(&g, "bot0", false, &opts);
+            assert_eq!(matches!(act, Some(Act::Stairs)), goes_down, "at {health_percent}% health");
+        }
+    }
 }

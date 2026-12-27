@@ -27,7 +27,7 @@ pub struct GeneratedMap {
     pub dungeon: Dungeon,
     pub monsters: Vec<Entity>,
     pub chests: Vec<Chest>,
-    /// None on a depth whose boss stands where the stairs would be
+    /// None on a depth with a boss: its stairs open where he falls
     pub stairs: Option<(usize, usize)>,
 }
 
@@ -98,7 +98,7 @@ impl MapGenerator {
         }
 
         // Stairs in the room farthest from the start. On a level with a boss, the boss
-        // waits there instead: beating it is the way out.
+        // waits there instead: beating it is the way out, by the stairs that open where it falls.
         let mut stairs = Self::place_stairs(&dungeon, start, object_registry);
         let boss = level_config
             .and_then(|level| level.boss.as_deref())

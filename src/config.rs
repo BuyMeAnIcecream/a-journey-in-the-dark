@@ -25,7 +25,8 @@ pub struct LevelConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beyond: Vec<String>,
     /// A monster ID to put in the room farthest from the start instead of the stairs. Killing it
-    /// wins the game, so it belongs on the last level. Its health is multiplied by the party size.
+    /// wins the game on the last level; on any other, the stairs open where it falls and everyone
+    /// is at full health on the next. Its health is multiplied by the party size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boss: Option<String>,
     /// Corridors added once every room can be reached, so there's a way round

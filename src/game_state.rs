@@ -80,7 +80,7 @@ pub struct GameState {
     pub features: Vec<Feature>,
     pub tile_registry: TileRegistry,
     pub object_registry: GameObjectRegistry,
-    /// None on the boss's depth, where the boss stands in for them
+    /// None on a boss's depth until he falls: they open where he does
     pub stairs_position: Option<(usize, usize)>,
     pub turn_phase: TurnPhase,
     /// Players in a fight who are done for this round
@@ -132,7 +132,7 @@ pub struct GameState {
     pub levels: Vec<LevelConfig>,
     /// The places the depths are in, from the game config
     pub locations: Vec<Location>,
-    /// The party won: the boss is dead (or, with no boss, they took the last depth's stairs).
+    /// The party won: the last depth's boss is dead (or, with no boss, they took its stairs).
     /// The game waits for someone to play again.
     pub victory: bool,
     /// The name of whoever took the party down to this depth; None on depth 1
@@ -733,8 +733,8 @@ impl GameState {
         messages
     }
 
-    /// Count the monsters a fight killed: the run's kill count, XP for the party, and the game
-    /// won if one was the boss. Returns the level-up and victory messages.
+    /// Count the monsters a fight killed: the run's kill count, XP for the party, and if one was
+    /// the boss, the way on (see `boss_fell`). Returns the level-up and boss messages.
     fn count_kills(&mut self, kills: Vec<Kill>) -> Vec<GameMessage> {
         let mut messages = Vec::new();
         for kill in kills {
@@ -742,12 +742,30 @@ impl GameState {
             let xp = self.object_registry.get_object(&kill.object_id).and_then(|o| o.xp).unwrap_or(0);
             messages.extend(self.award_xp(xp));
             if kill.entity_id == BOSS_ID && !self.victory {
-                self.victory = true;
-                let boss = self.object_registry.get_object(&kill.object_id).map(|o| o.name.clone()).unwrap_or(kill.object_id);
-                messages.push(GameMessage::level_event(format!("The {} has fallen. You have beaten the dark!", boss)));
+                messages.push(self.boss_fell(&kill));
             }
         }
         messages
+    }
+
+    /// The boss is dead. On the last depth that wins the game; on any other, the stairs he kept
+    /// open on the square where he fell, so nobody has to go looking for the way down.
+    fn boss_fell(&mut self, kill: &Kill) -> GameMessage {
+        let boss = self.object_registry.get_object(&kill.object_id).map_or(&kill.object_id, |o| &o.name).clone();
+        if self.level >= self.final_level() {
+            self.victory = true;
+            return GameMessage::level_event(format!("The {boss} has fallen. You have beaten the dark!"));
+        }
+        self.stairs_position = Some(kill.at);
+        // What he dropped mustn't lie on them, hiding the way down
+        for i in 0..self.consumables.len() {
+            if (self.consumables[i].x, self.consumables[i].y) == kill.at {
+                if let Some((x, y)) = self.free_drop_tile(kill.at.0, kill.at.1, i) {
+                    (self.consumables[i].x, self.consumables[i].y) = (x, y);
+                }
+            }
+        }
+        GameMessage::level_event(format!("The {boss} has fallen. The stairs were right underneath, the whole time."))
     }
 
     /// The smoking sleepers: the tile a player just stepped off may catch fire
@@ -833,8 +851,10 @@ impl GameState {
 
     /// Take the whole party down to the next depth. Players keep their health, gold and
     /// dwarf level; anyone who fell comes back with half their health and loses the XP they
-    /// had toward their next level.
+    /// had toward their next level. Below a boss's depth a new chapter starts, and everyone
+    /// starts it at full health, the fallen too.
     pub fn descend(&mut self, leader: Option<String>) {
+        let new_chapter = self.level_config(self.level).is_some_and(|l| l.boss.is_some());
         let carried: Vec<Entity> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
             .map(|p| {
@@ -842,6 +862,9 @@ impl GameState {
                 if !p.is_alive() {
                     p.current_health = (p.max_health / 2).max(1);
                     p.xp = 0;
+                }
+                if new_chapter {
+                    p.current_health = p.max_health;
                 }
                 p
             })
@@ -3386,6 +3409,71 @@ mod tests {
         assert_eq!(monsters(&g).len(), g.party_scaling.monsters(g.solo_monsters, 2));
         assert_eq!(g.chests.len(), g.party_scaling.chests(g.solo_chests, 2));
         assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), g.party_scaling.health_percent(2), 100)));
+    }
+
+    /// Two dwarves on depth 3 of a game that goes on below it, the boss nearly dead right below "a"
+    fn boss_above_a_deeper_depth() -> GameState {
+        let mut g = levelled_game();
+        let mut below = g.level_config(2).unwrap().clone();
+        below.level_number = 4;
+        g.levels.push(below);
+        g.add_player("a".into());
+        g.add_player("b".into());
+        g.descend(None);
+        g.descend(None);
+        let (x, y) = park_below_wall(&mut g, "a");
+        g.entities.retain(|e| e.id != BOSS_ID);
+        let boss = g.object_registry.get_object("orc_warchief").unwrap();
+        let mut boss = Entity::from_object(boss, BOSS_ID.into(), x, y + 1, EntityController::AI);
+        boss.current_health = 1;
+        boss.defense = 0;
+        g.entities.push(boss);
+        g
+    }
+
+    #[test]
+    fn a_boss_with_depths_below_him_opens_the_stairs_where_he_falls() {
+        let mut g = boss_above_a_deeper_depth();
+        assert_eq!(g.stairs_position, None, "no way past him");
+        let (x, y) = (player(&g, "a").x, player(&g, "a").y);
+
+        let messages = g.handle_command(&cmd("move_down"), "a");
+        assert!(messages.iter().any(|m| m.text.contains("fallen")));
+        assert!(!g.victory, "there's more below");
+        assert_eq!(g.stairs_position, Some((x, y + 1)));
+
+        stand_on_stairs(&mut g, "a");
+        g.handle_command(&confirm_stairs(), "a");
+        assert_eq!(g.level, 4);
+    }
+
+    #[test]
+    fn the_warchief_leaves_three_items_beside_the_stairs() {
+        for _ in 0..20 {
+            let mut g = boss_above_a_deeper_depth();
+            g.consumables.clear();
+            g.handle_command(&cmd("move_down"), "a");
+
+            let stairs = g.stairs_position.unwrap();
+            let is_item = |c: &&Consumable| g.object_registry.get_object(&c.object_id).and_then(items::stats).is_some();
+            assert_eq!(g.consumables.iter().filter(is_item).count(), 3);
+            let spots: HashSet<(usize, usize)> = g.consumables.iter().map(|c| (c.x, c.y)).collect();
+            assert_eq!(spots.len(), g.consumables.len(), "side by side");
+            assert!(!spots.contains(&stairs), "the way down is in plain sight");
+        }
+    }
+
+    #[test]
+    fn everyone_starts_the_depth_below_a_boss_at_full_health() {
+        let mut g = boss_above_a_deeper_depth();
+        g.handle_command(&cmd("move_down"), "a");
+        g.entities.iter_mut().find(|e| e.id == "a").unwrap().current_health = 5;
+        g.entities.iter_mut().find(|e| e.id == "b").unwrap().current_health = 0;
+
+        g.descend(None);
+        for id in ["a", "b"] {
+            assert_eq!(player(&g, id).current_health, player(&g, id).max_health, "{id}");
+        }
     }
 
     #[test]

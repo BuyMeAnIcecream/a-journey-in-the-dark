@@ -52,6 +52,11 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item_drop_percent: Option<u32>,  // Chance this monster leaves an item when killed (0 when missing)
+    /// Items this monster always leaves when killed, whatever its `item_drop_percent` (the
+    /// Warchief's reward; none when missing)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_drops: Option<u32>,
     /// Too big to throw or shove: Toss won't grab it and Shoulder slam stuns it without moving
     /// it (trolls, the Warchief). See docs/design/skills.md. False when missing.
     #[serde(default)]
