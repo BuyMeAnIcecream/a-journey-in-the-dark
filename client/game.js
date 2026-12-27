@@ -749,9 +749,12 @@ function thingSquares() {
 }
 
 // What lies or stands on the floor, on the squares where `shows(x, y)`, from the bottom up:
-// stairs, chests, room features (a vending machine under the item a purchase drops onto it),
-// then items (a chest's potion shows on the chest)
+// chests, room features (a vending machine under the item a purchase drops onto it), the stairs
+// (a boss can fall on an opened chest, and the way down mustn't be under it), fires, then items
+// (a chest's potion shows on the chest)
 function drawFloorThings(ctx, shows) {
+    drawChests(ctx, shows);
+    drawFeatures(ctx, shows);
     if (gameState.stairs_position) {
         const [x, y] = gameState.stairs_position;
         // The garden's are wider than their square, which is in the middle of them
@@ -759,9 +762,7 @@ function drawFloorThings(ctx, shows) {
         const [width, height] = info.size;
         if (shows(x, y)) drawSprite(ctx, info, x - (width - 1) / 2, y - (height - 1) / 2, { fallback: '#ffff00', size: info.size });
     }
-    drawChests(ctx, shows);
     drawFires(ctx, shows);
-    drawFeatures(ctx, shows);
     drawItems(ctx, shows);
 }
 

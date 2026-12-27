@@ -243,7 +243,28 @@ pub fn main(args: &[String]) {
             std::process::exit(1);
         }
     };
-    let config = if opts.save_winners.is_some() { with_a_depth_below_the_boss(config, &mut opts) } else { config };
+    let parties = match opts.from.as_deref().map(Party::load).transpose() {
+        Ok(p) => p.unwrap_or_default(),
+        Err(e) => {
+            eprintln!("--from: {e}");
+            std::process::exit(2);
+        }
+    };
+    let config = if opts.save_winners.is_some() {
+        let start = parties.first().map_or(1, |p| p.depth);
+        match with_a_depth_below_the_boss(config, start) {
+            Some((config, below)) => {
+                opts.goal = Some(below);
+                config
+            }
+            None => {
+                eprintln!("--save-winners: {} has no boss on depth {start} or below", opts.config);
+                std::process::exit(2);
+            }
+        }
+    } else {
+        config
+    };
     let registry = GameObjectRegistry::load_from_config(&config);
     for (id, _) in &opts.give {
         if registry.get_object(id).and_then(items::stats).is_none() {
@@ -252,13 +273,6 @@ pub fn main(args: &[String]) {
         }
     }
 
-    let parties = match opts.from.as_deref().map(Party::load).transpose() {
-        Ok(p) => p.unwrap_or_default(),
-        Err(e) => {
-            eprintln!("--from: {e}");
-            std::process::exit(2);
-        }
-    };
     if let Some(p) = parties.first() {
         if !config.levels.iter().any(|l| l.level_number == p.depth) {
             eprintln!("--from: these dwarves are on their way to depth {}, which {} doesn't have", p.depth, opts.config);
@@ -299,18 +313,19 @@ pub fn main(args: &[String]) {
     }
 }
 
-/// `config` with somewhere to go once the first boss falls, so the game plays on past him: a bare
-/// copy of his own depth, if the config has none below it yet. Arriving there is the runs' goal.
-fn with_a_depth_below_the_boss(mut config: GameConfig, opts: &mut Options) -> GameConfig {
-    let Some(boss_depth) = config.levels.iter().filter(|l| l.boss.is_some()).min_by_key(|l| l.level_number).cloned() else {
-        return config;
-    };
+/// `config` with somewhere to go once the first boss from depth `start` on falls, so the game plays
+/// on past him: a bare copy of his own depth, if the config has none below it yet. Arriving there is
+/// the runs' goal, so it comes back too. None if no boss waits there.
+fn with_a_depth_below_the_boss(mut config: GameConfig, start: u32) -> Option<(GameConfig, u32)> {
+    let boss_depth = config.levels.iter()
+        .filter(|l| l.boss.is_some() && l.level_number >= start)
+        .min_by_key(|l| l.level_number)?
+        .clone();
     let below = boss_depth.level_number + 1;
-    opts.goal = Some(below);
     if !config.levels.iter().any(|l| l.level_number == below) {
         config.levels.push(LevelConfig { level_number: below, boss: None, ..boss_depth });
     }
-    config
+    Some((config, below))
 }
 
 /// A game the way the server makes one, with `opts.players` bot dwarves on depth 1, or with
@@ -1261,6 +1276,20 @@ mod tests {
             }
             assert!(g.entities.iter().any(|e| e.controller == EntityController::AI), "monsters wait for them");
         }
+    }
+
+    #[test]
+    fn saving_winners_aims_for_the_first_boss_below_where_they_start() {
+        let two_bosses = || {
+            let mut config = deeper_config();
+            config.levels.iter_mut().find(|l| l.level_number == 4).unwrap().boss = Some("orc_warchief".into());
+            config
+        };
+        assert_eq!(with_a_depth_below_the_boss(two_bosses(), 1).unwrap().1, 4);
+        let (longer, goal) = with_a_depth_below_the_boss(two_bosses(), 4).unwrap();
+        assert_eq!(goal, 5, "not depth 4, where they already are");
+        assert!(longer.levels.iter().any(|l| l.level_number == 5 && l.boss.is_none()));
+        assert!(with_a_depth_below_the_boss(deeper_config(), 4).is_none(), "nobody to beat");
     }
 
     #[test]
