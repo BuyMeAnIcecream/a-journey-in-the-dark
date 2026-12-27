@@ -114,8 +114,8 @@ stones float and trees spin, with a touch of brass and machinery. One look and o
 colours for all three depths; that it's drawn in the same style as the halls; the thick, leafy
 golden hedges for walls; the paving; the decor below; and the four monsters, with the look they
 have in `art/garden-monsters-draft.png`. The story, the exact colours and the numbers are
-proposals. Hedges, paving, decor and monsters (standing still) are in the game: `SANDBOX=garden`
-shows them. No depth uses them yet. The concept art is `art/garden-*-concept.png`, with its
+proposals. Hedges, paving, decor and monsters, attacks and all, are in the game:
+`SANDBOX=garden` shows them, and a monster there fights back once you hurt it. No depth uses them yet. The concept art is `art/garden-*-concept.png`, with its
 prompts beside it.
 
 In one sentence: a dwarf king once saw an English garden and ordered one for downstairs, and
@@ -273,7 +273,8 @@ redrawing them by hand is what made the first ones look silly.
 - *Its growth:* brambles burst up in front of it and a dwarf has to go round. They're a low
   tangle that fills its square edge to edge, bark with blight thorns, no higher than a dwarf's
   belt, so you can still see the flower over them. Bushes you can walk through never have
-  thorns or green; that's how you tell which is which.
+  thorns or green; that's how you tell which is which. In their last round they sink and turn the
+  brown of a dead hedge.
 
 **The hound** (a working name). The great black hound of the moors, let loose in a tidy garden:
 fast, and a nuisance.

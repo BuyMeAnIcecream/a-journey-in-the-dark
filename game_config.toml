@@ -2488,6 +2488,100 @@ description = "Getting hit can let out a chilling wave that slows the monsters a
 
 # A burning tile (smoking sleepers) and the flames on a burning monster: frames the client cycles
 [[game_objects]]
+id = "sweep_mark"
+name = "About to be hit"
+object_type = "effect"
+walkable = true
+monster = false
+sprite_sheet = "garden_attacks.png"
+frame_ms = 150
+light_color = "#A8E04A"
+light_radius = 1.4
+light_intensity = 0.7
+[[game_objects.sprites]]
+x = 0
+y = 0
+
+[[game_objects.sprites]]
+x = 1
+y = 0
+
+[[game_objects.sprites]]
+x = 2
+y = 0
+
+[[game_objects.sprites]]
+x = 3
+y = 0
+
+
+[[game_objects]]
+id = "bramble"
+name = "Brambles"
+object_type = "effect"
+walkable = true
+monster = false
+sprite_sheet = "garden_attacks.png"
+[[game_objects.sprites]]
+x = 0
+y = 1
+
+[[game_objects.sprites]]
+x = 1
+y = 1
+
+[[game_objects.sprites]]
+x = 2
+y = 1
+
+
+[[game_objects]]
+id = "bramble_wilting"
+name = "Wilting brambles"
+object_type = "effect"
+walkable = true
+monster = false
+sprite_sheet = "garden_attacks.png"
+[[game_objects.sprites]]
+x = 3
+y = 1
+
+[[game_objects.sprites]]
+x = 4
+y = 1
+
+[[game_objects.sprites]]
+x = 5
+y = 1
+
+
+[[game_objects]]
+id = "bramble_growing"
+name = "Growing brambles"
+object_type = "effect"
+walkable = true
+monster = false
+sprite_sheet = "garden_attacks.png"
+[[game_objects.sprites]]
+x = 6
+y = 1
+
+[[game_objects.sprites]]
+x = 7
+y = 1
+
+
+[[game_objects]]
+id = "rage"
+name = "Rage"
+object_type = "effect"
+walkable = true
+monster = false
+light_color = "#A8E04A"
+light_radius = 1.8
+light_intensity = 0.4
+
+[[game_objects]]
 id = "fire_tile"
 name = "Fire"
 object_type = "effect"

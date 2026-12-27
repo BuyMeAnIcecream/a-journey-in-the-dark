@@ -30,6 +30,10 @@
 //
 // A goblin slinger's blow comes from afar: it leans into the throw, a stone arcs across to the
 // dwarf, and the blow lands when the stone gets there (its flight time comes from MonsterSteps).
+// A spiky flower's seed flies the same way, in its own colour and with a trail behind it.
+//
+// A corrupt tree's sweep is one swing over several squares (addSweep): the tree leans into it once,
+// and every square it marked breaks up at the same moment, with anyone still on it taking a blow.
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -73,18 +77,26 @@
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
         drum: { color: '#ff4a1c', big: true },
+        sweep_warning: { color: '#a8e04a', big: true },
+        howl: { color: '#a8e04a', big: true },
     };
+    // What the paving does where a trunk comes down on it
+    const SWEEP_BREAK = { chips: ['#9c7678', '#7e5a64', '#552c48', '#a8e04a'], count: 9, cloud: '#7e5a64', shake: 1 };
+    const FLURRY_APART_PX = 11;  // the numbers of blows in quick succession stand side by side
+
     // What a wall does when a dwarf breaks through it, by the blow's effect: the colour of its
     // word, what flies out of it (`flutter`: it drifts down like leaves rather than dropping
     // like stone), the cloud behind that, and how hard the view jolts, in game pixels
     const WALL_BREAKS = {
         crumble: { word: '#e6bdb4', chips: ['#e6bdb4', '#a6667e', '#a6667e'], count: 10, cloud: '#b8b0a0', shake: 2 },
         snip: { word: '#e2b27c', chips: ['#e2b27c', '#cc8e40', '#a8682a', '#cc8e40', '#6e3e1e'], count: 18, flutter: true, shake: 1 },
+        hack: { word: '#d8c27a', chips: ['#6a3a58', '#4a2238', '#6a3a58', '#a8e04a'], count: 14, flutter: true, shake: 1 },
     };
 
     const STONE_LIFT_PX = 6;     // how high a thrown stone arcs
     const STONE = '#9a9388';
     const STONE_LIGHT = '#c9c2b4';
+    const SEED_LIGHT = '#e4ff9a';
 
     const LUNGE_PX = 8;
     const LUNGE_TILT = 0.21;     // radians, about 12 degrees
@@ -143,10 +155,13 @@
             // A toss's landing or a slam's ram: no swing, the hit lands the moment the body
             // arrives (all of a landing's hits at once)
             const landing = m.effect === 'landing' || m.effect === 'ram';
+            // A sweep's blows all land as the trunk does; the tree's own swing is addSweep's
+            const swept = !!scheduled && !!scheduled.swept;
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker && !landing ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             const blow = {
-                landing,
+                landing: landing || swept,
+                shift: scheduled && scheduled.flurry ? (scheduled.flurry - 2) * FLURRY_APART_PX : 0,
                 attackerId: m.attacker_id,
                 targetId: m.target_id,
                 dir,
@@ -157,9 +172,9 @@
                 spilled: m.effect === 'spilled',
                 wall: WALL_BREAKS[m.effect] || null,
                 floatText: m.float_text || null,
-                start: scheduled ? scheduled.start : landing ? landingAt : start,
+                start: swept ? landsAt(scheduled.start) : scheduled ? scheduled.start : landing ? landingAt : start,
                 // A throw: where the stone flies from, and how long it's in the air
-                stone: scheduled && scheduled.flight ? { from: scheduled.from, flight: scheduled.flight } : null,
+                stone: scheduled && scheduled.flight ? { from: scheduled.from, flight: scheduled.flight, color: scheduled.color } : null,
             };
             blows.push(blow);
             // When it lands, so what it set off can follow it (addEffects), and its sound with it
@@ -169,6 +184,26 @@
             if (!scheduled && !landing) start += STAGGER_MS;
         }
         return added;
+    }
+
+    // When a swing begun at `start` lands
+    function landsAt(start) {
+        return start + LUNGE_MS * CONTACT;
+    }
+
+    // Monster `attackerId`, standing at `from`, brings its trunk across `squares` ([x, y], the one
+    // in front of it first), whoever is there
+    function addSweep(attackerId, from, squares, start) {
+        squares.forEach(([x, y], i) => blows.push({
+            landing: i > 0,
+            attackerId: i === 0 ? attackerId : null,
+            targetId: null,
+            dir: { x: sign(squares[0][0] - from.x), y: sign(squares[0][1] - from.y) },
+            pos: { x, y },
+            damage: null,
+            wall: SWEEP_BREAK,
+            start: i === 0 ? start : landsAt(start),
+        }));
     }
 
     // Queue what items did, in message order: each right after the blow before it (or now),
@@ -245,7 +280,7 @@
     // stone (let go halfway through the lunge) gets there
     function contactTime(b) {
         if (b.landing) return b.start;
-        return b.start + LUNGE_MS * CONTACT + (b.stone ? b.stone.flight : 0);
+        return landsAt(b.start) + (b.stone ? b.stone.flight : 0);
     }
 
     // A thrown stone on its way: a small pebble arcing from the thrower to where it lands
@@ -257,9 +292,18 @@
         const z = toScreen(b.pos.x, b.pos.y);
         const x = Math.round(a.x + (z.x - a.x) * u + tile / 2);
         const y = Math.round(a.y + (z.y - a.y) * u + tile / 2 - Math.sin(Math.PI * u) * STONE_LIFT_PX);
-        ctx.fillStyle = STONE;
+        if (b.stone.color) {
+            ctx.fillStyle = b.stone.color;
+            ctx.save();
+            for (const behind of [1, 2, 3]) {
+                ctx.globalAlpha = 0.6 - behind * 0.15;
+                ctx.fillRect(x - 1 - Math.round((z.x - a.x) * behind * 0.05), y - 1 - Math.round((z.y - a.y) * behind * 0.05), 2, 2);
+            }
+            ctx.restore();
+        }
+        ctx.fillStyle = b.stone.color || STONE;
         ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = STONE_LIGHT;
+        ctx.fillStyle = b.stone.color ? SEED_LIGHT : STONE_LIGHT;
         ctx.fillRect(x - 1, y - 1, 1, 1);
     }
 
@@ -554,7 +598,7 @@
             ctx.textBaseline = 'bottom';
             const words = b.floatText || (b.crit ? `${b.damage}!` : `${b.damage}`);
             const color = b.spilled ? '#f4f8ff' : b.crit ? '#ffd23f' : b.wall ? b.wall.word : '#ffffff';
-            outlined(words, snap(x + tile / 2), snap(y + 4 - rise - headRise(b.targetId)), color);
+            outlined(words, snap(x + tile / 2 + (b.shift || 0)), snap(y + 4 - rise - headRise(b.targetId)), color);
             ctx.restore();
         }
 
@@ -674,5 +718,5 @@
         onBlow = fn;
     }
 
-    window.HitEffects = { holdUntil, add, addEffects, addLoot, addLevelUps, queueEnd, active, pose, shake, breaksWall, wallStanding, drawOverlays, drawText, whiteSprite, setOnBlow };
+    window.HitEffects = { holdUntil, add, addSweep, landsAt, addEffects, addLoot, addLevelUps, queueEnd, active, pose, shake, breaksWall, wallStanding, drawOverlays, drawText, whiteSprite, setOnBlow };
 })();
