@@ -1,0 +1,30 @@
+# The King's Garden: how it plays
+
+The rules of the second chapter, depths 4 to 6. How it looks, and what its four monsters are
+like, is in the [style guide](../art/style-guide.md). `game_config.toml` has no depth 4 yet, so
+today the Warchief's fall still ends the run.
+
+## Between the chapters
+
+Decided and built, December 2026. They start to matter once there's a depth below him:
+
+- **The stairs are where the boss is.** His depth has none until he falls; then they open on the
+  square he died on. Nobody gets past him, and nobody has to go looking for the way down.
+- **Everyone reaches the depth below a boss at full health,** the fallen too (they still lose the
+  XP toward their next level, as on every depth). So finishing his depth first is a choice: more
+  loot and gold, for a risk of falling but not of arriving hurt.
+
+- **The Warchief leaves three random items,** at a chest's odds, side by side round the stairs
+  (`item_drops = 3` on his object). Three for the party, not for each dwarf: whoever
+  steps on one first has it, as with any item.
+
+Decided, not built:
+
+- **More items are coming,** some of them top tier. None are picked yet.
+
+## Testing it
+
+The garden's depths are balanced with dwarves who really got there, not with new ones: the
+simulator keeps the winners of depth 3 and starts them on depth 4. See "The second chapter" in
+[balance.md](balance.md). They need saving again when new items are added, because
+they would arrive with some.

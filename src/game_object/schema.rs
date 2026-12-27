@@ -275,6 +275,14 @@ impl GameObjectSchema {
                 label: Some("Throws from this many squares (empty: melee only)".to_string()),
             },
             FieldSchema {
+                name: "item_drops".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Always drops this many items (empty: none)".to_string()),
+            },
+            FieldSchema {
                 name: "charge_reach".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

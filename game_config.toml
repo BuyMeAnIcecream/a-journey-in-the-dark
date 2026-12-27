@@ -1749,6 +1749,7 @@ xp = 10
 potion_drop_percent = 15
 heavy = true
 charge_reach = 4
+item_drops = 3
 [[game_objects.sprites]]
 x = 5
 y = 0

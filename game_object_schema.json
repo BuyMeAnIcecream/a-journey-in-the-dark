@@ -341,6 +341,16 @@
       "label": "Throws from this many squares (empty: melee only)"
     },
     {
+      "name": "item_drops",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Always drops this many items (empty: none)"
+    },
+    {
       "name": "charge_reach",
       "field_type": "Option<u32>",
       "optional": true,
