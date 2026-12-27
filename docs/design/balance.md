@@ -29,6 +29,8 @@ cargo run --release -- sim --csv runs.csv           # one row per run, for a spr
 cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
 cargo run --release -- sim --no-skills              # the bot never tosses or slams
 cargo run --release -- sim --config try.toml        # try numbers without editing the real file
+cargo run --release -- sim --save-winners w.jsonl   # keep the dwarves of every won run
+cargo run --release -- sim --from w.jsonl           # start with them, on the depth after
 ```
 
 The report gives:
@@ -61,6 +63,9 @@ The report gives:
      - an anvil: trade only for an item clearly worth more than what the anvil may take,
        judged by rarity and counting the stacks it may break
   6. the stairs
+
+  Below 60% health once a boss is dead, it picks up what he dropped and takes the stairs: the next depth
+  heals everyone.
 - **Items change how it fights:**
   - With the **smoking sleepers**, when a monster next to it isn't burning yet and is no
     faster than it, it steps away (if it isn't hurt), so the monster follows over the fire.
@@ -661,3 +666,54 @@ A drum is a gamble that costs more runs than it saves, for a little more gold. T
 looks at its health before it drums, so a careful player should do better than this. More
 `wardrum_monsters` means more gold and more risk; to make it pay better for the same risk,
 raise what monsters drop.
+
+## The second chapter, December 2026
+
+The garden's depths (4 to 6) are tested with the dwarves who really get there. `sim/` holds
+the bots who beat the Warchief, as they arrive on depth 4: health, level, stats, items, gold
+and skill, one party to a line.
+
+```bash
+cargo run --release -- sim --from sim/depth_4_solo.jsonl --config try.toml
+```
+
+Each saved party plays in turn, so two configs are tried by the same dwarves. The party's size
+comes from the file. The config needs the depth they're on, which `game_config.toml`
+doesn't have yet.
+
+They get there by the game's own rules (see [garden.md](garden.md)): the stairs open where the
+Warchief falls, and everyone arrives at full health, the fallen too. A bot below 60% health when
+he falls picks up what he dropped and goes straight down; a healthier one finishes his depth
+first. Most are hurt (they leave
+at 27% on average), so they come with gold they never spent. The averages:
+
+| Who arrives | Parties | Health | Level | Max health | Attack | Items | Gold |
+|---|---|---|---|---|---|---|---|
+| Solo | 474 | 100% | 6.5 | 160 | 15.5 | 15.3 | 63 |
+| Two dwarves | 281 | 100% | 7.3 | 166 | 16.3 | 10.6 each | 65 each |
+
+**Save them again whenever depths 1 to 3, the items or the dwarves change:**
+
+```bash
+cargo run --release -- sim --runs 5000 --save-winners sim/depth_4_solo.jsonl
+cargo run --release -- sim --runs 3000 --players 2 --save-winners sim/depth_4_pair.jsonl
+```
+
+A first look at how strong they are, on a stand-in depth 4: the Warchief's Hall again without
+him. The garden monsters only have placeholder stats and none of their special attacks yet, so
+this is where we start from, not a target.
+
+What the Warchief drops decides most of it. The garden's four, 1,500 runs each:
+
+| He drops | Who arrives | Get through | Health left |
+|---|---|---|---|
+| Nothing (measured first) | Solo | 70% (± 2) | 43% |
+| Three rare items | Solo | 92% (± 1) | 50% |
+| Three rare items | Two dwarves | 82% (± 2) | 41% |
+| **Three random items, at a chest's odds** | Solo | **81% (± 2)** | 48% |
+| **Three random items, at a chest's odds** | Two dwarves | **69% (± 2)** | 42% |
+
+The last two are in the config. Rares count for so much because only
+the canary, a spare life each, and the ace of spades are rare: with three of them a solo dwarf
+arrived with about two of both. The corrupt tree lands
+half of the killing blows and the werewolf about 30%.
