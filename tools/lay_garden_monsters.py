@@ -10,7 +10,8 @@ picture's bottom edge, so that is where its feet go: the tree's trunk trails off
            about to spit (2), the werewolf (2), the werewolf's attack (2)
     row 2  the hound: standing, bite, leap, growl (2 each)
 
-The game shows only the standing poses until the attacks are built.
+In the game each picture is a pose, in the order they're listed on the monster's object: standing,
+attacking, and for the hound running off and cornered (client/monster_attacks.js).
 
 Run from anywhere:
     python3 tools/lay_garden_monsters.py

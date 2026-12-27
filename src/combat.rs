@@ -29,7 +29,7 @@ pub struct Kill {
 /// order things happened, and the monsters that died.
 pub struct Fight<'a> {
     pub entities: &'a mut [Entity],
-    pub dungeon: &'a Dungeon,
+    pub dungeon: &'a mut Dungeon,
     pub registry: &'a GameObjectRegistry,
     pub consumables: &'a mut Vec<Consumable>,
     pub fires: &'a mut Vec<FireTile>,
@@ -42,7 +42,7 @@ pub struct Fight<'a> {
 impl<'a> Fight<'a> {
     pub fn new(
         entities: &'a mut [Entity],
-        dungeon: &'a Dungeon,
+        dungeon: &'a mut Dungeon,
         registry: &'a GameObjectRegistry,
         consumables: &'a mut Vec<Consumable>,
         fires: &'a mut Vec<FireTile>,
@@ -161,12 +161,39 @@ pub fn chop(f: &mut Fight, attacker: usize, target: usize, stacks: u32, damage_p
     true
 }
 
-/// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`)
+/// The corrupt tree at `idx` lifts its trunk over the squares it's about to hit
+pub fn sweep_warning(f: &mut Fight, idx: usize) {
+    let text = format!("{} heaves up its trunk. Mind the cracks.", f.name(idx));
+    f.effect("sweep_warning", text, idx, None, Some("Creak!"));
+}
+
+/// Its trunk came down and nobody was there. Only for the log.
+pub fn sweep_missed(f: &mut Fight, idx: usize) {
+    let text = format!("{} flattens some perfectly good paving.", f.name(idx));
+    f.effect("sweep_missed", text, idx, None, None);
+}
+
+/// The werewolf at `idx` works itself into a rage
+pub fn howl(f: &mut Fight, idx: usize) {
+    let text = format!("{} howls. Nobody has told it there's no moon down here.", f.name(idx));
+    f.effect("howl", text, idx, None, Some("Awoo!"));
+}
+
+/// The flower at `idx` put brambles in the way. Only for the log: they speak for themselves.
+pub fn brambles_grew(f: &mut Fight, idx: usize) {
+    let text = format!("{} puts up a fence. The thorny kind.", f.name(idx));
+    f.effect("brambles", text, idx, None, None);
+}
+
+/// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`), and forgets anything
+/// it had warned of
 pub fn stun(f: &mut Fight, t: usize) {
     if !f.entities[t].is_alive() {
         return;
     }
     f.entities[t].statuses.stunned = true;
+    // Whatever it was about to do, it can't remember
+    f.entities[t].warned = None;
     let text = format!("{} is stunned", f.name(t));
     f.effect("stun", text, t, None, Some("Stunned!"));
 }
@@ -541,7 +568,7 @@ pub fn stepped_onto(f: &mut Fight, i: usize) {
 }
 
 /// The end of a round, after the monsters: monsters standing in fire catch it, burning tiles
-/// burn down, and chills wear off a round.
+/// burn down, brambles wilt, and chills wear off a round.
 pub fn end_round(f: &mut Fight) {
     for i in 0..f.entities.len() {
         if f.entities[i].is_alive() {
@@ -550,6 +577,8 @@ pub fn end_round(f: &mut Fight) {
     }
     f.fires.iter_mut().for_each(|fire| fire.rounds = fire.rounds.saturating_sub(1));
     f.fires.retain(|fire| fire.rounds > 0);
+    f.dungeon.brambles.iter_mut().for_each(|b| b.rounds = b.rounds.saturating_sub(1));
+    f.dungeon.brambles.retain(|b| b.rounds > 0);
     for e in f.entities.iter_mut() {
         if let Some(c) = e.statuses.chill.as_mut() {
             c.rounds = c.rounds.saturating_sub(1);
@@ -603,7 +632,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     /// An item object with `effect` and `amount`, and any other numbers set by `more`
@@ -671,7 +700,7 @@ mod tests {
 
         /// Run `act` in a fight; returns its messages and kills
         fn fight(&mut self, act: impl FnOnce(&mut Fight)) -> (Vec<GameMessage>, Vec<Kill>) {
-            let mut f = Fight::new(&mut self.entities, &self.dungeon, &self.registry, &mut self.consumables, &mut self.fires);
+            let mut f = Fight::new(&mut self.entities, &mut self.dungeon, &self.registry, &mut self.consumables, &mut self.fires);
             act(&mut f);
             f.finish()
         }

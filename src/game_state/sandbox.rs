@@ -4,7 +4,7 @@
 //! kind of feature and chest, every monster, consumable and item in the config, that location's
 //! decor,
 //! a passage with a sealed alcove off each side of it, and each dwarf arrives with gold and
-//! items to spend. The monsters stand still to be looked at.
+//! items to spend. The monsters stand still to be looked at, until someone hurts one.
 //! The stairs lead on to the real depth 2.
 //!
 //! Everything shown comes from `game_config.toml`, in its order, so a new monster, item or
@@ -191,7 +191,7 @@ impl GameState {
                 _ => wall.clone(),
             }).collect())
             .collect();
-        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: WIDTH, height: HEIGHT, tiles, rooms: vec![ROOM], blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     /// Along the top: a vending machine, a gambling machine, a shrine, an anvil, a second

@@ -113,6 +113,12 @@
         return { at, p: [volume, .1, 60, .005, .05, .5, 4, 1, 0, 0, 0, 0, 0, 0, 0, .05, .1, 1, 0, 0, -150] };
     }
 
+    // The slap of a stick on a drum's hide: a short grainy thump dropping fast. It goes over a
+    // drum hit, whose deep part laptop and phone speakers can't play
+    function slap(at, volume = .7) {
+        return { at, p: [volume, .05, 200, 0, .02, .13, 2, 1, -6, 0, 0, 0, 0, .4, 0, .08, 0, 1, 0, 0, -1500] };
+    }
+
     // A pebble skittering off: a tiny bright click
     function pebble(at, freq) {
         return { at, p: [.35, .2, freq, 0, 0, .03, 4, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 800] };
@@ -167,6 +173,29 @@
             rustle(230, 1200),
             rustle(390, 800),
         ],
+        // A bramble hacked down: a blunt chop, then the canes springing apart
+        hack: [
+            { at: 0, p: [.7, .1, 260, 0, .015, .1, 2, 1, -9, 0, 0, 0, 0, .6, 0, .08, 0, 1, 0, 0, -2200] },
+            { at: 30, p: [.6, .1, 700, 0, .01, .06, 4, 1, -4, 0, 0, 0, 0, 2, 0, .04, 0, 1, 0, 0, 300] },
+            rustle(80, 700),
+            rustle(210, 1000),
+        ],
+        // Brambles coming up out of the paving: three rustles climbing
+        grow: [rustle(0, 500), rustle(90, 750), rustle(190, 1050)],
+        // The corrupt tree heaving up its trunk: old wood under strain
+        creak: [.6, .1, 70, .05, .25, .2, 2, 2, .8, 0, 0, 0, 0, .5, 0, .1, 0, .8, 0, 0, -1500],
+        // ...and bringing it down across the paving: a rush of air, then stone breaking
+        sweep: [
+            { at: 0, p: [1, .1, 160, 0, .04, .25, 2, 1, -6, 0, 0, 0, 0, .5, 0, .1, 0, 1, 0, 0, -1800] },
+            { at: 10, p: [1.2, .3, 80, 0, .1, .5, 4, 1, -1, 0, 0, 0, 0, 1, 0, .2, 0, .6, .05, 0, -900] },
+            pebble(170, 1900),
+            pebble(260, 2500),
+        ],
+        // The werewolf's howl: up, held, and falling away
+        howl: [
+            { at: 0, p: [.4, .03, 260, .08, .12, .1, 0, 1, 3] },
+            { at: 220, p: [.45, .03, 420, .04, .35, .5, 0, 1, -.35, 0, 0, 0, .13, 0, 0, 0, .06, .8, 0, .12] },
+        ],
         // A tuning fork in the garden: one soft, long note, two sines a hair apart so it wavers
         fork: [
             { at: 0, p: [.16, 0, 440, .03, .25, 1.6, 0, 1] },
@@ -175,9 +204,10 @@
         // A wardrum beaten: two heavy strokes, a quick third, then a low horn answering from
         // somewhere in the dark
         wardrum: [
-            drum(0, 1.3), drum(260, 1.3), drum(420, 1.5),
-            horn(73, 640, .5, .6, .4),       // D2
-            horn(110, 640, .5, .6, .25),     // A2
+            drum(0, 1.5), drum(260, 1.5), drum(420, 1.8),
+            slap(0), slap(260), slap(420, .8),
+            horn(73, 640, .5, .6, .55),      // D2
+            horn(110, 640, .5, .6, .4),      // A2
         ],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],

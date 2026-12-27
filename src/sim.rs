@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use crate::config::GameConfig;
-use crate::entity::{EntityController, Skill};
+use crate::entity::{EntityController, Skill, Warning};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
@@ -437,12 +437,13 @@ fn party_snapshot(g: &GameState, depth: u32, rounds: u32, kills: u32) -> DepthEn
 }
 
 /// Something that changes whenever a bot does anything at all (moves, opens, buys)
-fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize) {
+fn fingerprint(g: &GameState) -> (Vec<(usize, usize)>, usize, usize, usize, usize) {
     (
         g.entities.iter().map(|e| (e.x, e.y)).collect(),
         g.consumables.len(),
         g.chests.iter().filter(|c| c.is_open).count(),
         g.features.iter().filter(|f| f.spent).count(),
+        g.dungeon.brambles.len(),
     )
 }
 
@@ -530,6 +531,11 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
         .map(|e| (e.x, e.y, e.current_health))
         .collect();
 
+    // Out of the way of what a monster warned of
+    if let Some(step) = dodge(g, me) {
+        return Some(step);
+    }
+
     // Items that want the fight played a certain way
     if let Some(step) = kite(g, me, hurt).or_else(|| seek_crowd(g, me)) {
         return Some(step);
@@ -568,6 +574,11 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
         }
         if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
             return Some(step);
+        }
+        // Brambles in the way with no way round: cut through
+        let brambles: Vec<(usize, usize)> = g.dungeon.brambles.iter().map(|b| (b.x, b.y)).collect();
+        if let Some(cut) = paths.toward(&brambles, usize::MAX) {
+            return Some(cut);
         }
         // Can't reach the monster that keeps us in the fight: any legal step uses the turn
         return paths.any_step();
@@ -678,6 +689,23 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
         let s = (x.checked_add_signed(dx as isize)?, y.checked_add_signed(dy as isize)?);
         free(g, s.0, s.1).then_some((s, (dx, dy)))
     })
+}
+
+/// Step off a corrupt tree's marks, or away from a raging werewolf next to us, onto a square
+/// neither will hit. None if nothing is coming or there's nowhere to go: then we may as well swing.
+fn dodge(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
+    let hit_at = |x: usize, y: usize| g.entities.iter().filter(|e| e.is_alive()).any(|e| match &e.warned {
+        Some(Warning::Sweep { squares }) => squares.contains(&(x, y)),
+        Some(Warning::Rage) => e.x.abs_diff(x) + e.y.abs_diff(y) == 1,
+        None => false,
+    });
+    if !hit_at(me.x, me.y) {
+        return None;
+    }
+    free_steps(g, me.x, me.y)
+        .filter(|&((x, y), _)| !hit_at(x, y))
+        .min_by_key(|&((x, y), _)| monsters_around(g, x, y).count())
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
 }
 
 /// The smoking sleepers light the square you step off. With a monster next to us that isn't

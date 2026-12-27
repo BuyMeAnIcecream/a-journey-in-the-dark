@@ -22,10 +22,17 @@
 // dwarf (then an attack step, as usual). A goblin slinger's throw is an attack step from afar:
 // it leans into the throw like a lunge, and `flightMs` says how long the stone takes to get
 // there, so HitEffects can draw it flying and land the blow when it arrives.
+//
+// The King's Garden's monsters add a few more. A warning and growing brambles hold the monster
+// still for a beat, so you see it happen; a sweep is one attack step for every square it hits; a
+// werewolf's three blows come with no pause between them; and the hound runs off low and flat,
+// like a charge. `laid()` says what is still to play, for monster_attacks.js to draw by.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
     const ATTACK_MS = 240;       // as long as the HitEffects lunge
+    const WARN_MS = 520;         // a tree heaving up its trunk, a werewolf's howl
+    const GROW_MS = 360;         // brambles coming up
     const STUNNED_MS = 900;      // a stunned monster's lost action: the stars spin, then fly off
     const BASE_LIFT_PX = 5;      // how high a speed 1.0 monster hops
     // A skill's moves: how long they take (a base plus so much a square) and how high they go
@@ -49,16 +56,23 @@
         return STONE_BASE_MS + STONE_PER_SQUARE_MS * squaresBetween(from, to);
     }
 
+    // Steps run low and straight rather than hopped
+    function isRun(kind) {
+        return kind === 'charge' || kind === 'run';
+    }
+
     // Steps that carry the pawn to `to`; the others (an attack, a throw, a lost turn) leave it put
     function moves(s) {
-        return s.kind === 'move' || s.kind === 'charge';
+        return s.kind === 'move' || isRun(s.kind);
     }
 
     // How long a phase step lasts: a throw lasts until its stone lands
     function stepMs(kind, from, to, t) {
         if (kind === 'move') return t.hop;
-        if (kind === 'charge') return CHARGE.baseMs + CHARGE.perSquareMs * squaresBetween(from, to);
+        if (isRun(kind)) return CHARGE.baseMs + CHARGE.perSquareMs * squaresBetween(from, to);
         if (kind === 'stunned') return STUNNED_MS;
+        if (kind === 'warn') return WARN_MS;
+        if (kind === 'grow') return GROW_MS;
         if (kind === 'shoot') return ATTACK_MS / 2 + flightMs(from, to);
         return ATTACK_MS;
     }
@@ -133,7 +147,8 @@
     // where the last ones ended. With `withinMs`, each monster's actions are sped up to end
     // within that long, so they finish before the next phase arrives (exploring, a phase comes
     // with every step you take). Returns, for each attack or throw step in order,
-    // { step, start, from } (and a throw's `flight`) so its blow can be played at the right moment.
+    // { step, start, from } (and a throw's `flight`, or which blow of a `flurry` it is, from 1)
+    // so its blow can be played at the right moment.
     function play(steps, startAt = now(), withinMs = null, afterLead = false) {
         if (!afterLead) tracks = new Map();
         const added = new Map();  // entityId -> the steps laid out here
@@ -142,12 +157,16 @@
             const t = timing(step.speed);
             const track = trackFor(step.entity_id);
             const prev = track[track.length - 1];
-            const start = prev ? Math.max(prev.end + t.pause, startAt) : startAt;
+            // Blows of one action follow each other at once: a flurry
+            const flurry = !!prev && step.kind === 'attack' && prev.kind === 'attack' && prev.step.action_index === step.action_index
+                && added.has(step.entity_id);
+            if (flurry) prev.flurry = prev.flurry || 1;
+            const start = prev ? Math.max(prev.end + (flurry ? 0 : t.pause), startAt) : startAt;
             const from = { x: step.from[0], y: step.from[1] };
             const to = { x: step.to[0], y: step.to[1] };
             const end = start + stepMs(step.kind, from, to, t);
-            const charge = step.kind === 'charge';
-            const laid = { kind: step.kind, from, to, start, end, lift: charge ? 0 : t.lift, heavy: t.heavy && !charge, step };
+            const run = isRun(step.kind);
+            const laid = { kind: step.kind, from, to, start, end, lift: run ? 0 : t.lift, heavy: t.heavy && !run, step, flurry: flurry ? prev.flurry + 1 : 0 };
             track.push(laid);
             if (!added.has(step.entity_id)) added.set(step.entity_id, []);
             added.get(step.entity_id).push(laid);
@@ -163,7 +182,7 @@
         }
         for (const laid of added.values()) {
             for (const s of laid) {
-                if (s.kind === 'attack') attacks.push({ step: s.step, start: s.start, from: s.from });
+                if (s.kind === 'attack' || s.kind === 'sweep') attacks.push({ step: s.step, start: s.start, from: s.from, flurry: s.flurry });
                 if (s.kind === 'shoot') attacks.push({ step: s.step, start: s.start, from: s.from, flight: flightMs(s.from, s.to) });
             }
         }
@@ -219,6 +238,12 @@
         return s ? { start: s.start, end: s.end } : null;
     }
 
+    // The steps laid out for this character that haven't been dropped yet, each { kind, start, end,
+    // step, flurry }
+    function laid(entityId) {
+        return tracks.get(entityId) || [];
+    }
+
     // True while any step is still to play (and drops the finished ones)
     function active(t = now()) {
         for (const [id, track] of tracks) {
@@ -247,5 +272,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, timing, skippedTurn };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, timing, skippedTurn, laid };
 })();
