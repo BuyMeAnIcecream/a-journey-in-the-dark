@@ -14,10 +14,13 @@ use crate::ai::{process_ai_turns, stand_still, MonsterStep, AGGRO_RANGE, WAKE_RA
 use crate::items::{self, Effect, FireTile};
 use crate::config::{GameConfig, LevelConfig, Location, PartyScaling, Progression, RoomFeatures, Skills};
 
+mod away;
 mod features;
 mod idle;
 mod sandbox;
 mod skills;
+
+pub use away::{GoneForGood, RejoinWaits, WaitingRun};
 
 /// Player names: dwarves from the list in the Old Norse Völuspá. Each player gets a random
 /// one that nobody else in the game has.
@@ -89,8 +92,9 @@ pub struct GameState {
     /// in a fight, the monsters get a round once this reaches the number of active dwarves.
     pub free_moves: usize,
     pub current_turn: u32,
-    /// A party wipe was seen and a restart is scheduled
-    pub restart_pending: bool,
+    /// Which of a depth's `beyond` lines this run would end on. One further each run, from a
+    /// random one, so a new game doesn't always open with the same joke.
+    beyond_line: usize,
     /// Bumped whenever a new map is generated (a new depth, or starting over)
     pub map_version: u32,
     /// Bumped whenever a square of this map changes (a wall punched through). Clients get the
@@ -102,8 +106,11 @@ pub struct GameState {
     pub capacity: usize,
     /// Rejoin token -> player ID
     pub sessions: HashMap<String, String>,
-    /// Players whose connection dropped; kept for a while so they can rejoin
-    pub away: HashSet<String>,
+    /// Players whose connection dropped, and since when; kept for a while so they can rejoin.
+    /// See `away`.
+    pub away: HashMap<String, std::time::Instant>,
+    /// How long they are kept
+    pub rejoin_waits: RejoinWaits,
     /// Players who went quiet in a fight and whom the others chose to stop waiting for, until
     /// they do something. See `idle`.
     pub skipped: HashSet<String>,
@@ -209,13 +216,14 @@ impl GameState {
             fight_actions_left: HashMap::new(),
             free_moves: 0,
             current_turn: 1,
-            restart_pending: false,
+            beyond_line: rand::random::<u16>() as usize,
             map_version: 1,
             map_edits: 0,
             map_broadcast: (1, 0),
             capacity: usize::MAX,
             sessions: HashMap::new(),
-            away: HashSet::new(),
+            away: HashMap::new(),
+            rejoin_waits: RejoinWaits::default(),
             skipped: HashSet::new(),
             held_up_since: HashMap::new(),
             connection_epoch: HashMap::new(),
@@ -294,6 +302,17 @@ impl GameState {
         self.level_config(self.level).and_then(|l| l.name.clone())
     }
 
+    /// What a party that has fallen here didn't get to see, for the death screen; None while
+    /// anyone is standing, or if the boss went down with them. The next run picks the next line,
+    /// so falling on the same depth again doesn't tell you the same thing.
+    pub fn beyond(&self) -> Option<String> {
+        if !self.are_all_players_dead() || self.victory {
+            return None;
+        }
+        let lines = &self.level_config(self.level)?.beyond;
+        lines.get(self.beyond_line % lines.len().max(1)).cloned()
+    }
+
     /// Apply one command from `player_id` and return what happened, for everyone's log. A
     /// monster that pulls a dwarf into a fight gets a "!" over it, so the player sees why their
     /// dwarf stopped walking, and at what.
@@ -317,17 +336,19 @@ impl GameState {
             InviteFriend => return self.invite_friend(player_id),
             _ => {}
         }
-        // After a win the game waits for someone to play again; nothing else does anything
-        if self.victory {
-            if *cmd == PlayAgain {
-                self.new_run();
-                return vec![GameMessage::level_event("A new journey into the dark begins.".to_string())];
+        // Once the run is over, won or lost, the game waits for someone to play again; nothing
+        // else does anything
+        if self.victory || self.are_all_players_dead() {
+            if *cmd != PlayAgain {
+                return Vec::new();
             }
-            return Vec::new();
-        }
-        // While everyone is dead the server has a restart scheduled; ignore commands until then
-        if self.are_all_players_dead() {
-            return Vec::new();
+            let text = if self.victory {
+                "A new journey into the dark begins."
+            } else {
+                "Everyone fell. The journey starts over from depth 1."
+            };
+            self.new_run();
+            return vec![GameMessage::level_event(text.to_string())];
         }
         // A held key's step or wait that reaches us after a fight began (a monster wandered
         // close, or the step before it walked in) would otherwise be taken as the dwarf's fight move
@@ -386,6 +407,9 @@ impl GameState {
             true
         } else if let Some(secret) = self.dungeon.secret_at(x, y) {
             messages.push(self.punch_through(idx, secret));
+            true
+        } else if let Some(bramble) = self.dungeon.brambles.iter().position(|b| (b.x, b.y) == (x, y)) {
+            messages.push(self.cut_bramble(idx, bramble));
             true
         } else {
             self.move_entity(idx, dx, dy);
@@ -490,14 +514,27 @@ impl GameState {
             AlcoveFind::Nothing => {}
         }
         let name = self.entities[idx].display_name(&self.object_registry);
-        let id = self.entities[idx].id.clone();
         let (effect, word, news) = match self.location().crack_effect.as_str() {
             "snip" => ("snip", "SNIP", format!("{name} cuts through a hollow bush. Call it topiary.")),
             _ => ("crumble", "CRUNCH", format!("{name} punches through a cracked wall. Who needs doors?")),
         };
-        let mut message = GameMessage::effect(effect, news, name.clone(), id.clone(), [room.wall.0, room.wall.1]);
-        // It plays as the dwarf's blow, lunge and all, landing on the wall. Nobody is on the
-        // receiving end, so nobody flinches.
+        self.blow_on_scenery(idx, effect, word, news, room.wall)
+    }
+
+    /// Player `idx` cuts down bramble `i`. Anyone can walk there from now on.
+    fn cut_bramble(&mut self, idx: usize, i: usize) -> GameMessage {
+        let bramble = self.dungeon.brambles.remove(i);
+        let news = format!("{} hacks down a bramble. Gardening, dwarf style.", self.entities[idx].display_name(&self.object_registry));
+        self.blow_on_scenery(idx, "hack", "HACK", news, (bramble.x, bramble.y))
+    }
+
+    /// Player `idx` hits something at `at` that isn't anyone (a cracked wall, a bramble). It plays
+    /// as the dwarf's blow, lunge and all, landing there with `word`. Nobody is on the receiving
+    /// end, so nobody flinches.
+    fn blow_on_scenery(&self, idx: usize, effect: &str, word: &str, news: String, at: (usize, usize)) -> GameMessage {
+        let name = self.entities[idx].display_name(&self.object_registry);
+        let id = self.entities[idx].id.clone();
+        let mut message = GameMessage::effect(effect, news, name.clone(), id.clone(), [at.0, at.1]);
         (message.attacker, message.attacker_id) = (Some(name), Some(id));
         (message.target, message.target_id) = (None, None);
         message.float_text = Some(word.into());
@@ -510,7 +547,7 @@ impl GameState {
     fn player_attacks(&mut self, idx: usize, target: usize) -> Vec<GameMessage> {
         let dropped_from = self.consumables.len();
         let gold_percent = self.gold_percent();
-        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        let mut fight = Fight::new(&mut self.entities, &mut self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         fight.gold_percent = gold_percent;
         combat::melee(&mut fight, idx, target);
         let (mut messages, kills) = fight.finish();
@@ -639,7 +676,7 @@ impl GameState {
     fn active_players(&self) -> Vec<String> {
         self.entities.iter()
             .filter(|e| e.controller == EntityController::Player && e.is_alive()
-                && !self.away.contains(&e.id) && !self.skipped.contains(&e.id))
+                && !self.away.contains_key(&e.id) && !self.skipped.contains(&e.id))
             .map(|e| e.id.clone())
             .collect()
     }
@@ -674,7 +711,7 @@ impl GameState {
         let dropped_from = self.consumables.len();
         let on_show = self.monsters_on_show;
         let gold_percent = self.gold_percent();
-        let mut fight = Fight::new(&mut self.entities, &self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
+        let mut fight = Fight::new(&mut self.entities, &mut self.dungeon, &self.object_registry, &mut self.consumables, &mut self.fires);
         fight.gold_percent = gold_percent;
         // Burns and bleeds tick before the monsters move, so one may die before it swings
         combat::tick_statuses(&mut fight);
@@ -792,8 +829,8 @@ impl GameState {
     }
 
     /// Start the run over: depth 1, a new dungeon, every player back at full health with no
-    /// gold and at level 1. Names and sprites stay. Used after a party wipe and to play again
-    /// after a win.
+    /// gold and at level 1. Names and sprites stay. Used to play again after a win or a party
+    /// wipe, and when a friend joins a party that has fallen.
     pub fn new_run(&mut self) {
         let fresh: Vec<Entity> = self.entities.iter()
             .filter(|e| e.controller == EntityController::Player)
@@ -808,6 +845,7 @@ impl GameState {
         self.victory = false;
         self.descended_by = None;
         self.run = RunStats::default();
+        self.beyond_line += 1;
         self.build_level(fresh);
     }
 
@@ -839,7 +877,6 @@ impl GameState {
     /// Replace the map with a new one for `self.level` and put `players` on it, side by side
     /// at the start. Clears everything from the old map and starts the turn count over.
     fn build_level(&mut self, players: Vec<Entity>) {
-        self.restart_pending = false;
         self.turn_phase = TurnPhase::PlayerPhase;
         self.players_acted_this_turn.clear();
         self.held_up_since.clear();
@@ -1040,7 +1077,8 @@ impl GameState {
     /// name and a sprite nobody else in the game has. Returns its index, or None if the config
     /// has no "player" object.
     pub fn add_player(&mut self, player_id: String) -> Option<usize> {
-        let mut player = self.new_player_entity(player_id)?;
+        let mut player = self.new_player_entity(player_id.clone())?;
+        let party_fell = self.are_all_players_dead();
         let players: Vec<&Entity> = self.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
         let near = players.iter()
             .find(|e| e.is_alive())
@@ -1053,7 +1091,12 @@ impl GameState {
         player.name = Some(pick_dwarf_name(&taken_names));
         player.variant = pick_variant(sprites, &taken_variants);
         self.entities.push(player);
-        let index = self.entities.len() - 1;
+        // A friend who opens the link while the others look at the death screen came to play:
+        // start over together, rather than leave them alone on a depth the party couldn't manage
+        if party_fell {
+            self.new_run();
+        }
+        let index = self.entities.iter().position(|e| e.id == player_id)?;
         if self.sandbox {
             self.equip_for_sandbox(index);
         }
@@ -1067,6 +1110,7 @@ impl GameState {
     pub fn remove_player(&mut self, player_id: &str) -> Option<(String, Vec<GameMessage>)> {
         let idx = self.entities.iter().position(|e| e.id == player_id && e.controller == EntityController::Player)?;
         let name = self.entities[idx].display_name(&self.object_registry);
+        let was_playing = self.someone_is_playing();
         self.entities.remove(idx);
         self.players_acted_this_turn.remove(player_id);
         self.fight_actions_left.remove(player_id);
@@ -1076,6 +1120,7 @@ impl GameState {
         self.sessions.retain(|_, pid| pid != player_id);
         self.connection_epoch.remove(player_id);
         self.kickers.remove(player_id);
+        self.restart_waits_if_changed(was_playing);
         Some((name, self.advance_turn_if_ready()))
     }
 
@@ -1108,6 +1153,7 @@ impl GameState {
     /// back (even if another connection holds it: the newest connection wins). Otherwise a
     /// new character is created, if the game has room.
     pub fn join(&mut self, token: &str) -> Result<JoinOutcome, JoinError> {
+        let was_playing = self.someone_is_playing();
         if let Some(player_id) = self.sessions.get(token).cloned() {
             if self.entities.iter().any(|e| e.id == player_id) {
                 self.away.remove(&player_id);
@@ -1115,7 +1161,9 @@ impl GameState {
                 self.held_up_since.remove(&player_id);
                 let epoch = self.connection_epoch.entry(player_id.clone()).or_insert(0);
                 *epoch += 1;
-                return Ok(JoinOutcome::Rejoined { player_id, epoch: *epoch });
+                let epoch = *epoch;
+                self.restart_waits_if_changed(was_playing);
+                return Ok(JoinOutcome::Rejoined { player_id, epoch });
             }
             self.sessions.remove(token);
         }
@@ -1128,6 +1176,7 @@ impl GameState {
         self.add_player(player_id.clone());
         self.sessions.insert(token.to_string(), player_id.clone());
         self.connection_epoch.insert(player_id.clone(), 1);
+        self.restart_waits_if_changed(was_playing);
         Ok(JoinOutcome::New { player_id, epoch: 1 })
     }
 
@@ -1145,17 +1194,11 @@ impl GameState {
             return None;
         }
         let name = self.entities.iter().find(|e| e.id == player_id)?.display_name(&self.object_registry);
-        self.away.insert(player_id.to_string());
+        let was_playing = self.someone_is_playing();
+        self.away.insert(player_id.to_string(), std::time::Instant::now());
+        self.restart_waits_if_changed(was_playing);
         self.kickers.remove(player_id);
         Some((name, self.advance_turn_if_ready()))
-    }
-
-    /// The rejoin window ran out: remove the player if they are still away on that connection.
-    pub fn expire_if_away(&mut self, player_id: &str, epoch: u64) -> Option<(String, Vec<GameMessage>)> {
-        if !self.away.contains(player_id) || self.connection_epoch.get(player_id) != Some(&epoch) {
-            return None;
-        }
-        self.remove_player(player_id)
     }
 
     /// Move entity `idx` one square by (dx, dy) if the square is floor and nobody living stands
@@ -1181,7 +1224,7 @@ mod tests {
     use super::*;
     use crate::message::PlayerCommand;
     use crate::feature::{FeatureKind, OfferItem};
-    use crate::entity::Skill;
+    use crate::entity::{Skill, Warning};
     use crate::ai::StepKind;
 
     #[test]
@@ -1471,7 +1514,7 @@ mod tests {
         let tiles = (0..h)
             .map(|y| (0..w).map(|x| Tile::new(x > 0 && y > 0 && x < w - 1 && y < h - 1, 0, 0)).collect())
             .collect();
-        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() };
+        g.dungeon = Dungeon { width: w, height: h, tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() };
         g.entities.retain(|e| e.controller == EntityController::Player);
         g.chests.clear();
         g.consumables.clear();
@@ -2018,10 +2061,10 @@ mod tests {
         let JoinOutcome::New { player_id, epoch } = g.join("token-aaaaaaaaaaaaaaaa").unwrap() else { panic!() };
         let name = g.entities.iter().find(|e| e.id == player_id).unwrap().name.clone();
         g.connection_lost(&player_id, epoch).expect("was connected");
-        assert!(g.away.contains(&player_id));
+        assert!(g.away.contains_key(&player_id));
         let again = g.join("token-aaaaaaaaaaaaaaaa").unwrap();
         assert_eq!(again, JoinOutcome::Rejoined { player_id: player_id.clone(), epoch: 2 });
-        assert!(!g.away.contains(&player_id));
+        assert!(!g.away.contains_key(&player_id));
         assert_eq!(g.player_count(), 1);
         assert_eq!(g.entities.iter().find(|e| e.id == player_id).unwrap().name, name, "same dwarf after rejoining");
     }
@@ -2052,13 +2095,124 @@ mod tests {
         // While b is away, a's moves alone end each turn
         g.handle_command(&cmd("move_up"), &a);
         assert_eq!(g.current_turn, turn + 2);
-        // b's slot and character are kept until the grace period ends
+        // b's slot and character are kept until the wait for them is over
         assert_eq!(g.player_count(), 2);
         let b_name = g.entities.iter().find(|e| e.id == b).unwrap().name.clone().unwrap();
-        let (name, _) = g.expire_if_away(&b, eb).expect("still away");
-        assert_eq!(name, b_name);
+        assert!(g.give_up_on_away().is_empty(), "b only just left");
+        gone_for(&mut g, &b, 10);
+        let gone = g.give_up_on_away();
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].name, b_name);
         assert_eq!(g.player_count(), 1);
         assert!(g.sessions.values().all(|pid| pid != &b));
+    }
+
+    /// `player_id`'s connection dropped this many minutes ago
+    fn gone_for(g: &mut GameState, player_id: &str, minutes: u64) {
+        let since = std::time::Instant::now() - std::time::Duration::from_secs(minutes * 60);
+        g.away.insert(player_id.to_string(), since);
+    }
+
+    /// Two dwarves, both connected: their IDs and connections
+    fn two_friends(g: &mut GameState) -> [(String, u64); 2] {
+        ["friend-token-aaaaaaaa", "friend-token-bbbbbbbb"].map(|token| {
+            let JoinOutcome::New { player_id, epoch } = g.join(token).unwrap() else { panic!() };
+            (player_id, epoch)
+        })
+    }
+
+    #[test]
+    fn a_solo_run_waits_an_hour_for_you() {
+        let mut g = game();
+        let JoinOutcome::New { player_id, epoch } = g.join("solo-token-aaaaaaaaaa").unwrap() else { panic!() };
+        g.connection_lost(&player_id, epoch);
+        gone_for(&mut g, &player_id, 59);
+        assert!(g.give_up_on_away().is_empty(), "a lesson later the dwarf is still there");
+        gone_for(&mut g, &player_id, 60);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert_eq!(g.player_count(), 0);
+    }
+
+    #[test]
+    fn a_friend_who_plays_on_waits_ten_minutes_for_you() {
+        let mut g = game();
+        let [_, (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        assert!(g.give_up_on_away().is_empty());
+        gone_for(&mut g, &b, 10);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert_eq!(g.player_count(), 1, "the friend plays on, with a seat free");
+    }
+
+    #[test]
+    fn the_start_screen_offers_the_run_you_left() {
+        let mut g = game();
+        let [(a, ea), (b, _)] = two_friends(&mut g);
+        g.connection_lost(&a, ea);
+        g.level = 2;
+        let name = g.entities.iter().find(|e| e.id == a).unwrap().name.clone().unwrap();
+        let run = |fallen| Some(WaitingRun { name: name.clone(), depth: 2, fallen });
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), run(false));
+        assert_eq!(g.waiting_run("someone-else-aaaaaaaa"), None, "nobody else hears about it");
+
+        g.entities.iter_mut().find(|e| e.id == a).unwrap().current_health = 0;
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), run(true), "the friend fights on");
+        g.entities.iter_mut().find(|e| e.id == b).unwrap().current_health = 0;
+        assert_eq!(g.waiting_run("friend-token-aaaaaaaa"), None, "nothing to go back to");
+    }
+
+    #[test]
+    fn dying_while_your_friend_is_away_does_not_strand_you() {
+        let mut g = game();
+        let [(a, _), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 1);
+        g.entities.iter_mut().find(|e| e.id == a).unwrap().current_health = 0;
+        assert!(g.give_up_on_away().is_empty(), "b may still come back and fight on");
+        assert!(g.time_left_for_away().unwrap().as_secs() <= 60);
+        gone_for(&mut g, &b, 2);
+        assert_eq!(g.give_up_on_away().len(), 1);
+        assert!(g.are_all_players_dead(), "a can play again");
+    }
+
+    #[test]
+    fn when_your_friend_drops_out_too_the_run_waits_an_hour_for_both() {
+        let mut g = game();
+        let [(a, ea), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        g.connection_lost(&a, ea);
+        assert!(g.away[&b].elapsed().as_secs() < 60, "the hour starts when the last one goes");
+        gone_for(&mut g, &a, 59);
+        gone_for(&mut g, &b, 59);
+        assert!(g.give_up_on_away().is_empty());
+    }
+
+    #[test]
+    fn the_first_one_back_does_not_cost_their_friend_a_dwarf() {
+        let mut g = game();
+        let [(a, ea), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&a, ea);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &a, 45);
+        gone_for(&mut g, &b, 45);
+        g.join("friend-token-aaaaaaaa").unwrap();
+        assert!(g.give_up_on_away().is_empty(), "b gets ten minutes from now");
+        gone_for(&mut g, &b, 10);
+        assert_eq!(g.give_up_on_away().len(), 1);
+    }
+
+    #[test]
+    fn a_friend_who_leaves_on_purpose_leaves_you_the_full_hour() {
+        let mut g = game();
+        let [(a, _), (b, eb)] = two_friends(&mut g);
+        g.connection_lost(&b, eb);
+        gone_for(&mut g, &b, 9);
+        g.handle_command(&cmd("leave"), &a);
+        assert!(g.away[&b].elapsed().as_secs() < 60);
+        gone_for(&mut g, &b, 59);
+        assert!(g.give_up_on_away().is_empty());
     }
 
     /// Two dwarves in a fight, "a" having moved and "b" having held up the round for `secs`
@@ -2163,7 +2317,7 @@ mod tests {
         let messages = g.handle_command(&cmd("leave"), &player_id);
         assert!(messages.iter().any(|m| m.text.ends_with("left the game.")));
         assert_eq!(g.player_count(), 0);
-        assert!(matches!(g.join("someone-else-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "no grace period holds the seat");
+        assert!(matches!(g.join("someone-else-aaaaaaaa"), Ok(JoinOutcome::New { .. })), "no wait holds the seat");
     }
 
     #[test]
@@ -2221,8 +2375,7 @@ mod tests {
         // Same token connects again (e.g. after a laptop wakes, before the old socket is noticed)
         let JoinOutcome::Rejoined { epoch: new, .. } = g.join("cccccccccccccccccccc").unwrap() else { panic!() };
         assert!(g.connection_lost(&player_id, old).is_none(), "the old connection closing changes nothing");
-        assert!(!g.away.contains(&player_id));
-        assert!(g.expire_if_away(&player_id, old).is_none());
+        assert!(!g.away.contains_key(&player_id));
         assert!(g.connection_lost(&player_id, new).is_some());
     }
 
@@ -2239,10 +2392,8 @@ mod tests {
             e.current_health = 0;
         }
         assert!(g.are_all_players_dead());
-        g.restart_pending = true;
         for _ in 0..20 {
             g.new_run();
-            assert!(!g.restart_pending);
             assert!(!g.are_all_players_dead());
             let players: Vec<_> = g.entities.iter().filter(|e| e.controller == EntityController::Player).collect();
             assert_eq!(players.iter().map(|p| p.name.clone().unwrap()).collect::<Vec<_>>(), names);
@@ -3372,20 +3523,82 @@ mod tests {
         assert_eq!(g.level, 2);
     }
 
-    #[test]
-    fn a_wipe_starts_the_run_over_from_level_1() {
+    /// A lone dwarf, "a", who fell on depth 2 with 12 gold
+    fn fallen_on_depth_2() -> GameState {
         let mut g = levelled_game();
         g.add_player("a".into());
         stand_on_stairs(&mut g, "a");
         g.handle_command(&confirm_stairs(), "a");
-        g.entities.iter_mut().find(|e| e.id == "a").unwrap().gold = 12;
-        g.entities.iter_mut().find(|e| e.id == "a").unwrap().current_health = 0;
-        g.new_run();
+        player_mut(&mut g, "a").gold = 12;
+        player_mut(&mut g, "a").current_health = 0;
+        g
+    }
+
+    #[test]
+    fn after_everyone_falls_the_game_waits_until_someone_plays_again() {
+        let mut g = fallen_on_depth_2();
+        for other in ["move_up", "wait", "confirm_stairs"] {
+            assert!(g.handle_command(&cmd(other), "a").is_empty());
+        }
+        assert_eq!(g.level, 2, "the death screen stays until its button is pressed");
+
+        let messages = g.handle_command(&cmd("play_again"), "a");
+        assert!(messages.iter().any(|m| m.text.starts_with("Everyone fell")));
         assert_eq!(g.level, 1);
+        assert_eq!(g.run, RunStats::default());
         assert_eq!(g.descended_by, None);
         let a = player(&g, "a");
         assert_eq!((a.gold, a.current_health), (0, a.max_health));
         assert!(g.stairs_position.is_some());
+    }
+
+    #[test]
+    fn a_fallen_dwarf_cannot_start_over_while_a_friend_still_fights() {
+        let mut g = fallen_on_depth_2();
+        player_mut(&mut g, "a").current_health = 1;
+        g.add_player("b".into());
+        player_mut(&mut g, "a").current_health = 0;
+        g.handle_command(&cmd("play_again"), "a");
+        assert_eq!(g.level, 2);
+        assert_eq!(g.beyond(), None, "the party may still get there");
+    }
+
+    #[test]
+    fn a_party_that_falls_with_the_boss_has_won() {
+        let mut g = fallen_on_depth_2();
+        g.victory = true;
+        assert_eq!(g.beyond(), None, "nothing was left to see");
+        let messages = g.handle_command(&cmd("play_again"), "a");
+        assert_eq!(messages[0].text, "A new journey into the dark begins.");
+    }
+
+    #[test]
+    fn a_friend_who_joins_a_fallen_party_starts_a_new_run_with_them() {
+        let mut g = fallen_on_depth_2();
+        let index = g.add_player("b".into()).unwrap();
+        assert_eq!(g.entities[index].id, "b");
+        assert_eq!(g.level, 1);
+        assert!(player(&g, "a").is_alive() && player(&g, "b").is_alive());
+    }
+
+    #[test]
+    fn falling_on_the_same_depth_again_says_something_else_you_missed() {
+        let mut g = levelled_game();
+        g.add_player("a".into());
+        for depth in 1..=g.final_level() {
+            let mut said = Vec::new();
+            for _run in 0..2 {
+                while g.level < depth {
+                    stand_on_stairs(&mut g, "a");
+                    g.handle_command(&confirm_stairs(), "a");
+                }
+                assert_eq!(g.beyond(), None, "nothing is given away while the dwarf stands");
+                player_mut(&mut g, "a").current_health = 0;
+                said.push(g.beyond().expect("a line for this depth"));
+                g.handle_command(&cmd("play_again"), "a");
+            }
+            assert_ne!(said[0], said[1], "depth {depth}");
+        }
     }
 
     #[test]
@@ -4132,5 +4345,217 @@ mod tests {
             assert!(!chopped(&g.handle_command(&cmd("wait"), "a")));
         }
         assert!(player(&g, "a").statuses.bleed.is_none());
+    }
+
+    // --- The King's Garden's monsters (see ai/special.rs) ---
+
+    /// The hall with dwarf "a" at (5, 2) and a garden monster in it
+    fn garden_fight(object: &str, x: usize, y: usize) -> GameState {
+        let mut g = game();
+        g.add_player("a".into());
+        hall(&mut g, &[("a", 5, 2)]);
+        foe(&mut g, "m", object, x, y, 6);
+        g.entities.last_mut().unwrap().speed = Entity::from_object(
+            g.object_registry.get_object(object).unwrap(), "x".into(), 0, 0, EntityController::AI).speed;
+        g
+    }
+
+    fn set_health(g: &mut GameState, id: &str, health: u32) {
+        let e = g.entities.iter_mut().find(|e| e.id == id).unwrap();
+        (e.max_health, e.current_health) = (health, health);
+    }
+
+    fn kinds(g: &GameState) -> Vec<StepKind> {
+        g.monster_steps.iter().filter(|s| s.entity_id == "m").map(|s| s.kind).collect()
+    }
+
+    /// The monster steps of one round in which "a" does `action`
+    fn round(g: &mut GameState, action: &str) -> Vec<StepKind> {
+        g.monster_steps.clear();
+        g.handle_command(&cmd(action), "a");
+        kinds(g)
+    }
+
+    #[test]
+    fn a_corrupt_tree_marks_the_dwarfs_square_and_the_one_on_each_side_before_it_swings() {
+        let mut g = garden_fight("corrupt_tree", 6, 2);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert!(!hurt(&g, "a"), "a warning hurts nobody");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Sweep { squares: vec![(5, 2), (5, 3), (5, 1)] }));
+    }
+
+    #[test]
+    fn a_corrupt_trees_trunk_hits_everyone_on_the_marks_the_very_next_round() {
+        let mut g = garden_fight("corrupt_tree", 6, 2);
+        g.add_player("b".into());
+        g.entities.retain(|e| e.id == "a" || e.id == "b" || e.id == "m");
+        let b = g.living_player("b").unwrap();
+        (g.entities[b].x, g.entities[b].y) = (5, 3);
+        g.handle_command(&cmd("wait"), "a");
+        g.handle_command(&cmd("wait"), "b");
+        assert!(entity(&g, "m").warned.is_some());
+        g.monster_steps.clear();
+        g.handle_command(&cmd("wait"), "a");
+        g.handle_command(&cmd("wait"), "b");
+        assert_eq!(kinds(&g), [StepKind::Sweep], "slow as it is, it never keeps them waiting");
+        assert!(hurt(&g, "a") && hurt(&g, "b"));
+        assert!(entity(&g, "m").warned.is_none());
+    }
+
+    #[test]
+    fn a_dwarf_who_steps_off_the_marks_is_missed() {
+        let mut g = garden_fight("corrupt_tree", 6, 2);
+        round(&mut g, "wait");
+        assert_eq!(round(&mut g, "move_left"), [StepKind::Sweep], "the trunk comes down all the same");
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_corrupt_trees_sweep_hits_twice_as_hard_as_its_plain_blow() {
+        let mut g = garden_fight("corrupt_tree", 6, 2);
+        set_health(&mut g, "a", 1000);
+        let tree = g.entities.last_mut().unwrap();
+        (tree.attack, tree.attack_spread_percent, tree.crit_chance_percent, tree.speed) = (20, 0, 0, 100);
+        let mut lost = Vec::new();
+        for _ in 0..5 {
+            let before = player(&g, "a").current_health;
+            g.handle_command(&cmd("wait"), "a");
+            lost.push(before - player(&g, "a").current_health);
+        }
+        let defense = player(&g, "a").defense as u32;
+        assert_eq!(lost, [0, 40 - defense, 20 - defense, 20 - defense, 0], "a warning, the sweep, two plain blows, a warning");
+    }
+
+    #[test]
+    fn a_stunned_monster_forgets_what_it_warned_of() {
+        for object in ["corrupt_tree", "werewolf"] {
+            let mut g = garden_fight(object, 6, 2);
+            teach(&mut g, "a", Skill::Slam);
+            // A wall of a troll behind it, so the slam stuns it
+            foe(&mut g, "wall", "troll", 7, 2, 0);
+            g.entities.last_mut().unwrap().speed = 0;
+            round(&mut g, "wait");
+            assert!(entity(&g, "m").warned.is_some());
+            g.monster_steps.clear();
+            g.handle_command(&slam("right"), "a");
+            assert!(entity(&g, "m").warned.is_none());
+            assert!(!kinds(&g).contains(&StepKind::Sweep) && !kinds(&g).contains(&StepKind::Attack), "{object}: {:?}", kinds(&g));
+            assert!(!hurt(&g, "a"));
+        }
+    }
+
+    #[test]
+    fn a_werewolf_howls_and_next_round_hits_three_times() {
+        let mut g = garden_fight("werewolf", 6, 2);
+        set_health(&mut g, "a", 1000);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Rage));
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack; 3]);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "then it's an ordinary wolf again");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn], "until the fourth turn after the howl");
+    }
+
+    #[test]
+    fn a_dwarf_who_steps_away_from_a_raging_werewolf_lets_it_howl_for_nothing() {
+        let mut g = garden_fight("werewolf", 6, 2);
+        round(&mut g, "wait");
+        assert_eq!(round(&mut g, "move_left"), [StepKind::Move], "it comes after them");
+        assert!(!hurt(&g, "a"));
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "and has calmed down");
+    }
+
+    #[test]
+    fn a_hound_bites_and_is_gone_before_the_dwarf_can_hit_back() {
+        let mut g = garden_fight("hound", 6, 2);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack, StepKind::Run]);
+        assert!(hurt(&g, "a"));
+        assert_eq!(pos(&g, "m"), (7, 2), "out of reach");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Move], "a turn with one action only brings it back");
+        assert_eq!(pos(&g, "m"), (6, 2), "where the dwarf gets a blow in first");
+    }
+
+    #[test]
+    fn a_cornered_hound_stands_and_fights() {
+        let mut g = garden_fight("hound", 38, 2);
+        let a = g.living_player("a").unwrap();
+        (g.entities[a].x, g.entities[a].y) = (37, 2);
+        set_health(&mut g, "a", 1000);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack; 2]);
+        assert!(entity(&g, "m").cornered);
+        assert_eq!(pos(&g, "m"), (38, 2));
+    }
+
+    #[test]
+    fn a_spiky_flower_grows_brambles_between_it_and_the_dwarf_and_spits_over_them() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Grow]);
+        let grown: Vec<_> = g.dungeon.brambles.iter().map(|b| (b.x, b.y)).collect();
+        assert_eq!(grown, [(7, 2), (7, 3), (7, 1)], "a row in front of it");
+        assert!(grown.iter().all(|&(x, y)| !g.dungeon.is_walkable(x, y)), "nobody walks through");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Shoot]);
+        assert!(hurt(&g, "a"));
+    }
+
+    #[test]
+    fn brambles_wilt_after_three_of_the_dwarfs_turns() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        round(&mut g, "wait");
+        for turn in 1..=3 {
+            assert_eq!(g.dungeon.brambles.len(), 3, "still there for turn {turn}");
+            round(&mut g, "wait");
+        }
+        assert!(g.dungeon.brambles.is_empty());
+        assert!(g.dungeon.is_walkable(7, 2));
+    }
+
+    #[test]
+    fn cutting_a_bramble_takes_the_turn_and_opens_the_way() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        round(&mut g, "wait");
+        round(&mut g, "move_right");
+        assert_eq!(pos(&g, "a"), (6, 2));
+        let turn = g.current_turn;
+        let messages = g.handle_command(&cmd("move_right"), "a");
+        assert_eq!(pos(&g, "a"), (6, 2), "the cut is the move");
+        assert_eq!(g.current_turn, turn + 1);
+        assert!(messages.iter().any(|m| m.effect.as_deref() == Some("hack") && m.target_pos == Some([7, 2])));
+        assert!(g.dungeon.is_walkable(7, 2));
+    }
+
+    #[test]
+    fn a_spiky_flower_grows_no_brambles_through_a_wall_or_over_loot() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        g.consumables.push(Consumable::new(7, 2, "lesser_potion".into()));
+        assert_eq!(round(&mut g, "wait"), [StepKind::Shoot], "loot in the way: it just spits");
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        for y in 1..4 {
+            g.dungeon.tiles[y][6].walkable = false;
+        }
+        round(&mut g, "wait");
+        assert!(g.dungeon.brambles.is_empty(), "it can't see the dwarf");
+    }
+
+    #[test]
+    fn a_spiky_flower_with_a_dwarf_beside_it_hits_them_instead_of_backing_off() {
+        let mut g = garden_fight("spiky_flower", 6, 2);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
+        assert_eq!(pos(&g, "m"), (6, 2));
+    }
+
+    #[test]
+    fn a_monster_you_hit_in_the_test_room_fights_back() {
+        let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
+        let mut g = GameState::sandbox(&config, "garden");
+        g.add_player("a".into());
+        let wolf = g.entities.iter().position(|e| e.object_id == "werewolf").expect("a werewolf on show");
+        let (x, y) = (g.entities[wolf].x, g.entities[wolf].y);
+        let a = g.living_player("a").unwrap();
+        (g.entities[a].x, g.entities[a].y) = (x - 1, y);
+        g.handle_command(&cmd("wait"), "a");
+        assert!(g.entities[wolf].warned.is_none(), "it only stands there to be looked at");
+        g.entities[wolf].current_health -= 1;
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(g.entities[wolf].warned, Some(Warning::Rage));
     }
 }

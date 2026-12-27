@@ -14,7 +14,7 @@
 //! only a random string the page keeps in its own storage: no IP, account or device goes in.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -126,6 +126,13 @@ pub fn state(game: &mut GameState, update_json: &str) {
     }
 }
 
+/// Nobody is left playing, and the game may wait an hour for them: let go of the run's file
+/// until something happens again, so a busy evening's waiting games don't use up every file the
+/// server may have open.
+pub fn rest(game: &mut GameState) {
+    with_open(game, Recording::rest);
+}
+
 /// Finish the run's file now: everyone left, or the server is stopping.
 pub fn close(game: &mut GameState, reason: &str) {
     let Some(open) = game.recorder.as_mut().and_then(|r| r.open.take()) else { return };
@@ -183,7 +190,8 @@ fn with_open(game: &mut GameState, f: impl FnOnce(&mut Recording) -> io::Result<
 
 /// One run's file while it is being written
 struct Recording {
-    out: GzEncoder<File>,
+    /// None while the file is let go of (see `rest`)
+    out: Option<GzEncoder<File>>,
     path: PathBuf,
     started: Instant,
 }
@@ -204,7 +212,7 @@ impl Recording {
                 return None;
             }
         };
-        let mut rec = Self { out: GzEncoder::new(file, Compression::default()), path, started: Instant::now() };
+        let mut rec = Self { out: Some(GzEncoder::new(file, Compression::default())), path, started: Instant::now() };
         let start = json!({
             "t": "start", "at": at.as_millis() as u64, "build": crate::api::version(),
             "room": room, "capacity": game.capacity, "sandbox": game.sandbox,
@@ -230,32 +238,49 @@ impl Recording {
 
     fn line(&mut self, mut line: Value) -> io::Result<()> {
         line["ms"] = json!(self.ms());
-        serde_json::to_writer(&mut self.out, &line)?;
-        self.end_line()
+        let out = self.writer()?;
+        serde_json::to_writer(&mut *out, &line)?;
+        end_line(out)
     }
 
     /// The update is already JSON: it goes in as it is, not parsed and written again
     fn state(&mut self, update_json: &str) -> io::Result<()> {
-        write!(self.out, r#"{{"t":"state","ms":{},"update":{}}}"#, self.ms(), update_json)?;
-        self.end_line()
+        let ms = self.ms();
+        let out = self.writer()?;
+        write!(out, r#"{{"t":"state","ms":{ms},"update":{update_json}}}"#)?;
+        end_line(out)
     }
 
-    /// Every line reaches the disk whole, so a server that dies mid-run still leaves a file
-    /// that reads up to its last moment (see `recover_unfinished`)
-    fn end_line(&mut self) -> io::Result<()> {
-        self.out.write_all(b"\n")?;
-        self.out.flush()
+    /// The open file, opened again if it was let go of. What comes next is a second gzip stream
+    /// after the first; gzip tools read the two as one file.
+    fn writer(&mut self) -> io::Result<&mut GzEncoder<File>> {
+        if self.out.is_none() {
+            let file = OpenOptions::new().append(true).open(&self.path)?;
+            self.out = Some(GzEncoder::new(file, Compression::default()));
+        }
+        self.out.as_mut().ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn rest(&mut self) -> io::Result<()> {
+        self.out.take().map_or(Ok(()), |out| out.finish().map(drop))
     }
 
     fn finish(mut self, end: Value) -> io::Result<()> {
         self.line(end)?;
-        self.out.try_finish()?;
+        self.rest()?;
         fs::rename(&self.path, finished_path(&self.path))
     }
 
     fn discard(self) {
         let _ = fs::remove_file(&self.path);
     }
+}
+
+/// Every line reaches the disk whole, so a server that dies mid-run still leaves a file that
+/// reads up to its last moment (see `recover_unfinished`)
+fn end_line(out: &mut GzEncoder<File>) -> io::Result<()> {
+    out.write_all(b"\n")?;
+    out.flush()
 }
 
 /// `x.jsonl.gz.part` -> `x.jsonl.gz`
@@ -353,7 +378,6 @@ pub async fn download(UrlPath(name): UrlPath<String>, headers: HeaderMap) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flate2::read::GzDecoder;
     use std::io::Read;
 
     /// Tests record into one folder of their own, each in a room of its own
@@ -394,7 +418,7 @@ mod tests {
 
     fn kinds(path: &Path) -> Vec<String> {
         let mut text = String::new();
-        GzDecoder::new(File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+        MultiGzDecoder::new(File::open(path).unwrap()).read_to_string(&mut text).unwrap();
         text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["t"].as_str().unwrap().to_string()).collect()
     }
 
@@ -413,7 +437,7 @@ mod tests {
 
     fn lines(path: &Path) -> Vec<Value> {
         let mut text = String::new();
-        GzDecoder::new(File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+        MultiGzDecoder::new(File::open(path).unwrap()).read_to_string(&mut text).unwrap();
         text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
@@ -443,6 +467,22 @@ mod tests {
         }
         let join = runs.iter().flatten().find(|l| l["t"] == "join").unwrap();
         assert_eq!(join["visitor"], "browser-one-0000000");
+    }
+
+    #[test]
+    fn a_run_you_come_back_to_goes_on_in_the_same_file() {
+        let mut game = game_in("RECR");
+        let player = join(&mut game, "token-r-0000000000", true);
+        event(&mut game, "disconnect", &player);
+        rest(&mut game);
+        assert!(game.recorder.as_ref().unwrap().open.as_ref().unwrap().out.is_none(), "the file isn't held open");
+
+        event(&mut game, "rejoin", &player);
+        close(&mut game, "everyone left");
+        let (finished, writing) = files("RECR");
+        assert!(writing.is_empty());
+        assert_eq!(finished.len(), 1);
+        assert_eq!(kinds(&finished[0]), ["start", "state", "join", "disconnect", "rejoin", "end"]);
     }
 
     #[test]
@@ -493,7 +533,7 @@ mod tests {
         close(&mut game, "everyone left");
         let (finished, _) = files("RECD");
         let mut text = String::new();
-        GzDecoder::new(File::open(&finished[0]).unwrap()).read_to_string(&mut text).unwrap();
+        MultiGzDecoder::new(File::open(&finished[0]).unwrap()).read_to_string(&mut text).unwrap();
         assert!(!text.contains(&format!("\"{leaves}\"")));
     }
 
@@ -503,7 +543,7 @@ mod tests {
         let player = join(&mut game, "token-e-0000000000", true);
         // The disk fills up: the file can't be written to any more
         let read_only = File::open("Cargo.toml").unwrap();
-        game.recorder.as_mut().unwrap().open.as_mut().unwrap().out = GzEncoder::new(read_only, Compression::default());
+        game.recorder.as_mut().unwrap().open.as_mut().unwrap().out = Some(GzEncoder::new(read_only, Compression::default()));
         command(&mut game, &player, r#"{"action":"wait"}"#);
         for _ in 0..3 {
             command(&mut game, &player, r#"{"action":"wait"}"#);
@@ -543,7 +583,7 @@ mod tests {
         recover_unfinished(&dir);
 
         let mut text = String::new();
-        GzDecoder::new(File::open(dir.join(format!("1-TEST-abcdef{FINISHED}"))).unwrap()).read_to_string(&mut text).unwrap();
+        MultiGzDecoder::new(File::open(dir.join(format!("1-TEST-abcdef{FINISHED}"))).unwrap()).read_to_string(&mut text).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[..2], [r#"{"t":"start"}"#, r#"{"t":"cmd"}"#]);
         assert!(lines[2].contains("server stopped without warning"));

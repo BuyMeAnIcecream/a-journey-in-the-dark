@@ -700,20 +700,23 @@ cargo run --release -- sim --runs 3000 --players 2 --save-winners sim/depth_4_pa
 ```
 
 A first look at how strong they are, on a stand-in depth 4: the Warchief's Hall again without
-him. The garden monsters only have placeholder stats and none of their special attacks yet, so
-this is where we start from, not a target.
+him, with the garden's four in it. Their health and damage are still placeholders, so this is
+where we start from, not a target. 1,500 runs each:
 
-What the Warchief drops decides most of it. The garden's four, 1,500 runs each:
+| He drops | The four's own attacks | Who arrives | Get through | Health left |
+|---|---|---|---|---|
+| Nothing | not built yet | Solo | 70% (± 2) | 43% |
+| Three rare items | not built yet | Solo | 92% (± 1) | 50% |
+| Three rare items | not built yet | Two dwarves | 82% (± 2) | 41% |
+| Three random items | not built yet | Solo | 81% (± 2) | 48% |
+| Three random items | not built yet | Two dwarves | 69% (± 2) | 42% |
+| **Three random items** | **in** | Solo | **84% (± 2)** | 56% |
+| **Three random items** | **in** | Two dwarves | **83% (± 2)** | 48% |
 
-| He drops | Who arrives | Get through | Health left |
-|---|---|---|---|
-| Nothing (measured first) | Solo | 70% (± 2) | 43% |
-| Three rare items | Solo | 92% (± 1) | 50% |
-| Three rare items | Two dwarves | 82% (± 2) | 41% |
-| **Three random items, at a chest's odds** | Solo | **81% (± 2)** | 48% |
-| **Three random items, at a chest's odds** | Two dwarves | **69% (± 2)** | 42% |
+The last two are the game as it is. The attacks made the depth easier, most of all for two: a tree
+or a werewolf spends a round on its warning, and the bot always steps out of the way of what it
+can. A person won't every time. The spiky flower now lands about half of the killing blows on a
+solo dwarf (it was about 5%), the corrupt tree a third.
 
-The last two are in the config. Rares count for so much because only
-the canary, a spare life each, and the ace of spades are rare: with three of them a solo dwarf
-arrived with about two of both. The corrupt tree lands
-half of the killing blows and the werewolf about 30%.
+Rares count for so much because only the canary, a spare life each, and the ace of spades are
+rare: with three of them a solo dwarf arrived with about two of both.

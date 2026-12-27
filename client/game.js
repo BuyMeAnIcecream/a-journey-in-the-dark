@@ -101,6 +101,7 @@ const BLEED_COLOR = '#c8102e';
 function glowFor(entity) {
     if (entity.burning) return { color: BURNING_GLOW, passes: 2 };
     if (entity.chilled) return { color: CHILLED_GLOW, passes: 2 };
+    if (window.MonsterAttacks.isRaging(entity)) return { color: window.MonsterAttacks.RAGE_GLOW, passes: 2 };
     return { color: 'transparent', passes: 1 };
 }
 
@@ -130,6 +131,7 @@ const MONUMENT_SEE_THROUGH = 0;
 const MONUMENT_WINDOW_RADIUS = 13;
 const MONUMENT_WINDOW_FADE = 4;
 let monumentCanvas = null;  // a monument with a window is drawn here first, then the window cut out
+let monsterShots = new Map();  // object_id -> the colour of what this monster throws, if not a stone
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity, rise in squares }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 // Monuments (a statue, pillars, trees): object id -> { width, depth, height, pictureWidth } in
@@ -195,6 +197,7 @@ async function loadGameConfig() {
                 }
                 if (obj.breaks_ground) brokenGround.set(obj.id, obj.breaks_ground);
                 if (obj.frame_ms) frameTimes.set(obj.id, obj.frame_ms);
+                if (obj.shot_color) monsterShots.set(obj.id, obj.shot_color);
                 if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
                 if (obj.scatter_percent) scatterPercents.set(obj.id, obj.scatter_percent);
                 if (obj.light_color) {
@@ -430,8 +433,10 @@ function render() {
     drawTiles(ctx);
     drawDecor(ctx);
     drawWallShadows(ctx);
+    drawMarks(ctx);
     window.Hedges.draw(ctx, currentLocation(), lastViewport, wallSide, drawPiece);
     drawFloorThings(ctx, inView);
+    drawBrambles(ctx);
     window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
     const standing = standingCharacters();
     drawHangingLeaves(ctx, standing, false);
@@ -738,11 +743,13 @@ function cutWindows(stone, top, behind) {
 }
 
 // The squares of everything drawn on the floor that a monument mustn't hide: the living,
-// chests, items, features, fires and the stairs
+// chests, items, features, fires, brambles, a trunk's marks and the stairs
 function thingSquares() {
     const things = [
         ...gameState.entities.filter(e => e.current_health > 0).map(e => characterSquare(e)),
         ...gameState.chests, ...gameState.consumables, ...(gameState.features || []), ...(gameState.fires || []),
+        ...window.MonsterAttacks.brambles(gameState),
+        ...window.MonsterAttacks.marks(gameState).map(([x, y]) => ({ x, y })),
     ];
     if (gameState.stairs_position) things.push({ x: gameState.stairs_position[0], y: gameState.stairs_position[1] });
     return things;
@@ -790,6 +797,24 @@ function drawFires(ctx, shows) {
         ctx.globalAlpha = fire.rounds <= 1 ? 0.55 : 0.95;
         drawSprite(ctx, info, fire.x, fire.y, { glow: BURNING_GLOW });
         ctx.restore();
+    }
+}
+
+// The squares a corrupt tree's trunk is about to come down on, cracked and glowing
+function drawMarks(ctx) {
+    const frame = Math.floor(performance.now() / (frameTimes.get('sweep_mark') || 1)) % (spriteFrames.get('sweep_mark') || 1);
+    for (const [x, y] of window.MonsterAttacks.marks(gameState)) {
+        if (inView(x, y)) drawSprite(ctx, getVariantSpriteInfo('sweep_mark', frame), x, y);
+    }
+}
+
+// The brambles a spiky flower put in the way, each growing, standing or on its last round
+function drawBrambles(ctx) {
+    for (const { x, y, look, growth } of window.MonsterAttacks.brambles(gameState)) {
+        if (!inView(x, y)) continue;
+        const info = growth === undefined ? lookAt(look, x, y)
+            : getVariantSpriteInfo(look, Math.min(Math.floor(growth * spriteFrames.get(look)), spriteFrames.get(look) - 1));
+        drawSprite(ctx, info, x, y);
     }
 }
 
@@ -853,7 +878,9 @@ function drawThingsBehind(ctx, { x, y, info }, drawn) {
 // A character with its sprite and the square it is drawn on, which mid-step is between two
 function standingCharacter(entity) {
     const step = window.MonsterSteps.pose(entity.id);
-    const info = getVariantSpriteInfo(entity.object_id, entity.variant);
+    // A monster with more than one sprite has a pose for each (see monster_attacks.js)
+    const posed = entity.controller !== 'Player' && spriteFrames.get(entity.object_id) > 1;
+    const info = getVariantSpriteInfo(entity.object_id, posed ? window.MonsterAttacks.pose(entity) : entity.variant);
     return { entity, step, info, ...characterSquare(entity, step) };
 }
 
@@ -984,8 +1011,10 @@ function drawLighting() {
         if (sealedTile(x, y)) continue;
         add(entity.object_id, x, y);
         if (entity.burning) add('burning', x, y);
+        if (window.MonsterAttacks.isRaging(entity)) add('rage', x, y);
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
+    for (const [x, y] of window.MonsterAttacks.marks(gameState)) add('sweep_mark', x, y);
     for (const d of window.Decor.all()) {
         // A monument's light rises from the fungus round its foot, in the middle of its front; a
         // tree's from its crown, `light_rise` squares above that
@@ -1262,7 +1291,9 @@ function itemSlot(id, count, broken, about) {
 function playRound(messages, allSteps, entities) {
     // The "!" of a monster starting a fight waits for the monster's steps (showSpotted)
     const spotted = messages.filter(startsFight);
-    messages = messages.filter(m => !startsFight(m));
+    // So does what a monster says as it warns of its next move (showWarnings)
+    const warnings = messages.filter(m => m.effect in WARNING_SOUNDS);
+    messages = messages.filter(m => !startsFight(m) && !(m.effect in WARNING_SOUNDS));
     // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
     // as the dwarf gets there
     const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
@@ -1275,8 +1306,18 @@ function playRound(messages, allSteps, entities) {
     // Pair each monster attack step (a slinger's throw too) with its blow message, in order
     const unpaired = messages.slice();
     const paired = new Map();  // message -> attack step
-    const attackSteps = steps.filter(s => s.kind === 'attack' || s.kind === 'shoot');
+    const attackSteps = steps.filter(s => ['attack', 'shoot', 'sweep'].includes(s.kind));
     for (const step of attackSteps) {
+        if (step.kind === 'sweep') {
+            // One swing, a blow for everyone it caught
+            for (let i = unpaired.length - 1; i >= 0; i--) {
+                const m = unpaired[i];
+                if (m.attacker_id === step.entity_id && step.squares.some(([x, y]) => m.target_pos && x === m.target_pos[0] && y === m.target_pos[1])) {
+                    paired.set(unpaired.splice(i, 1)[0], step);
+                }
+            }
+            continue;
+        }
         const i = unpaired.findIndex(m => m.attacker_id === step.entity_id &&
             m.target_pos && m.target_pos[0] === step.to[0] && m.target_pos[1] === step.to[1]);
         if (i >= 0) paired.set(unpaired.splice(i, 1)[0], step);
@@ -1302,7 +1343,14 @@ function playRound(messages, allSteps, entities) {
     const exploring = !(gameState.players || []).some(p => p.is_alive && p.in_fight);
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd(),
         exploring ? EXPLORING_HOPS_MS : null, lead.length > 0);
-    const timing = new Map(scheduled.map(a => [a.step, a]));
+    const shotColors = new Map(entities.map(e => [e.id, monsterShots.get(e.object_id)]));
+    const timing = new Map(scheduled.map(a => [a.step, { ...a, swept: a.step.kind === 'sweep', color: shotColors.get(a.step.entity_id) }]));
+    for (const { step, start, from } of scheduled.filter(a => a.step.kind === 'sweep')) {
+        window.HitEffects.addSweep(step.entity_id, from, step.squares, start);
+        window.Sound.play('sweep', window.HitEffects.landsAt(start));
+    }
+    showWarnings(warnings);
+    for (const s of steps.filter(s => s.kind === 'grow')) window.Sound.play('grow', stepStart(s.entity_id, 'grow'));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
     showSpotted(spotted);
@@ -1313,6 +1361,24 @@ function playRound(messages, allSteps, entities) {
 // two look and play the same, so waking a sleeper starts a fight like walking up to an orc.
 function startsFight(m) {
     return m.effect === 'aggro' || m.effect === 'wake';
+}
+
+// What each warning sounds like, by its message's effect
+const WARNING_SOUNDS = { sweep_warning: 'creak', howl: 'howl' };
+
+// When the step of this kind laid out for a monster starts to play
+function stepStart(entityId, kind) {
+    const step = window.MonsterSteps.laid(entityId).find(s => s.kind === kind);
+    return step ? step.start : performance.now();
+}
+
+// A monster's word and sound for the move it's about to make, as it gets ready for it
+function showWarnings(warnings) {
+    for (const m of warnings) {
+        const start = stepStart(m.target_id, 'warn');
+        window.HitEffects.addEffects([m], start);
+        window.Sound.play(WARNING_SOUNDS[m.effect], start);
+    }
 }
 
 // Each monster's "!" for starting a fight, once its steps this round are over, so it pops over
@@ -1472,6 +1538,8 @@ function spriteSheetsFor(state) {
     // Flames for burning tiles and monsters
     names.add(getSpriteInfo('fire_tile').sprite_sheet);
     names.add(getSpriteInfo('burning').sprite_sheet);
+    // A trunk's marks and brambles, which turn up mid-fight
+    if (state.entities.some(e => spriteFrames.get(e.object_id) > 1 && e.controller !== 'Player')) names.add(getSpriteInfo('sweep_mark').sprite_sheet);
     for (const e of state.entities) names.add(getVariantSpriteInfo(e.object_id, e.variant).sprite_sheet);
     for (const c of state.consumables) names.add(getSpriteInfo(c.object_id).sprite_sheet);
     for (const c of state.chests) names.add(getSpriteInfo(c.object_id, c.is_open).sprite_sheet);
@@ -1493,6 +1561,7 @@ async function handleGameStateUpdate(newGameState) {
     gameState = newGameState;
     noticeFightStart();
     noticeMovesArrived(previousState);
+    window.MonsterAttacks.update(previousState, gameState);
 
     updateHealthBar();
     window.Party.update(gameState, myPlayerId);
@@ -2011,8 +2080,8 @@ function setupInputHandlers() {
             e.preventDefault();
             return;
         }
-        // The stairs prompt, the card between levels and the victory screen come first
-        if (window.LevelFlow.handleKey(e)) {
+        // The stairs prompt, the card between levels and the victory and death screens come first
+        if (window.LevelFlow.handleKey(e) || window.DeathScreen.handleKey(e)) {
             e.preventDefault();
             stopMovementInterval();
             keysPressed.clear();
@@ -2101,6 +2170,7 @@ function init() {
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand, artLoaded);
+    window.DeathScreen.init(sendCommand);
     window.IdlePartner.init(sendCommand);
     window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse

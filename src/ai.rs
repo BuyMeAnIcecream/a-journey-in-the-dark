@@ -3,6 +3,8 @@ use crate::dungeon::Dungeon;
 use crate::combat::{self, Fight};
 use serde::{Deserialize, Serialize};
 
+mod special;
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
@@ -22,6 +24,15 @@ pub enum StepKind {
     Shoot,
     /// A monster's charge (the Warchief's): a straight run up to a dwarf, who it then hits
     Charge,
+    /// A monster warns of what it does next round (see `Warning`): the corrupt tree heaves its
+    /// trunk up over the `squares` it will hit, the werewolf howls
+    Warn,
+    /// The corrupt tree's trunk comes across the `squares` it marked, all at once
+    Sweep,
+    /// The spiky flower grows brambles on `squares`
+    Grow,
+    /// The hound darts out of reach after a bite
+    Run,
 }
 
 /// One monster action, as it happened, so clients can play a round step by step instead
@@ -41,6 +52,9 @@ pub struct MonsterStep {
     pub action_index: u32,
     /// The monster's speed in hundredths, so clients can time a quick hop or a heavy slide
     pub speed: u32,
+    /// The squares a warning marks, a sweep hits or brambles grow on (left out for the rest)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub squares: Vec<[usize; 2]>,
 }
 
 /// How far (in tiles, counting diagonals as one) a monster notices a player and starts
@@ -51,18 +65,17 @@ pub const AGGRO_RANGE: usize = 5;
 /// right next to it.
 pub const WAKE_RANGE: usize = 1;
 
-/// The monster phase in the test hall, whose monsters stand still to be looked at: none of
-/// them acts, but the round still passes for them, so a stun wears off when the monster would
-/// have acted, as in a real fight, instead of lasting for good.
+/// The monster phase in the test hall, whose monsters stand still to be looked at until a dwarf
+/// hurts one: then it fights like it would anywhere, so its attacks can be tried. The rest don't
+/// act, but the round still passes for them, so a stun wears off when the monster would have
+/// acted, as in a real fight, instead of lasting for good.
 pub fn stand_still(f: &mut Fight) -> Vec<MonsterStep> {
     let mut steps = Vec::new();
-    for i in 0..f.entities.len() {
-        let monster = &mut f.entities[i];
-        if monster.controller == EntityController::AI && monster.is_alive() && !monster.asleep {
-            let actions = monster.start_round();
-            steps.extend(come_round(monster, actions));
-        }
+    for monster in f.entities.iter_mut().filter(|e| e.controller == EntityController::AI && !e.is_hurt() && !e.asleep) {
+        let actions = monster.start_round();
+        steps.extend(come_round(monster, actions));
     }
+    steps.extend(act(f, Entity::is_hurt));
     steps
 }
 
@@ -81,18 +94,24 @@ fn come_round(monster: &mut Entity, actions: u32) -> Option<MonsterStep> {
         to: [monster.x, monster.y],
         action_index: 0,
         speed: monster.effective_speed(),
+        squares: Vec::new(),
     })
 }
 
 /// Run the monster phase. The fight collects the messages and kills; this returns every
 /// monster action in the order it happened.
 pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
+    act(f, |_| true)
+}
+
+/// Every living monster that `takes_part` acts, in turn
+fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> {
     let mut steps = Vec::new();
 
     let ai_indices: Vec<usize> = f.entities
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.controller == EntityController::AI && e.is_alive())
+        .filter(|(_, e)| e.controller == EntityController::AI && e.is_alive() && takes_part(e))
         .map(|(idx, _)| idx)
         .collect();
 
@@ -102,7 +121,13 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
             continue;
         }
         // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
-        let actions = f.entities[ai_idx].start_round();
+        let mut actions = f.entities[ai_idx].start_round();
+        // What it warned of comes the very next round, however slow it is, so the dwarves know
+        // they have exactly one turn to get out of the way
+        if actions == 0 && f.entities[ai_idx].warned.is_some() {
+            f.entities[ai_idx].energy = 0;
+            actions = 1;
+        }
         // Waking up is all a sleeping monster does this round, however quick or slow it is
         if f.entities[ai_idx].asleep {
             stir(f, ai_idx);
@@ -113,12 +138,18 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
             steps.push(skipped);
             first = 1;
         }
+        let knack = knack(f, ai_idx);
+        let mut has_bitten = false;
+        f.entities[ai_idx].cornered = false;
         for action_index in first..actions {
             if !f.entities[ai_idx].is_alive() {
                 break;
             }
             let from = [f.entities[ai_idx].x, f.entities[ai_idx].y];
-            for (kind, from, to) in take_ai_action(f, ai_idx, from) {
+            let running = if has_bitten && knack.bites_and_runs { special::run_off(f, ai_idx, from) } else { None };
+            let parts = running.unwrap_or_else(|| take_ai_action(f, ai_idx, &knack, from));
+            has_bitten |= parts.iter().any(|p| p.kind == StepKind::Attack);
+            for Part { kind, from, to, squares } in parts {
                 steps.push(MonsterStep {
                     entity_id: f.entities[ai_idx].id.clone(),
                     kind,
@@ -126,7 +157,14 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
                     to,
                     action_index,
                     speed: f.entities[ai_idx].effective_speed(),
+                    squares,
                 });
+            }
+            let monster = &mut f.entities[ai_idx];
+            monster.cooldowns.special = monster.cooldowns.special.saturating_sub(1);
+            // Nobody gets a warning and the blow in the same round
+            if monster.warned.is_some() {
+                break;
             }
         }
         // A round of its own went by, so the chop comes back after that many of them, and the
@@ -138,15 +176,40 @@ pub fn process_ai_turns(f: &mut Fight) -> Vec<MonsterStep> {
     steps
 }
 
+/// One part of a monster's action, as `MonsterStep` sends it
+struct Part {
+    kind: StepKind,
+    from: [usize; 2],
+    to: [usize; 2],
+    squares: Vec<[usize; 2]>,
+}
+
+impl Part {
+    fn new(kind: StepKind, from: [usize; 2], to: [usize; 2]) -> Self {
+        Self { kind, from, to, squares: Vec::new() }
+    }
+}
+
 /// What a monster does besides walking up and swinging, from its object
 #[derive(Default)]
 struct Knack {
-    /// Throws at a dwarf this far away, and steps back from one next to it (0: never)
+    /// Throws at a dwarf this far away (0: never)
     ranged_reach: usize,
+    /// Doesn't step back from a dwarf next to it, though it throws
+    stands_ground: bool,
     /// Runs down a dwarf this far away in a straight line (0: never)
     charge_reach: usize,
     /// Its chop, if it has one
     chop: Option<Chop>,
+    // The garden's (see `special`): how many of its turns between two of its special moves, and
+    // their numbers
+    sweep_cooldown: Option<u32>,
+    sweep_power_percent: u32,
+    rage_cooldown: Option<u32>,
+    rage_blows: u32,
+    bramble_cooldown: Option<u32>,
+    bramble_rounds: u32,
+    bites_and_runs: bool,
 }
 
 /// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's used
@@ -162,7 +225,15 @@ fn knack(f: &Fight, idx: usize) -> Knack {
     let Some(o) = f.registry.get_object(&f.entities[idx].object_id) else { return Knack::default() };
     Knack {
         ranged_reach: o.ranged_reach.unwrap_or(0) as usize,
+        stands_ground: o.stands_ground.unwrap_or(false),
         charge_reach: o.charge_reach.unwrap_or(0) as usize,
+        sweep_cooldown: o.sweep_cooldown,
+        sweep_power_percent: o.sweep_power_percent.unwrap_or(100),
+        rage_cooldown: o.rage_cooldown,
+        rage_blows: o.rage_blows.unwrap_or(1),
+        bramble_cooldown: o.bramble_cooldown,
+        bramble_rounds: o.bramble_rounds.unwrap_or(1),
+        bites_and_runs: o.bites_and_runs.unwrap_or(false),
         chop: o.chop_cooldown.map(|cooldown| Chop {
             cooldown,
             stacks: o.chop_bleed_stacks.unwrap_or(1),
@@ -184,26 +255,34 @@ fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
     }
 }
 
-/// One action for the AI entity at `ai_idx`, standing at `at`: what it did, as (kind, from,
-/// to) parts. A slinger throws at a dwarf in its line of fire, or steps back from one next to
-/// it, but only once: a dwarf who catches up with it gets a fight; a charger runs down a dwarf in a straight line and hits them, two parts of one action.
+/// One action for the AI entity at `ai_idx`, standing at `at`: what it did, in parts. What it
+/// warned of last round comes first, then a special move that's ready (see `special`). A slinger throws at a dwarf in its line of fire, or steps back from one next to
+/// it, but only once: a dwarf who catches up with it gets a fight; a charger runs down a dwarf in
+/// a straight line and hits them, two parts of one action.
 /// Otherwise it attacks an adjacent player, steps toward a player in range, or wanders. Empty
 /// if it ended up doing nothing (blocked).
-fn take_ai_action(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Vec<(StepKind, [usize; 2], [usize; 2])> {
-    let knack = knack(f, ai_idx);
+fn take_ai_action(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Vec<Part> {
+    if let Some(warning) = f.entities[ai_idx].warned.take() {
+        if let Some(parts) = special::carry_out(f, ai_idx, knack, warning, at) {
+            return parts;
+        }
+    }
+    if let Some(parts) = special::begin(f, ai_idx, knack, at) {
+        return parts;
+    }
     if knack.ranged_reach > 0 {
-        if nearest_dwarf(f, at[0], at[1]) > 1 {
+        if knack.stands_ground || nearest_dwarf(f, at[0], at[1]) > 1 {
             f.entities[ai_idx].stepped_back = false;
         } else if !f.entities[ai_idx].stepped_back {
             if let Some(to) = back_off(f, ai_idx) {
                 f.entities[ai_idx].stepped_back = true;
-                return vec![(StepKind::Move, at, to)];
+                return vec![Part::new(StepKind::Move, at, to)];
             }
         }
         if let Some(t) = dwarf_in_line(f, ai_idx, 2..=knack.ranged_reach, false) {
             // A thrown stone is a blow like any other, so the dwarf's items answer it
             combat::skill_blow(f, ai_idx, t, 100);
-            return vec![(StepKind::Shoot, at, [f.entities[t].x, f.entities[t].y])];
+            return vec![Part::new(StepKind::Shoot, at, [f.entities[t].x, f.entities[t].y])];
         }
     }
     if knack.charge_reach > 0 {
@@ -211,12 +290,12 @@ fn take_ai_action(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Vec<(StepKind
             return charge(f, ai_idx, t, at);
         }
     }
-    walk_or_swing(f, ai_idx).map(|(kind, to)| (kind, at, to)).into_iter().collect()
+    walk_or_swing(f, ai_idx).map(|(kind, to)| Part::new(kind, at, to)).into_iter().collect()
 }
 
 /// The nearest living dwarf a straight line away (any of the 8 ways, or only the 4 straight
-/// ones if `straight`), at a distance in `reach`, with nothing between: no wall, nothing
-/// solid, nobody standing there
+/// ones if `straight`, for a charge), at a distance in `reach`, with nothing between: no wall,
+/// nothing solid, nobody standing there. A throw goes over brambles; a charge doesn't go through.
 fn dwarf_in_line(f: &Fight, ai_idx: usize, reach: std::ops::RangeInclusive<usize>, straight: bool) -> Option<usize> {
     let (x, y) = (f.entities[ai_idx].x, f.entities[ai_idx].y);
     (0..f.entities.len())
@@ -231,7 +310,8 @@ fn dwarf_in_line(f: &Fight, ai_idx: usize, reach: std::ops::RangeInclusive<usize
             let (sx, sy) = (dx.signum(), dy.signum());
             let clear = (1..distance as i64).all(|k| {
                 let (cx, cy) = ((x as i64 + sx * k) as usize, (y as i64 + sy * k) as usize);
-                f.dungeon.is_walkable(cx, cy) && !f.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (cx, cy))
+                let open = if straight { f.dungeon.is_walkable(cx, cy) } else { f.dungeon.is_open(cx, cy) };
+                open && !f.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (cx, cy))
             });
             clear.then_some((distance, i))
         })
@@ -248,7 +328,7 @@ fn nearest_dwarf(f: &Fight, x: usize, y: usize) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-/// A slinger with a dwarf right next to it (diagonals too) steps back to a free square no
+/// A monster with a dwarf right next to it (diagonals too) steps back to a free square no
 /// dwarf stands next to, the one furthest from them. None if there's nowhere to go: then it
 /// fights.
 fn back_off(f: &mut Fight, ai_idx: usize) -> Option<[usize; 2]> {
@@ -271,7 +351,7 @@ fn back_off(f: &mut Fight, ai_idx: usize) -> Option<[usize; 2]> {
 
 /// The charger at `ai_idx` runs straight at dwarf `t` to the square in front of them, catching
 /// fire on any burning square it crosses, and hits them if it's still standing
-fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<(StepKind, [usize; 2], [usize; 2])> {
+fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<Part> {
     let target = [f.entities[t].x, f.entities[t].y];
     let (sx, sy) = ((target[0] as i32 - at[0] as i32).signum(), (target[1] as i32 - at[1] as i32).signum());
     let run = at[0].abs_diff(target[0]).max(at[1].abs_diff(target[1])) - 1;
@@ -282,11 +362,11 @@ fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<(StepKi
         combat::stepped_onto(f, ai_idx);
     }
     let landed = [f.entities[ai_idx].x, f.entities[ai_idx].y];
-    let mut parts = vec![(StepKind::Charge, at, landed)];
+    let mut parts = vec![Part::new(StepKind::Charge, at, landed)];
     let next_to = landed[0].abs_diff(target[0]) + landed[1].abs_diff(target[1]) == 1;
     if f.entities[ai_idx].is_alive() && next_to {
         strike(f, ai_idx, t);
-        parts.push((StepKind::Attack, landed, target));
+        parts.push(Part::new(StepKind::Attack, landed, target));
     }
     parts
 }
@@ -548,7 +628,7 @@ mod tests {
         let tiles = rows.iter()
             .map(|r| r.chars().map(|c| Tile::new(c != '#', 0, 0)).collect())
             .collect();
-        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new() }
+        Dungeon { width: rows[0].len(), height: rows.len(), tiles, rooms: Vec::new(), blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
     fn entity(id: &str, x: usize, y: usize, controller: EntityController) -> Entity {
@@ -564,9 +644,10 @@ mod tests {
 
     /// One monster phase on `d`
     fn phase(entities: &mut [Entity], d: &Dungeon) -> Vec<MonsterStep> {
+        let mut d = d.clone();
         let reg = registry();
         let (mut consumables, mut fires) = (Vec::new(), Vec::new());
-        let mut f = Fight::new(entities, d, &reg, &mut consumables, &mut fires);
+        let mut f = Fight::new(entities, &mut d, &reg, &mut consumables, &mut fires);
         process_ai_turns(&mut f)
     }
 

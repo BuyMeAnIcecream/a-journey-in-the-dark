@@ -88,6 +88,46 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chop_bleed_rounds: Option<u32>,
+    /// A monster that throws but doesn't back away from a dwarf next to it: it hits them instead
+    /// (the spiky flower)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stands_ground: Option<bool>,
+    /// What it throws is this colour, as #RRGGBB (the flower's seeds). A grey stone when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shot_color: Option<String>,
+    /// A monster with a sweep (the corrupt tree): with a dwarf next to it, it marks their square
+    /// and the one on each side, and next round hits every dwarf still standing on them at
+    /// `sweep_power_percent` of a normal blow. Then it's this many of its own turns, the warning
+    /// and the sweep among them, before the next warning.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep_cooldown: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep_power_percent: Option<u32>,
+    /// A monster that rages (the werewolf): with a dwarf next to it, it howls, and next round hits
+    /// them `rage_blows` times if they're still there. Counted like `sweep_cooldown`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rage_cooldown: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rage_blows: Option<u32>,
+    /// A monster that grows brambles (the spiky flower): up to three squares of them between it
+    /// and a dwarf within its `ranged_reach`, for `bramble_rounds` rounds or until a dwarf cuts
+    /// them. Counted like `sweep_cooldown`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bramble_cooldown: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bramble_rounds: Option<u32>,
+    /// A monster that, having bitten, uses an action it has left to get out of reach (the hound)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bites_and_runs: Option<bool>,
     /// What a skill does, shown at the training dummy that teaches it: plain words, then a
     /// short joke, like an item's description
     #[serde(default)]

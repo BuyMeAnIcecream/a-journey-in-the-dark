@@ -1,0 +1,158 @@
+//! What the King's Garden's monsters do besides walking up and swinging. Each is switched on by
+//! numbers on the monster's object in `game_config.toml`:
+//!
+//! - `sweep_cooldown`: the corrupt tree heaves up its trunk, and next round brings it across the
+//!   three squares it marked.
+//! - `rage_cooldown`: the werewolf howls, and next round hits three times.
+//! - `bramble_cooldown`: the spiky flower grows a row of brambles between it and a dwarf.
+//! - `bites_and_runs`: the hound bites, then gets out of reach if it still has an action.
+//!
+//! The first two warn a round ahead (`Entity::warned`), so a dwarf always has one turn to do
+//! something about it: step away, or knock the monster silly, which makes it forget.
+
+use super::{back_off, nearest_dwarf, Knack, Part, StepKind};
+use crate::combat::{self, Fight};
+use crate::dungeon::{squares_between, Bramble};
+use crate::entity::{EntityController, Warning};
+
+/// The living dwarf right above, below or beside monster `ai_idx`, where it can hit them
+fn dwarf_beside(f: &Fight, ai_idx: usize) -> Option<usize> {
+    let (x, y) = (f.entities[ai_idx].x, f.entities[ai_idx].y);
+    f.entities.iter().position(|e| {
+        e.controller == EntityController::Player && e.is_alive() && e.x.abs_diff(x) + e.y.abs_diff(y) == 1
+    })
+}
+
+/// The square in front of (x, y) in direction `front`, and the one on each side of it. The one
+/// in front comes first; any off the map's edge are left out.
+fn row_in_front((x, y): (usize, usize), (fx, fy): (isize, isize)) -> Vec<(usize, usize)> {
+    [0, -1, 1].into_iter()
+        .filter_map(|side| Some((x.checked_add_signed(fx + side * fy)?, y.checked_add_signed(fy + side * fx)?)))
+        .collect()
+}
+
+fn as_steps(squares: &[(usize, usize)]) -> Vec<[usize; 2]> {
+    squares.iter().map(|&(x, y)| [x, y]).collect()
+}
+
+/// Monster `ai_idx` uses its special move if it has one ready and a dwarf to use it on: a tree's
+/// or werewolf's warning, or a flower's brambles. None if it does something ordinary instead.
+pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Option<Vec<Part>> {
+    if f.entities[ai_idx].cooldowns.special > 0 {
+        return None;
+    }
+    if let Some(cooldown) = knack.bramble_cooldown {
+        return grow_brambles(f, ai_idx, knack, cooldown, at);
+    }
+    let cooldown = knack.sweep_cooldown.or(knack.rage_cooldown)?;
+    let t = dwarf_beside(f, ai_idx)?;
+    let target = [f.entities[t].x, f.entities[t].y];
+    let mut part = Part::new(StepKind::Warn, at, at);
+    let warning = if knack.sweep_cooldown.is_some() {
+        let front = (target[0] as isize - at[0] as isize, target[1] as isize - at[1] as isize);
+        let squares: Vec<_> = row_in_front((at[0], at[1]), front).into_iter()
+            .filter(|&(x, y)| f.dungeon.is_open(x, y))
+            .collect();
+        part.squares = as_steps(&squares);
+        combat::sweep_warning(f, ai_idx);
+        Warning::Sweep { squares }
+    } else {
+        combat::howl(f, ai_idx);
+        Warning::Rage
+    };
+    let monster = &mut f.entities[ai_idx];
+    if target[0] != at[0] {
+        monster.facing_right = target[0] > at[0];
+    }
+    monster.warned = Some(warning);
+    monster.cooldowns.special = cooldown;
+    Some(vec![part])
+}
+
+/// Monster `ai_idx` does what it warned of last round. A trunk comes down on its marks whether
+/// anyone still stands there or not; a rage with nobody in reach is wasted (None), and the
+/// werewolf goes after them like any other monster.
+pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Warning, at: [usize; 2]) -> Option<Vec<Part>> {
+    match warning {
+        Warning::Sweep { squares } => {
+            let caught: Vec<usize> = (0..f.entities.len())
+                .filter(|&i| f.entities[i].controller == EntityController::Player && squares.contains(&(f.entities[i].x, f.entities[i].y)))
+                .filter(|&i| f.entities[i].is_alive())
+                .collect();
+            if caught.is_empty() {
+                combat::sweep_missed(f, ai_idx);
+            }
+            for t in caught {
+                combat::skill_blow(f, ai_idx, t, knack.sweep_power_percent);
+            }
+            let middle = squares.first().map_or(at, |&(x, y)| [x, y]);
+            let mut part = Part::new(StepKind::Sweep, at, middle);
+            part.squares = as_steps(&squares);
+            Some(vec![part])
+        }
+        Warning::Rage => {
+            let t = dwarf_beside(f, ai_idx)?;
+            let target = [f.entities[t].x, f.entities[t].y];
+            let mut parts = Vec::new();
+            for _ in 0..knack.rage_blows {
+                // Quills may finish the werewolf first, or the dwarf may be down already
+                if !f.entities[ai_idx].is_alive() || !f.entities[t].is_alive() {
+                    break;
+                }
+                combat::skill_blow(f, ai_idx, t, 100);
+                parts.push(Part::new(StepKind::Attack, at, target));
+            }
+            Some(parts)
+        }
+    }
+}
+
+/// The flower grows brambles on the row of squares in front of it, toward the nearest dwarf it
+/// can see within its throwing reach, so they have to go round or cut through. Not on anyone, not
+/// over loot, and not at all if the square in front of it is taken.
+fn grow_brambles(f: &mut Fight, ai_idx: usize, knack: &Knack, cooldown: u32, at: [usize; 2]) -> Option<Vec<Part>> {
+    let here = (at[0], at[1]);
+    let away = |x: usize, y: usize| x.abs_diff(here.0).max(y.abs_diff(here.1));
+    let (_, dwarf) = f.entities.iter()
+        .filter(|e| e.controller == EntityController::Player && e.is_alive())
+        .map(|e| (away(e.x, e.y), (e.x, e.y)))
+        .filter(|&(distance, _)| (2..=knack.ranged_reach).contains(&distance))
+        .filter(|&(_, dwarf)| squares_between(here, dwarf).iter().all(|&(x, y)| f.dungeon.is_open(x, y)))
+        .min()?;
+    // Someone else is already past where the brambles would be
+    if nearest_dwarf(f, here.0, here.1) < 2 {
+        return None;
+    }
+    let (dx, dy) = (dwarf.0 as isize - here.0 as isize, dwarf.1 as isize - here.1 as isize);
+    let front = if dx.abs() >= dy.abs() { (dx.signum(), 0) } else { (0, dy.signum()) };
+    let free = |&(x, y): &(usize, usize)| {
+        f.dungeon.is_walkable(x, y)
+            && !f.entities.iter().any(|e| e.is_alive() && (e.x, e.y) == (x, y))
+            && !f.consumables.iter().any(|c| (c.x, c.y) == (x, y))
+    };
+    let row = row_in_front(here, front);
+    if !row.first().is_some_and(free) {
+        return None;
+    }
+    let grown: Vec<_> = row.into_iter().filter(free).collect();
+    // The end of this round takes one off, so the dwarves see them for this many of their turns
+    let rounds = knack.bramble_rounds + 1;
+    f.dungeon.brambles.extend(grown.iter().map(|&(x, y)| Bramble { x, y, rounds }));
+    let monster = &mut f.entities[ai_idx];
+    monster.cooldowns.special = cooldown;
+    if dx != 0 {
+        monster.facing_right = dx > 0;
+    }
+    combat::brambles_grew(f, ai_idx);
+    let mut part = Part::new(StepKind::Grow, at, at);
+    part.squares = as_steps(&grown);
+    Some(vec![part])
+}
+
+/// The hound, having bitten, runs to a square no dwarf can reach it on. None if it's cornered: then
+/// it stands and fights.
+pub(super) fn run_off(f: &mut Fight, ai_idx: usize, at: [usize; 2]) -> Option<Vec<Part>> {
+    let to = back_off(f, ai_idx);
+    f.entities[ai_idx].cornered = to.is_none();
+    Some(vec![Part::new(StepKind::Run, at, to?)])
+}
