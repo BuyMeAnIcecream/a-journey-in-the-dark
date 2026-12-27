@@ -700,8 +700,8 @@ cargo run --release -- sim --runs 3000 --players 2 --save-winners sim/depth_4_pa
 ```
 
 A first look at how strong they are, on a stand-in depth 4: the Warchief's Hall again without
-him, with the garden's four in it. Their health and damage are still placeholders, so this is
-where we start from, not a target. 1,500 runs each:
+him, with the garden's four in it. Their health and damage were still placeholders, so this is
+where we started from; see "Depth 4" below for what they are now. 1,500 runs each:
 
 | He drops | The four's own attacks | Who arrives | Get through | Health left |
 |---|---|---|---|---|
@@ -713,10 +713,61 @@ where we start from, not a target. 1,500 runs each:
 | **Three random items** | **in** | Solo | **84% (± 2)** | 56% |
 | **Three random items** | **in** | Two dwarves | **83% (± 2)** | 48% |
 
-The last two are the game as it is. The attacks made the depth easier, most of all for two: a tree
+The attacks made the depth easier, most of all for two: a tree
 or a werewolf spends a round on its warning, and the bot always steps out of the way of what it
 can. A person won't every time. The spiky flower now lands about half of the killing blows on a
 solo dwarf (it was about 5%), the corrupt tree a third.
 
 Rares count for so much because only the canary, a spare life each, and the ace of spades are
 rare: with three of them a solo dwarf arrived with about two of both.
+
+### Depth 4, December 2026
+
+**The target: as hard as the depths before it.** This is how many of the bots who start a depth
+get through it:
+
+| Depth | Solo | Two dwarves |
+|---|---|---|
+| 1 | 77% | 92% |
+| 2 | 47% | 66% |
+| 3, with the Warchief | 27% | 19% |
+| Average for one depth | 47% | 49% |
+
+(The average is the rate that, three times in a row, gives the same share of whole runs won.)
+
+Each monster alone on the stand-in depth, with the placeholder numbers, showed what was wrong:
+
+| Only this monster | Solo | Two dwarves |
+|---|---|---|
+| Corrupt tree | 63% | 28% |
+| Spiky flower | 70% | 76% |
+| Werewolf | 98% | 97% |
+| Hound | 100% | 100% |
+
+So the hound and the werewolf went up a lot, the flower a little, and the tree stayed:
+
+| | Health | Attack |
+|---|---|---|
+| Corrupt tree | 90 | 16 |
+| Spiky flower | 26 | 8 → **10** |
+| Werewolf | 48 → **60** | 12 → **16** |
+| Hound | 20 → **28** | 8 → **12** |
+
+**Now 59% (± 3) get through solo and 41% (± 3) in pairs,** 1,500 runs each, with 44% and 37%
+health left. That's 50% between the two, about the average above. Two dwarves always have it
+harder here than one, as on depth 3: they meet 60% more monsters and share the items. Nothing we
+tried on the four closed that gap without the flower doing half of the killing.
+
+The killing blows are spread over all four: solo the flower 37%, the tree 26%, the hound 18% and
+the werewolf 16%; in pairs 29%, 29%, 16% and 23%.
+
+**Those bots step out of the way of every warning they can.** With bots that miss some:
+
+| Warnings missed | Solo | Two dwarves |
+|---|---|---|
+| None | 59% | 41% |
+| Half | 37% | 15% |
+| All | 17% | 5% |
+
+So depth 4 is mostly a test of watching the monsters, and the werewolf is what kills a dwarf who
+doesn't. If players find it too hard, start there: `rage_blows`, then its `attack`.
