@@ -1,7 +1,7 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
 
-use crate::dungeon::{Corridors, Dungeon, Room};
+use crate::dungeon::{Corridors, Dungeon, Planting, Room};
 use crate::tile::Tile;
 use crate::tile_registry::TileRegistry;
 use crate::game_object::{GameObject, GameObjectRegistry};
@@ -46,30 +46,8 @@ impl MapGenerator {
         let (min_rooms, max_rooms) = level_config.map_or((8, 12), |l| (l.min_rooms, l.max_rooms));
         let corridors = level_config.map_or_else(Corridors::default, LevelConfig::corridors);
         let mut dungeon = Dungeon::new_with_room_count(80, 50, tile_registry.location_tiles(location), min_rooms, max_rooms, corridors);
-        // Monuments first, so fungus grows at their feet
         if let Some(depth) = level_config {
-            let pillars = objects(object_registry, &location.pillars);
-            let landmark = depth.landmark.as_deref().and_then(|id| object_registry.get_object(id));
-            dungeon.raise_monuments(landmark, &pillars, depth.pillar_percent);
-        }
-        // Then the trees, giants first while there is room, which keep clear of the monuments, and
-        // the fungus and bushes round them
-        if let Some(depth) = level_config {
-            dungeon.plant_giants(&objects(object_registry, &location.giants), depth.giant_percent);
-            dungeon.plant_trees(&objects(object_registry, &location.trees), depth.tree_percent);
-        }
-        let bare = |t: &Tile| location.floors.contains(&t.tile_id);
-        if let Some(depth) = level_config {
-            dungeon.lay_patterns(&objects(object_registry, &location.patterns), depth.pattern_percent, bare);
-        }
-        if let (Some(depth), Some(fungus)) = (level_config, object_registry.get_object(&location.fungus)) {
-            dungeon.grow_along_walls(fungus, depth.fungus_percent);
-            if let Some(sprig) = object_registry.get_object(&location.fungus_sprig) {
-                dungeon.scatter_around(&location.fungus, sprig, sprig.scatter_percent.unwrap_or(0));
-            }
-        }
-        if let Some(depth) = level_config {
-            dungeon.grow_bushes(&objects(object_registry, &location.bushes), depth.bush_percent, bare);
+            Self::plant(&mut dungeon, object_registry, depth, location);
         }
         let start = dungeon.start();
         let mut rng = rand::thread_rng();
@@ -122,6 +100,48 @@ impl MapGenerator {
         let chests = Self::place_chests(&mut dungeon, object_registry, target, &taken, &[], "chest_");
 
         GeneratedMap { dungeon, monsters, chests, stairs }
+    }
+
+    /// Everything that stands, lies and grows on `depth`. A formal place (`planting` on the
+    /// location) is laid out room by room; anywhere else grows wild: monuments first, then the
+    /// trees, giants first while there is room, which keep clear of the monuments, and the
+    /// fungus and bushes round them.
+    fn plant(dungeon: &mut Dungeon, registry: &GameObjectRegistry, depth: &LevelConfig, location: &Location) {
+        let bare = |t: &Tile| location.floors.contains(&t.tile_id);
+        let landmark = depth.landmark.as_deref().and_then(|id| registry.get_object(id));
+        if location.planting == "formal" {
+            Self::grow_fungus(dungeon, registry, depth, location);
+            dungeon.plant_formally(&Planting {
+                landmark,
+                stones: objects(registry, &location.pillars),
+                giants: objects(registry, &location.giants),
+                trees: objects(registry, &location.trees),
+                patterns: objects(registry, &location.patterns),
+                plants: objects(registry, &location.bushes),
+                stone_rooms: depth.pillar_percent,
+                giant_rooms: depth.giant_percent,
+                avenue_rooms: depth.tree_percent,
+                pattern_rooms: depth.pattern_percent,
+                bed_rooms: depth.bush_percent,
+            }, bare);
+            return;
+        }
+        dungeon.raise_monuments(landmark, &objects(registry, &location.pillars), depth.pillar_percent);
+        dungeon.plant_giants(&objects(registry, &location.giants), depth.giant_percent);
+        dungeon.plant_trees(&objects(registry, &location.trees), depth.tree_percent);
+        dungeon.lay_patterns(&objects(registry, &location.patterns), depth.pattern_percent, bare);
+        Self::grow_fungus(dungeon, registry, depth, location);
+        dungeon.grow_bushes(&objects(registry, &location.bushes), depth.bush_percent, bare);
+    }
+
+    /// The location's fungus along the room walls, and its sprigs round that
+    fn grow_fungus(dungeon: &mut Dungeon, registry: &GameObjectRegistry, depth: &LevelConfig, location: &Location) {
+        if let Some(fungus) = registry.get_object(&location.fungus) {
+            dungeon.grow_along_walls(fungus, depth.fungus_percent);
+            if let Some(sprig) = registry.get_object(&location.fungus_sprig) {
+                dungeon.scatter_around(&location.fungus, sprig, sprig.scatter_percent.unwrap_or(0));
+            }
+        }
     }
 
     /// Up to `count` closed chests, one a room, rooms without a chest first (`existing` are

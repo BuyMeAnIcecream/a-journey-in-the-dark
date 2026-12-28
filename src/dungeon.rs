@@ -3,6 +3,9 @@ use rand::Rng;
 use crate::tile::Tile;
 use crate::game_object::GameObject;
 
+mod formal;
+pub use formal::Planting;
+
 #[derive(Clone)]
 pub struct Room {
     pub x: usize,
@@ -503,14 +506,20 @@ impl Dungeon {
     /// Whether it stood.
     pub fn raise(&mut self, monument: &GameObject, x: usize, y: usize) -> bool {
         let (w, d) = footprint(monument);
-        let floor = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable);
-        let clear = x > 0 && y > 0 && (y - 1..=y + d).all(|ny| (x - 1..=x + w).all(|nx| floor(nx, ny)));
+        let clear = self.stands_clear(monument, x, y);
         if clear {
             for row in &mut self.tiles[y..y + d] {
                 row[x..x + w].fill(Tile::from(monument));
             }
         }
         clear
+    }
+
+    /// Whether `monument` with its top left on (x, y) would stand on floor with floor all round
+    fn stands_clear(&self, monument: &GameObject, x: usize, y: usize) -> bool {
+        let (w, d) = footprint(monument);
+        let floor = |nx: usize, ny: usize| self.tiles.get(ny).and_then(|row| row.get(nx)).is_some_and(|t| t.walkable);
+        x > 0 && y > 0 && (y - 1..=y + d).all(|ny| (x - 1..=x + w).all(|nx| floor(nx, ny)))
     }
 
     /// Whether (x, y), a square of `room`, opens onto floor outside the room: where a corridor
@@ -766,7 +775,7 @@ mod tests {
     }
 
     /// A `w` by `h` room at (2, 2) in 20 by 20 of rock
-    fn big_room(w: usize, h: usize) -> Dungeon {
+    pub(super) fn big_room(w: usize, h: usize) -> Dungeon {
         let mut tiles = walls(20);
         for row in tiles.iter_mut().skip(2).take(h) {
             for tile in row.iter_mut().skip(2).take(w) {
@@ -776,12 +785,12 @@ mod tests {
         Dungeon { width: 20, height: 20, tiles, rooms: vec![Room { x: 2, y: 2, width: w, height: h }], blocked: Default::default(), secrets: Vec::new(), brambles: Vec::new() }
     }
 
-    fn object(id: &str, walkable: bool) -> GameObject {
+    pub(super) fn object(id: &str, walkable: bool) -> GameObject {
         GameObject { id: id.into(), object_type: "decor".into(), walkable, ..Default::default() }
     }
 
     /// How many floor squares can be reached from (x, y)
-    fn reachable(d: &Dungeon, from: (usize, usize)) -> usize {
+    pub(super) fn reachable(d: &Dungeon, from: (usize, usize)) -> usize {
         let mut seen = std::collections::HashSet::from([from]);
         let mut todo = vec![from];
         while let Some((x, y)) = todo.pop() {
@@ -794,11 +803,11 @@ mod tests {
         seen.len()
     }
 
-    fn solid_squares(d: &Dungeon, id: &str) -> Vec<(usize, usize)> {
+    pub(super) fn solid_squares(d: &Dungeon, id: &str) -> Vec<(usize, usize)> {
         (0..d.height).flat_map(|y| (0..d.width).map(move |x| (x, y))).filter(|&(x, y)| d.tiles[y][x].tile_id == id).collect()
     }
 
-    fn monument(id: &str, width: u32, depth: u32) -> GameObject {
+    pub(super) fn monument(id: &str, width: u32, depth: u32) -> GameObject {
         GameObject { width: Some(width), depth: Some(depth), ..object(id, false) }
     }
 

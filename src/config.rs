@@ -48,12 +48,15 @@ pub struct LevelConfig {
     #[serde(default)]
     pub fungus_percent: u32,
     /// Chance in percent that a big room gets a pair of the location's `pillars` either side of
-    /// its middle. None if left out.
+    /// its middle. None if left out. In a location with `planting = "formal"` this, the giants',
+    /// the trees' and the patterns' percents are shares of the rooms instead: what they leave of
+    /// 100 is rooms with nothing in the middle, and an avenue's room draws again for its middle.
     #[serde(default)]
     pub pillar_percent: u32,
     /// Chance in percent that a room's floor square grows one of the location's `trees`, all of
     /// it near the walls, half in the open. Trees are solid and need floor all round. None if
-    /// left out.
+    /// left out. In a formal location, the share of rooms that are an avenue: pairs of one kind
+    /// of tree by the walls on either side.
     #[serde(default)]
     pub tree_percent: u32,
     /// Chance in percent that a room grows one of the location's `giants`, solid like a
@@ -62,6 +65,7 @@ pub struct LevelConfig {
     pub giant_percent: u32,
     /// Chance in percent that a bare room floor square grows one of the location's `bushes`,
     /// all of it near the walls, half in the open. Bushes are walked through. None if left out.
+    /// In a formal location, the chance that a room has beds of them along its walls.
     #[serde(default)]
     pub bush_percent: u32,
     /// Chance in percent that a room has one of the location's `patterns` on its floor. None if
@@ -135,6 +139,12 @@ pub struct Location {
     pub edge_east: String,
     pub face_edge_west: String,
     pub face_edge_east: String,
+    /// How the place is planted. "formal" is a garden somebody laid out: each room gets one
+    /// idea (a pair of `pillars`, one of the `giants`, one of the `patterns`, or an avenue of
+    /// one of the `trees`) and the `bushes` stand in beds along its walls, so the depth's
+    /// percents are shares of its rooms (see `LevelConfig`). Left out, it grows wild: every
+    /// room and square rolls for everything.
+    pub planting: String,
     /// How a cracked wall gives way: "crumble" is stone, punched to bits (what it does when
     /// left out); "snip" is a hollow bush, cut open in a burst of leaves
     pub crack_effect: String,

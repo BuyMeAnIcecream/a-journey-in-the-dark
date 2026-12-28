@@ -2797,6 +2797,7 @@ face_edge_east = "hedge_face_edge_east"
 crack_face = "hollow_hedge_face"
 crack_top = "hollow_hedge_top"
 crack_effect = "snip"
+planting = "formal"
 pillars = [ "hovering_slabs", "drifted_column", "orbiting_stones", "ring_stone",]
 giants = [ "upside_down_tree",]
 trees = [ "planet_tree", "windswept_tree", "parted_tree", "spiral_tree", "circuit_tree",]
