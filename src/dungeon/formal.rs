@@ -702,6 +702,8 @@ mod tests {
                 assert!((x - lean..=x + lean).all(|nx| map.dungeon.tiles[y][nx].walkable), "{id} at ({x}, {y}) has a leaf on the hedge");
             }
         }
-        assert!(count > 600, "a garden has plenty in it: {count} over 30 depths");
+        // Thirty gardens hold about 690 things, 550 to 830 with luck, but only about 170 when no
+        // beds are planted: low enough that luck never fails it, high enough to miss the beds
+        assert!(count > 400, "a garden has plenty in it: {count} over 30 depths");
     }
 }
