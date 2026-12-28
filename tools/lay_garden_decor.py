@@ -166,8 +166,8 @@ def filled(polygon):
 
 
 def broken_paving(seed):
-    """Slabs a tree has come up through: a dark hole, cracks running out from it, and roots in the
-    cracks they've forced open. The pieces are the floor itself, showing through, so its joints
+    """Slabs a tree has come up through: a dark hole, cracks running out from it, and the roots
+    under the slabs, seen only down the hole and in the cracks' open mouths. The pieces are the floor itself, showing through, so its joints
     run on across them; only their ends at the hole are lifted. Three squares by three, the
     trunk's own square in the middle; its foot is on that square's bottom edge."""
     dice = random.Random(seed)
@@ -176,12 +176,12 @@ def broken_paving(seed):
     count = 7
     turns = [2 * math.pi * (i + dice.uniform(-0.25, 0.25)) / count for i in range(count)]
     # Each crack has a kink in it. The pieces either side share it, so they'd fit back together.
-    cracks = [[spot(t, dice.uniform(10, 12)), spot(t + dice.uniform(-0.2, 0.2), dice.uniform(15.5, 17.5)),
-               spot(t + dice.uniform(-0.12, 0.12), dice.uniform(20, 25))] for t in turns]
+    cracks = [[spot(t, dice.uniform(7.5, 9.5)), spot(t + dice.uniform(-0.2, 0.2), dice.uniform(13.5, 16)),
+               spot(t + dice.uniform(-0.12, 0.12), dice.uniform(17.5, 21))] for t in turns]
     picture = {}
 
     # Where a piece tore off the rest of its slab, level with it: a crack and nothing more
-    torn = dice.sample(range(count), 4)
+    torn = dice.sample(range(count), 2)
     for i in torn:
         (x0, y0), (x1, y1) = cracks[i][2], cracks[(i + 1) % count][1]
         bend = (x0 + x1) / 2 + dice.uniform(-2, 2), (y0 + y1) / 2 + dice.uniform(-1.5, 1.5)
@@ -210,24 +210,25 @@ def broken_paving(seed):
             picture[x, y] = rgba(PAVING_HIGH)
             picture[x, y + 1] = rgba(PAVING_LIGHT)
 
-    # The cracks: wide and dark at the hole, closing as they run out
+    # The cracks: open and dark at the hole, a hairline like any joint further out
+    gaps = set(hole)
     for crack in cracks:
         path = line(crack)
         for k, (x, y) in enumerate(path):
             x, y, wide = round(x), round(y), 1 - k / len(path)
-            picture[x, y] = rgba(JOINT if wide < 0.4 else SHADOW)
-            if wide > 0.45:
-                picture[x, y + 1] = rgba(VOID if wide > 0.75 else SHADOW)
+            picture[x, y] = rgba(JOINT if wide < 0.75 else SHADOW)
+            if wide > 0.9:
+                picture[x, y + 1] = rgba(VOID)
+                gaps |= {(x, y), (x, y + 1)}
 
-    # Roots out of the hole, each down a crack until it dives under
+    # The roots are under the slabs. They show only where the floor is open: down the hole, and
+    # in the mouth of a crack, where each one dives under the paving it has lifted.
     for i in dice.sample(range(count), 5):
-        path = line([spot(turns[i], 5)] + cracks[i])
-        path = path[:int(len(path) * dice.uniform(0.7, 0.95))]
-        for k, (x, y) in enumerate(path):
+        path = line([spot(turns[i], 4), spot(turns[i] + dice.uniform(-0.3, 0.3), 8)] + cracks[i][:2])
+        for x, y in path:
             x, y = round(x), round(y)
-            picture[x, y] = rgba(BARK)
-            if k < len(path) * 0.65:
-                picture[x, y + 1] = rgba(BARK_DARK)
+            if (x, y) in gaps and (x, y - 1) in gaps:   # a pixel down, in the dark under the edge
+                picture[x, y] = rgba(BARK if (x, y) in hole else BARK_DARK)
     return part(picture, lambda x, y, c: 0 <= x < 48 and 0 <= y < 48)
 
 
@@ -502,6 +503,34 @@ def standing(pictures, width, height, feet):
     return [moved(p, width * ART // 2 - feet, height * ART - 1 - low) for p in pictures], width, height
 
 
+def into_ground(pictures, feet, above=12):
+    """A tree's trunk without the roots spread round its foot: they are under the paving, so the
+    trunk goes down into its hole about as wide as it is `above` pixels up. Leaves are left alone."""
+    out = []
+    for picture in pictures:
+        wood = {p for p, c in picture.items() if c not in GOLDS}
+        low = max(y for _, y in wood)
+        row = lambda y: sorted(x for x, wy in wood if wy == y)
+        up = next(a for a in range(above, 0, -1) if all(row(low - b) for b in range(a + 1)))  # a short stump has less
+        start = row(low - up)
+        nearest = min(start, key=lambda x: abs(x - feet))
+        left = right = nearest
+        while left - 1 in start: left -= 1
+        while right + 1 in start: right += 1
+        most, kept = right - left + 3, dict(picture)
+        for y in range(low - up + 1, low + 1):
+            run = [x for x in row(y) if left - 1 <= x <= right + 1]
+            if run:
+                middle = (run[0] + run[-1]) // 2
+                run = [x for x in run if abs(x - middle) <= most // 2]
+                left, right = run[0], run[-1]
+            for x in row(y):
+                if x not in run:
+                    del kept[x, y]
+        out.append(kept)
+    return out
+
+
 def lying(picture, width, height, dx=0, dy=0):
     return [moved(picture, dx, dy)], width, height
 
@@ -530,11 +559,11 @@ def pictures():
     yield 'drifted_column', *standing(loop(drifted_column, FLOAT_FRAMES), 2, 5, 15)
     yield 'orbiting_stones', *standing(loop(orbiting_stones, SPIN_FRAMES), 3, 4, 20)
     yield 'ring_stone', *standing(loop(ring_stone, FLOAT_FRAMES), 3, 3, 19)
-    yield 'planet_tree', *standing(loop(planet_tree, SPIN_FRAMES), 4, 5, 32)
-    yield 'windswept_tree', *standing(loop(windswept_tree, SPIN_FRAMES), 4, 5, 19)
-    yield 'parted_tree', *standing(loop(parted_tree, FLOAT_FRAMES), 3, 5, 18)
-    yield 'spiral_tree', *standing([still('14A', range(56, 74, 2))], 4, 5, 30)
-    yield 'circuit_tree', *standing([still('14B', range(58, 78, 2))], 4, 5, 29)
+    yield 'planet_tree', *standing(into_ground(loop(planet_tree, SPIN_FRAMES), 32), 4, 5, 32)
+    yield 'windswept_tree', *standing(into_ground(loop(windswept_tree, SPIN_FRAMES), 19), 4, 5, 19)
+    yield 'parted_tree', *standing(into_ground(loop(parted_tree, FLOAT_FRAMES), 18), 3, 5, 18)
+    yield 'spiral_tree', *standing(into_ground([still('14A', range(56, 74, 2))], 30), 4, 5, 30)
+    yield 'circuit_tree', *standing(into_ground([still('14B', range(58, 78, 2))], 29), 4, 5, 29)
     yield 'upside_down_tree', *standing(loop(upside_down_tree, FLOAT_FRAMES), 4, 5, 31)
     yield 'broken_paving', [broken_paving(seed) for seed in (1, 2, 4, 5)], 3, 3
 
