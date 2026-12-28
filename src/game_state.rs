@@ -1276,7 +1276,8 @@ mod tests {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let objects = GameObjectRegistry::load_from_config(&config);
         let garden = config.locations.iter().find(|l| l.id == "garden").expect("the garden");
-        let depth = crate::config::LevelConfig { tree_percent: 4, bush_percent: 8, giant_percent: 30, pattern_percent: 60, pillar_percent: 60, ..config.levels[0].clone() };
+        // Every room with something in its middle, the stairs' room too
+        let depth = crate::config::LevelConfig { pillar_percent: 30, giant_percent: 30, tree_percent: 20, pattern_percent: 20, bush_percent: 70, ..config.levels[0].clone() };
         let mut hidden = 0;
         for _ in 0..40 {
             let map = MapGenerator::generate_map(&TileRegistry::load_from_config(&config), &objects, Some(&depth), garden);
