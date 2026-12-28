@@ -132,8 +132,8 @@ const MONUMENT_WINDOW_FADE = 4;
 let monumentCanvas = null;  // a monument with a window is drawn here first, then the window cut out
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity, rise in squares }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
-// Monuments (a statue, pillars): object id -> { width, depth, height } in squares. Solid but not
-// wall; drawn as one picture by drawMonuments()
+// Monuments (a statue, pillars): object id -> { width, depth, height } in squares, and whether it
+// `castsShadow`. Solid but not wall; drawn as one picture by drawMonuments()
 const monuments = new Map();
 let sporeColors = new Map();  // object_id -> the colour of the spores that drift up out of it
 let scatterPercents = new Map();  // object_id -> how much of what it grows on it grows on (`scatter_percent`)
@@ -183,7 +183,11 @@ async function loadGameConfig() {
                 const sprites = obj.sprites || [];
                 spriteFrames.set(obj.id, sprites.length);
                 if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
-                if (obj.height) monuments.set(obj.id, { width: obj.width || 1, depth: obj.depth || 1, height: obj.height });
+                if (obj.height) {
+                    monuments.set(obj.id, {
+                        width: obj.width || 1, depth: obj.depth || 1, height: obj.height, castsShadow: !!obj.casts_shadow,
+                    });
+                }
                 if (obj.spore_color) sporeColors.set(obj.id, obj.spore_color);
                 if (obj.scatter_percent) scatterPercents.set(obj.id, obj.scatter_percent);
                 if (obj.light_color) {
@@ -424,12 +428,14 @@ function render() {
     drawTiles(ctx);
     drawDecor(ctx);
     drawWallShadows(ctx);
-    // On the floor, from the bottom up: stairs, chests, room features (a vending machine under
-    // the item a purchase drops onto it), then items (a chest's potion shows on the chest)
+    // On the floor, from the bottom up: stairs, the shadows of all that stands, chests, room
+    // features (a vending machine under the item a purchase drops onto it), then items (a
+    // chest's potion shows on the chest)
     if (gameState.stairs_position) {
         const [x, y] = gameState.stairs_position;
         if (inView(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
     }
+    drawShadows(ctx);
     drawChests(ctx);
     drawFires(ctx);
     drawFeatures(ctx);
@@ -687,6 +693,53 @@ function thingSquares() {
     return things;
 }
 
+// The shadows of what stands on the floor (shadows.js), under all of it, in the darkest colour
+// of the place. They fall on floor only: a wall in front of someone's feet is higher than the floor.
+function drawShadows(ctx) {
+    ctx.save();
+    clipToFloor(ctx);
+    const color = currentLocation().void_color || '#000000';
+    const cast = (info, x, y, { width = 1, height = 1, flip = false } = {}) => {
+        const src = spriteSource(info);
+        if (!src) return;
+        const w = SPRITE_SHEET_TILE_SIZE * width, h = SPRITE_SHEET_TILE_SIZE * height;
+        window.Shadows.draw(ctx, color, { src, w, h, at: toScreen(x, y + 1), flip });
+    };
+    for (const d of window.Decor.all()) {
+        if (d.castsShadow) cast(getVariantSpriteInfo(d.objectId, d.variant), d.x, d.y + d.depth - 1, d);
+    }
+    for (const c of gameState.chests) {
+        if (inView(c.x, c.y)) cast(getSpriteInfo(c.object_id, c.is_open), c.x, c.y);
+    }
+    for (const f of gameState.features || []) {
+        if (inView(f.x, f.y)) cast(getSpriteInfo(f.object_id), f.x, f.y);
+    }
+    for (const entity of gameState.entities) {
+        const step = window.MonsterSteps.pose(entity.id);
+        const { x, y } = characterSquare(entity, step);
+        if (sealedTile(x, y)) continue;
+        // It slides along with a lunge or a recoil, but stays on the floor when a hop lifts the body
+        const pose = window.HitEffects.pose(entity.id);
+        cast(getVariantSpriteInfo(entity.object_id, entity.variant), x + pose.dx / TILE_SIZE, y + pose.dy / TILE_SIZE,
+            { flip: facesRight(entity, step) });
+    }
+    ctx.restore();
+}
+
+// Draw only on the floor in view (the ground under a monument is floor too)
+function clipToFloor(ctx) {
+    const v = lastViewport;
+    ctx.beginPath();
+    for (let y = v.minY; y <= v.maxY; y++) {
+        for (let x = v.minX; x <= v.maxX; x++) {
+            if (isRock(x, y) || sealedTile(x, y)) continue;
+            const at = toScreen(x, y);
+            ctx.rect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+        }
+    }
+    ctx.clip();
+}
+
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
 function drawChests(ctx) {
     for (const chest of gameState.chests) {
@@ -741,6 +794,11 @@ function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
     return own ? { x: own.x, y: own.y } : { x: entity.x, y: entity.y };
 }
 
+// Which way a character faces: mid-step the way it steps, else as the server says
+function facesRight(entity, step) {
+    return step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+}
+
 function drawCharacters(ctx) {
     const v = lastViewport;
     for (const entity of gameState.entities) {
@@ -761,12 +819,11 @@ function drawCharacters(ctx) {
         ctx.save();
         // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
         const pose = window.HitEffects.pose(entity.id);
-        const lift = step ? step.lift : bopOffset(entity);
+        const lift = (step ? step.lift : bopOffset(entity)) + pose.lift;
         ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
         ctx.rotate(pose.angle);
         // Sprites face left, so flip the ones facing right
-        const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
-        if (facingRight) ctx.scale(-1, 1);
+        if (facesRight(entity, step)) ctx.scale(-1, 1);
         const x = -TILE_SIZE / 2;
         const y = -TILE_SIZE;
 
@@ -1862,8 +1919,8 @@ function setupInputHandlers() {
             e.preventDefault();
             return;
         }
-        // The stairs prompt, the card between levels and the victory screen come first
-        if (window.LevelFlow.handleKey(e)) {
+        // The stairs prompt, the card between levels and the victory and death screens come first
+        if (window.LevelFlow.handleKey(e) || window.DeathScreen.handleKey(e)) {
             e.preventDefault();
             stopMovementInterval();
             keysPressed.clear();
@@ -1952,6 +2009,7 @@ function init() {
     setupInputHandlers();
     window.Session.setupButtons(sendCommand, leaveGame);
     window.LevelFlow.init(sendCommand, artLoaded);
+    window.DeathScreen.init(sendCommand);
     window.IdlePartner.init(sendCommand);
     window.Recording.setup(sendCommand);
     // Keep drawing between server updates, for the idle bop and the light's pulse

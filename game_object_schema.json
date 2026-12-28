@@ -197,6 +197,16 @@
       "label": "Squares tall its picture is (a monument)"
     },
     {
+      "name": "casts_shadow",
+      "field_type": "Option<bool>",
+      "optional": true,
+      "default": "false",
+      "show_for_types": [
+        "decor"
+      ],
+      "label": "Shadow at its foot (a monument with none painted in)"
+    },
+    {
       "name": "scatter_percent",
       "field_type": "Option<u32>",
       "optional": true,

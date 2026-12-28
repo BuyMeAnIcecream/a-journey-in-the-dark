@@ -28,11 +28,12 @@ pub fn fill(page: &str, site: &str, invite: Option<&str>) -> String {
         .replace("{{SITE_URL}}", site)
 }
 
-/// Where this server is being reached, as the request says: the Railway address today, our
-/// own domain once it points here, `localhost` on a laptop. `host` is axum's reading of it,
-/// which also finds it where HTTP/2 and proxies put it. Railway answers over https and says so
-/// in `X-Forwarded-Proto` (a list, first proxy first, when there are several). Anything that
-/// isn't a plain host name falls back to localhost rather than going onto the page.
+/// Where this server is being reached, as the request says: `starodub.me` when the website in
+/// front of the game passes a player on, the service's own Railway address, `localhost` on a
+/// laptop. `host` is axum's reading of it, which also finds it where HTTP/2 and proxies put it.
+/// Players come over https, and the proxy in front says so in `X-Forwarded-Proto` (a list,
+/// first proxy first, when there are several). Anything that isn't a plain host name falls
+/// back to localhost rather than going onto the page.
 pub fn site_url(host: Option<&str>, headers: &HeaderMap) -> String {
     let host = host
         .filter(|h| !h.is_empty() && h.len() <= 253)
@@ -48,9 +49,9 @@ pub fn site_url(host: Option<&str>, headers: &HeaderMap) -> String {
 }
 
 /// The folder the game lives in on its domain, from `BASE_PATH`: `/games/journey` when it is
-/// one game among others on starodub.me, empty when it has the whole domain to itself (a
-/// laptop, Railway's own address). Every route sits under it and the page's links are
-/// relative to it, so the same build plays in either place.
+/// one part of starodub.me, next to the website, empty when it has the whole address to itself
+/// (a laptop). The website passes the folder on as it is, so the routes have to sit under it;
+/// the page's links are relative to it, so the same build plays in either place.
 pub fn base_path() -> &'static str {
     static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     BASE.get_or_init(|| {
