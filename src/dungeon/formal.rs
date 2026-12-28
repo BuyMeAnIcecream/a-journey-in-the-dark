@@ -66,7 +66,8 @@ impl Plot {
     fn of(thing: &GameObject, x: usize, y: usize) -> Self {
         let (w, d) = footprint(thing);
         let across = thing.picture_width.map_or(w, |wide| wide as usize).max(w) as i32;
-        let tall = thing.height.unwrap_or(1) as i32;
+        // Something that lies flat is as tall as it is deep, whatever `height` says
+        let tall = thing.height.unwrap_or(1).max(d as u32) as i32;
         // In half squares: a picture a square wider than its foot sticks out half a square
         let left = 2 * x as i32 - (across - w as i32);
         let foot = (y + d) as i32;
@@ -442,6 +443,12 @@ mod tests {
             let same = move |x: usize, y: usize| d.tiles[y][x].tile_id == id;
             solid_squares(d, id).into_iter().filter(move |&(x, y)| !same(x - 1, y) && !same(x, y - 1)).map(move |(x, y)| (id, x, y))
         }).collect()
+    }
+
+    #[test]
+    fn a_pattern_covers_every_row_it_lies_on() {
+        let pattern = Plot::of(&GameObject { walkable: true, ..monument("root_seam", 4, 4) }, 10, 10);
+        assert_eq!((pattern.x0, pattern.y0, pattern.x1, pattern.y1), (10, 10, 13, 13), "all sixteen squares, with no `height` set");
     }
 
     #[test]
