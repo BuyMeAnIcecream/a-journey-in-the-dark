@@ -54,9 +54,9 @@
     // floor square grows decor (fungus, sprigs), `glowId` the location's wall glow (none if
     // it has none), and `object(id)` what an object needs here:
     // { frames, scatterPercent, sporeColor, shape, pattern } (`shape` a monument's { width, depth,
-    // height, pictureWidth }, `pattern` { width, depth, motion, count } for one that lies across
-    // several squares, with its hanging leaves if any; `scatterPercent` for the wall glow, the share of wall faces with fungus at
-    // their foot that glow).
+    // height, pictureWidth, castsShadow }, `pattern` { width, depth, motion, count } for one that
+    // lies across several squares, with its hanging leaves if any; `scatterPercent` for the wall
+    // glow, the share of wall faces with fungus at their foot that glow).
     function update(view, reach, square, tileAt, isWall, isDecor, glowId, object) {
         placed = [];
         const glow = object(glowId);
@@ -119,7 +119,8 @@
     // The decor laid out by update(): { objectId, variant, x, y, kind } with x and y in squares,
     // off the grid. `kind` is 'growth' (fungus or a sprig, with `spores` its spore colour if
     // any), 'glow' (on a wall's face), 'pattern' (flat on the floor) or 'monument' (x and y the top
-    // left square of these two, with their width, depth and the rest in squares). game.js draws them and gives each its light.
+    // left square of these two, with their width, depth and the rest in squares, and whether a
+    // monument `castsShadow`). game.js draws them and gives each its light.
     function all() {
         return placed;
     }
