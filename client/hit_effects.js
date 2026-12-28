@@ -319,10 +319,11 @@
         return blows.length > 0 || pops.length > 0 || ups.length > 0 || effects.length > 0;
     }
 
-    // How to draw one character right now: offset in pixels, tilt in radians (around its
-    // feet) and how white it flashes (0 to 1)
+    // How to draw one character right now: offset in pixels, how high it is lifted off the
+    // floor (its shadow stays down), tilt in radians (around its feet) and how white it
+    // flashes (0 to 1)
     function pose(entityId, t = now()) {
-        const p = { dx: 0, dy: 0, angle: 0, flash: 0 };
+        const p = { dx: 0, dy: 0, lift: 0, angle: 0, flash: 0 };
         for (const b of blows) {
             if (b.attackerId === entityId && !b.landing) {
                 const u = (t - b.start) / LUNGE_MS;
@@ -360,7 +361,7 @@
         for (const up of ups) {
             if (up.entityId !== entityId) continue;
             const u = (t - up.start) / LEVEL_HOP_MS;
-            if (u > 0 && u < 1) p.dy -= LEVEL_HOP_PX * Math.sin(Math.PI * u);
+            if (u > 0 && u < 1) p.lift += LEVEL_HOP_PX * Math.sin(Math.PI * u);
         }
         return p;
     }

@@ -196,6 +196,13 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breaks_ground: Option<String>,
+    /// For a monument: whether the client draws a shadow at its foot. The plants and the
+    /// garden's decor leave it out: theirs is painted into their picture, or they come up through
+    /// broken paving. False when missing. (Chests, room features
+    /// and characters always have one.)
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub casts_shadow: Option<bool>,
     #[serde(default)]
     pub sprites: Vec<SpriteCoord>,  // Array of sprite coordinates for randomization (default state, or "before" for interactables)
     #[serde(default)]

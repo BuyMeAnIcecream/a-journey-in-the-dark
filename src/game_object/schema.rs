@@ -203,6 +203,14 @@ impl GameObjectSchema {
                 label: Some("Object id of the broken floor round its foot".to_string()),
             },
             FieldSchema {
+                name: "casts_shadow".to_string(),
+                field_type: "Option<bool>".to_string(),
+                optional: true,
+                default: Some("false".to_string()),
+                show_for_types: vec!["decor".to_string()],
+                label: Some("Shadow at its foot (a monument with none painted in)".to_string()),
+            },
+            FieldSchema {
                 name: "scatter_percent".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,

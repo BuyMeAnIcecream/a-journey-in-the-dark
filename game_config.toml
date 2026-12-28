@@ -584,6 +584,7 @@ light_intensity = 0.7
 width = 3
 depth = 1
 height = 4
+casts_shadow = true
 [[game_objects.sprites]]
 x = 3
 y = 1
@@ -601,6 +602,7 @@ light_intensity = 0.8
 width = 3
 depth = 1
 height = 3
+casts_shadow = true
 [[game_objects.sprites]]
 x = 6
 y = 2
@@ -1451,6 +1453,7 @@ light_intensity = 0.9
 width = 3
 depth = 2
 height = 5
+casts_shadow = true
 [[game_objects.sprites]]
 x = 0
 y = 0

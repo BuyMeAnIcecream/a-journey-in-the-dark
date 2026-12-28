@@ -135,7 +135,7 @@ let monsterShots = new Map();  // object_id -> the colour of what this monster t
 let objectLights = new Map();  // object_id -> the light it carries: { color: [r, g, b], radius in squares, intensity, rise in squares }
 let decorIds = new Set();  // objects that only dress the floor (fungus), drawn off the grid by decor.js
 // Monuments (a statue, pillars, trees): object id -> { width, depth, height, pictureWidth } in
-// squares. Solid but not wall; drawn as one picture by drawMonuments()
+// squares, and whether it `castsShadow`. Solid but not wall; drawn as one picture by drawMonuments()
 const monuments = new Map();
 // Decor that lies flat across several squares (roots, a ring of leaves), walked over: object id ->
 // { width, depth, motion, count }, the last two for the leaves hanging over it
@@ -191,7 +191,11 @@ async function loadGameConfig() {
                 spriteFrames.set(obj.id, sprites.length);
                 if (obj.object_type === 'decor' && obj.walkable) decorIds.add(obj.id);
                 const [width, depth] = [obj.width || 1, obj.depth || 1];
-                if (obj.height && !obj.walkable) monuments.set(obj.id, { width, depth, height: obj.height, pictureWidth: obj.picture_width || width });
+                if (obj.height && !obj.walkable) {
+                    monuments.set(obj.id, {
+                        width, depth, height: obj.height, pictureWidth: obj.picture_width || width, castsShadow: !!obj.casts_shadow,
+                    });
+                }
                 if (obj.object_type === 'decor' && obj.walkable && obj.width) {
                     floorPatterns.set(obj.id, { width, depth, motion: obj.leaf_motion, count: obj.leaf_count || 0 });
                 }
@@ -434,11 +438,12 @@ function render() {
     drawDecor(ctx);
     drawWallShadows(ctx);
     drawMarks(ctx);
+    const standing = standingCharacters();
+    drawShadows(ctx, standing);
     window.Hedges.draw(ctx, currentLocation(), lastViewport, wallSide, drawPiece);
     drawFloorThings(ctx, inView);
     drawBrambles(ctx);
     window.Decor.draw(ctx, toScreen, TILE_SIZE, performance.now());
-    const standing = standingCharacters();
     drawHangingLeaves(ctx, standing, false);
     drawCharacters(ctx, standing);
     drawHangingLeaves(ctx, standing, true);
@@ -778,6 +783,53 @@ function stairsObject() {
     return currentLocation().stairs || 'stairs';
 }
 
+// The shadows of what stands on the floor (shadows.js), under all of it, in the darkest colour
+// of the place. They fall on floor only: a wall in front of someone's feet is higher than the floor.
+function drawShadows(ctx, standing) {
+    ctx.save();
+    clipToFloor(ctx);
+    const color = currentLocation().void_color || '#000000';
+    const cast = (info, x, y, { width = 1, height = 1, flip = false } = {}) => {
+        const src = spriteSource(info);
+        if (!src) return;
+        const w = SPRITE_SHEET_TILE_SIZE * width, h = SPRITE_SHEET_TILE_SIZE * height;
+        window.Shadows.draw(ctx, color, { src, w, h, at: toScreen(x, y + 1), flip });
+    };
+    for (const d of window.Decor.all()) {
+        if (!d.castsShadow) continue;
+        cast(decorSprite(d), monumentTop(d).x, d.y + d.depth - 1, { width: d.pictureWidth, height: d.height });
+    }
+    for (const c of gameState.chests) {
+        if (inView(c.x, c.y)) cast(getSpriteInfo(c.object_id, c.is_open), c.x, c.y);
+    }
+    for (const f of gameState.features || []) {
+        if (inView(f.x, f.y)) cast(getSpriteInfo(f.object_id), f.x, f.y);
+    }
+    for (const { entity, step, info, x, y } of standing) {
+        // It slides along with a lunge or a recoil, but stays on the floor when a hop lifts the body.
+        // A picture wider than its square stands in the middle of it.
+        const pose = window.HitEffects.pose(entity.id);
+        const [width, height] = info.size;
+        cast(info, x - (width - 1) / 2 + pose.dx / TILE_SIZE, y + pose.dy / TILE_SIZE,
+            { width, height, flip: facesRight(entity, step) });
+    }
+    ctx.restore();
+}
+
+// Draw only on the floor in view (the ground under a monument is floor too)
+function clipToFloor(ctx) {
+    const v = lastViewport;
+    ctx.beginPath();
+    for (let y = v.minY; y <= v.maxY; y++) {
+        for (let x = v.minX; x <= v.maxX; x++) {
+            if (isRock(x, y) || sealedTile(x, y)) continue;
+            const at = toScreen(x, y);
+            ctx.rect(at.x, at.y, TILE_SIZE, TILE_SIZE);
+        }
+    }
+    ctx.clip();
+}
+
 // An opened chest is dimmed, so it reads as emptied and doesn't compete with its potion
 function drawChests(ctx, shows) {
     for (const chest of gameState.chests) {
@@ -850,6 +902,11 @@ function characterSquare(entity, step = window.MonsterSteps.pose(entity.id)) {
     return own ? { x: own.x, y: own.y } : { x: entity.x, y: entity.y };
 }
 
+// Which way a character faces: mid-step the way it steps, else as the server says
+function facesRight(entity, step) {
+    return step && step.facingRight !== null ? step.facingRight : entity.facing_right;
+}
+
 // A monster's picture can be bigger than the one square it stands on (`width` and `height` in
 // the config): it stands in the middle of its bottom edge and rises over the squares behind.
 // It never hides anyone or anything there: the big ones are drawn first, then the smaller ones
@@ -909,12 +966,11 @@ function drawCharacter(ctx, { entity, step, info, x: ex, y: ey }) {
     ctx.save();
     // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
     const pose = window.HitEffects.pose(entity.id);
-    const lift = step ? step.lift : bopOffset(entity);
+    const lift = (step ? step.lift : bopOffset(entity)) + pose.lift;
     ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
     ctx.rotate(pose.angle);
     // Sprites face left, so flip the ones facing right
-    const facingRight = step && step.facingRight !== null ? step.facingRight : entity.facing_right;
-    if (facingRight) ctx.scale(-1, 1);
+    if (facesRight(entity, step)) ctx.scale(-1, 1);
     const [w, h] = info.size.map(squares => squares * TILE_SIZE);
     const drawPicture = (sheet, sx, sy) => ctx.drawImage(sheet, sx, sy, w, h, -w / 2, -h, w, h);
 

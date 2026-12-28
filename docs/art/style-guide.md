@@ -425,6 +425,10 @@ is only the room. Decor should still make you want to explore, but it shouldn't 
 - **Things you can use stand clear.** They fill one tile, sit on the floor with a clean
   silhouette and nothing growing over them. Decor sits against walls, in corners or in a set
   pattern (a pair of pillars), is overgrown, and is often bigger than a tile.
+- **Things that stand cast a shadow.** The game draws a small one at the feet of every chest,
+  room feature, character and stone monument, in the wall shadow's two shades, a little longer
+  on the right, away from the light. Leave it out of their sprites, or they get two, and stand
+  the feet on the sprite's bottom row, where the shadow starts. Plants have theirs painted in.
 - **Things you can use catch the light.** A small glint that comes and goes marks them; decor
   never glints.
 - **Decor leads you; it doesn't stand in.** A trail of fungus light can lead to a side room or a
