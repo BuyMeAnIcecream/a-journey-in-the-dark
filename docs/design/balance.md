@@ -794,7 +794,7 @@ tree 22%, the hound 21%.
 
 **In pairs that was far too hard: 2% (± 1).** The second dwarf brought 60% more monsters, as on
 every depth, to rooms that were already full. So a depth can now have its own
-`extra_monsters_percent`. Every saved pair played twice with each of these:
+`extra_monsters_percent`. Tried with 1,600 runs each (800 for the 30%):
 
 | More monsters for the second dwarf | Two dwarves |
 |---|---|

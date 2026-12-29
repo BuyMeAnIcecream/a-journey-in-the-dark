@@ -3348,7 +3348,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_level_has_the_boss_instead_of_stairs_and_he_grows_with_the_party() {
+    fn the_boss_has_no_stairs_on_his_depth_and_he_grows_with_the_party() {
         let mut g = levelled_game();
         g.add_player("a".into());
         g.add_player("b".into());
