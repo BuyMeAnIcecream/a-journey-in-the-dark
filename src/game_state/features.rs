@@ -311,7 +311,7 @@ impl GameState {
     /// do; the drum itself pays nothing. It's used up for everyone. Nothing happens if there's
     /// no room for anyone to come.
     fn beat_drum(&mut self, p: usize, f: usize) -> Option<GameMessage> {
-        let count = self.party_scaling.monsters(self.room_features.wardrum_monsters, self.scaled_for_party);
+        let count = self.depth_scaling().monsters(self.room_features.wardrum_monsters, self.scaled_for_party);
         let health = self.party_scaling.health_percent(self.scaled_for_party);
         let mut squares = self.squares_to_answer_from(self.entities[p].x, self.entities[p].y);
         squares.truncate(count);

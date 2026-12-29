@@ -1881,7 +1881,7 @@ name = "Werewolf"
 object_type = "character"
 walkable = false
 health = 60
-attack = 16
+attack = 18
 monster = true
 sprite_sheet = "garden_monsters.png"
 width = 2
@@ -1913,7 +1913,7 @@ name = "Hound"
 object_type = "character"
 walkable = false
 health = 28
-attack = 12
+attack = 14
 monster = true
 sprite_sheet = "garden_monsters.png"
 width = 2
@@ -2722,7 +2722,7 @@ bush_percent = 18
 fungus_percent = 24
 pillar_percent = 80
 name = "The Warchief's Hall"
-beyond = [ "The Orc Warchief is still down there, telling everyone you were taller.", "Only the Orc Warchief stood between you and daylight. He does take up most of the doorway.",]
+beyond = [ "The Orc Warchief is still down there, telling everyone you were taller.", "Only the Orc Warchief stood between you and some fresh air. He does take up most of the doorway.",]
 min_rooms = 7
 max_rooms = 9
 min_monsters_per_room = 2
@@ -2734,6 +2734,29 @@ alcoves = 4
 alcove_contents = [ "gold", "lesser_potion", "chest_wood",]
 allowed_monsters = [ "orc_butcher", "goblin_slinger", "troll",]
 boss = "orc_warchief"
+
+[[levels]]
+level_number = 4
+location = "garden"
+gold_percent = 78
+pillar_percent = 30
+giant_percent = 10
+tree_percent = 35
+pattern_percent = 25
+bush_percent = 90
+name = "The King's Garden"
+beyond = [ "The way out was just past the next hedge. Every hedge says that.", "The King's Garden closes at dusk. It has been dusk for three hundred years.", "You never met the gardener. The werewolf did, and the beds have done very well since.",]
+min_rooms = 7
+max_rooms = 9
+min_monsters_per_room = 3
+max_monsters_per_room = 4
+extra_monsters_percent = 15
+chest_count = 4
+extra_corridors = 3
+wide_corridor_percent = 33
+alcoves = 4
+alcove_contents = [ "gold", "lesser_potion", "chest_wood",]
+allowed_monsters = [ "corrupt_tree", "spiky_flower", "werewolf", "hound",]
 
 
 [party]
