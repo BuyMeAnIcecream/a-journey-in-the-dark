@@ -4392,6 +4392,11 @@ mod tests {
         (e.max_health, e.current_health) = (health, health);
     }
 
+    /// Almost an action's worth, so even a slow monster acts next round
+    fn set_energy(g: &mut GameState, id: &str, energy: u32) {
+        g.entities.iter_mut().find(|e| e.id == id).unwrap().energy = energy;
+    }
+
     fn kinds(g: &GameState) -> Vec<StepKind> {
         g.monster_steps.iter().filter(|s| s.entity_id == "m").map(|s| s.kind).collect()
     }
@@ -4455,18 +4460,19 @@ mod tests {
 
     #[test]
     fn a_stunned_monster_forgets_what_it_warned_of() {
-        for object in ["corrupt_tree", "werewolf"] {
+        for object in ["corrupt_tree", "werewolf", "brass_gardener"] {
             let mut g = garden_fight(object, 6, 2);
             teach(&mut g, "a", Skill::Slam);
             // A wall of a troll behind it, so the slam stuns it
             foe(&mut g, "wall", "troll", 7, 2, 0);
             g.entities.last_mut().unwrap().speed = 0;
+            set_energy(&mut g, "m", 99);
             round(&mut g, "wait");
             assert!(entity(&g, "m").warned.is_some());
             g.monster_steps.clear();
             g.handle_command(&slam("right"), "a");
             assert!(entity(&g, "m").warned.is_none());
-            assert!(!kinds(&g).contains(&StepKind::Sweep) && !kinds(&g).contains(&StepKind::Attack), "{object}: {:?}", kinds(&g));
+            assert!(!kinds(&g).iter().any(|k| matches!(k, StepKind::Sweep | StepKind::Attack | StepKind::Cut)), "{object}: {:?}", kinds(&g));
             assert!(!hurt(&g, "a"));
         }
     }
@@ -4568,6 +4574,119 @@ mod tests {
         let mut g = garden_fight("spiky_flower", 6, 2);
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
         assert_eq!(pos(&g, "m"), (6, 2));
+    }
+
+    /// These squares of the dwarf's row of the hall
+    fn row_of(squares: impl Iterator<Item = usize>) -> Vec<(usize, usize)> {
+        squares.map(|x| (x, 2)).collect()
+    }
+
+    #[test]
+    fn a_brass_gardener_marks_a_row_past_the_dwarf_before_it_charges() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_energy(&mut g, "m", 99);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert!(!hurt(&g, "a"), "a warning hurts nobody");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Cut { squares: row_of((2..=7).rev()) }), "six squares");
+    }
+
+    #[test]
+    fn a_brass_gardener_charges_down_its_row_the_very_next_round_at_double_damage() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_health(&mut g, "a", 1000);
+        set_energy(&mut g, "m", 99);
+        let gardener = g.entities.iter_mut().find(|e| e.id == "m").unwrap();
+        (gardener.attack, gardener.attack_spread_percent, gardener.crit_chance_percent) = (20, 0, 0);
+        round(&mut g, "wait");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Cut], "slow as it is, it never keeps them waiting");
+        assert_eq!(1000 - player(&g, "a").current_health, 40 - player(&g, "a").defense as u32);
+        assert_eq!(pos(&g, "m"), (2, 2), "on past the dwarf to the end of the row");
+    }
+
+    #[test]
+    fn a_dwarf_who_steps_out_of_the_brass_gardeners_row_is_missed_but_not_one_who_backs_up_along_it() {
+        for (step, is_hit) in [("move_up", false), ("move_left", true)] {
+            let mut g = garden_fight("brass_gardener", 8, 2);
+            set_energy(&mut g, "m", 99);
+            round(&mut g, "wait");
+            assert_eq!(round(&mut g, step), [StepKind::Cut]);
+            assert_eq!(hurt(&g, "a"), is_hit, "{step}");
+        }
+    }
+
+    #[test]
+    fn a_brass_gardener_cuts_the_monsters_in_its_row_too() {
+        let mut g = garden_fight("brass_gardener", 9, 2);
+        foe(&mut g, "hound", "hound", 7, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        set_health(&mut g, "hound", 1);
+        set_energy(&mut g, "m", 99);
+        let (kills, xp) = (g.run.kills, player(&g, "a").xp);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_some(), "a hound in the way doesn't put it off");
+        round(&mut g, "move_up");
+        assert!(!entity(&g, "hound").is_alive());
+        assert_eq!(g.run.kills, kills + 1, "it counts for the dwarves");
+        assert!(player(&g, "a").xp > xp || player(&g, "a").level > 1);
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_brass_gardeners_row_stops_at_a_pillar() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.tiles[2][4].walkable = false;
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Cut { squares: row_of((5..=7).rev()) }));
+        round(&mut g, "move_up");
+        assert_eq!(pos(&g, "m"), (5, 2), "and so does the charge");
+    }
+
+    #[test]
+    fn a_dwarf_behind_a_pillar_is_safe_from_a_brass_gardener() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.tiles[2][6].walkable = false;
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_none());
+    }
+
+    #[test]
+    fn a_brass_gardener_is_jammed_for_one_round_after_its_charge() {
+        let mut g = garden_fight("brass_gardener", 6, 2);
+        set_health(&mut g, "a", 1000);
+        // Nowhere to run past the dwarf: it stays right beside them
+        for x in 1..5 {
+            g.dungeon.tiles[2][x].walkable = false;
+        }
+        set_energy(&mut g, "m", 99);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Cut]);
+        assert_eq!(pos(&g, "m"), (6, 2), "no room past the dwarf");
+        assert!(entity(&g, "m").jammed);
+        assert_eq!(round(&mut g, "wait"), [], "a free turn for the dwarf");
+        assert!(!entity(&g, "m").jammed);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "then it's back, slow as it is");
+    }
+
+    #[test]
+    fn a_brass_gardener_trims_the_brambles_in_its_row() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.brambles.push(crate::dungeon::Bramble { x: 7, y: 2, rounds: 9 });
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        round(&mut g, "move_up");
+        assert!(g.dungeon.brambles.is_empty());
+        assert_eq!(pos(&g, "m"), (2, 2));
+    }
+
+    #[test]
+    fn a_brass_gardener_leaves_a_dwarf_who_is_not_in_a_fight_with_it_alone() {
+        let mut g = garden_fight("brass_gardener", 11, 2);
+        assert!(!g.in_fight("a"), "six squares is out of its sight");
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_none());
     }
 
     #[test]

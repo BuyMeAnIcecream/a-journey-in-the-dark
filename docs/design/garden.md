@@ -1,6 +1,6 @@
 # The King's Garden: how it plays
 
-The rules of the second chapter, depths 4 to 6. How it looks, and what its four monsters are
+The rules of the second chapter, depths 4 to 6. How it looks, and what its monsters are
 like, is in the [style guide](../art/style-guide.md). Depth 4 is in the
 game, and the stairs there lead out and win the run until depths 5 and 6 are built.
 
@@ -28,6 +28,15 @@ Decided, not built:
   get through, alone or in pairs. How we got there is in [balance.md](balance.md).
 - **A second dwarf brings fewer extra monsters here** (`extra_monsters_percent` on the depth: 15%,
   against 60% in the halls), because the rooms are already full.
+
+## Depths 5 and 6
+
+Not built. One new monster comes in on each, beside depth 4's four.
+
+- **Depth 6's is the brass gardener,** decided and built, December 2026, and waiting in the garden's
+  test room. It punishes standing in line: it marks a row, charges down it for double damage,
+  hits its own side too, and is jammed for a round after. Its rules are in the README. Its
+  numbers (75 health, 18 attack, 5 defense) are a first guess, to be tuned once the depth exists.
 
 ## Testing it
 

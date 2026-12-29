@@ -75,9 +75,12 @@ pub struct Entity {
     /// A hound that had nowhere to run after its bite, and stands its ground
     #[serde(default)]
     pub cornered: bool,
+    /// A brass gardener whose shears are stuck after its charge: it does nothing next round
+    #[serde(default)]
+    pub jammed: bool,
 }
 
-/// What a monster has warned it will do next round. The client marks a sweep's squares and
+/// What a monster has warned it will do next round. The client marks a sweep's or a cut's squares and
 /// makes a raging werewolf glow. See `ai::special`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -86,6 +89,8 @@ pub enum Warning {
     Sweep { squares: Vec<(usize, usize)> },
     /// The werewolf hits whoever is next to it several times over
     Rage,
+    /// The brass gardener charges down this row of squares, the one in front of it first
+    Cut { squares: Vec<(usize, usize)> },
 }
 
 /// A skill a dwarf can learn at a training dummy. Its name in snake case is the id of its
@@ -201,6 +206,7 @@ impl Entity {
             cooldowns: Cooldowns::default(),
             warned: None,
             cornered: false,
+            jammed: false,
         }
     }
 

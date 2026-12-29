@@ -824,11 +824,11 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
     })
 }
 
-/// Step off a corrupt tree's marks, or away from a raging werewolf next to us, onto a square
-/// neither will hit. None if nothing is coming or there's nowhere to go: then we may as well swing.
+/// Step off the marks of a corrupt tree or a brass gardener, or away from a raging werewolf next to
+/// us, onto a square none of them will hit. None if nothing is coming or there's nowhere to go: then we may as well swing.
 fn dodge(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
     let hit_at = |x: usize, y: usize| g.entities.iter().filter(|e| e.is_alive()).any(|e| match &e.warned {
-        Some(Warning::Sweep { squares }) => squares.contains(&(x, y)),
+        Some(Warning::Sweep { squares } | Warning::Cut { squares }) => squares.contains(&(x, y)),
         Some(Warning::Rage) => e.x.abs_diff(x) + e.y.abs_diff(y) == 1,
         None => false,
     });

@@ -491,6 +491,36 @@
       "label": "Brambles: rounds before they wilt"
     },
     {
+      "name": "cut_cooldown",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Cut: its turns between charges with the shears (empty: no cut)"
+    },
+    {
+      "name": "cut_reach",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Cut: squares in the row it marks"
+    },
+    {
+      "name": "cut_power_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Cut: damage as % of a normal hit"
+    },
+    {
       "name": "bites_and_runs",
       "field_type": "Option<bool>",
       "optional": true,

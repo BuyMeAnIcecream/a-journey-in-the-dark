@@ -196,6 +196,21 @@
             { at: 0, p: [.4, .03, 260, .08, .12, .1, 0, 1, 3] },
             { at: 220, p: [.45, .03, 420, .04, .35, .5, 0, 1, -.35, 0, 0, 0, .13, 0, 0, 0, .06, .8, 0, .12] },
         ],
+        // The brass gardener's shears opening: old blades scraping apart, then ringing
+        shears: [
+            { at: 0, p: [.5, .05, 900, .03, .12, .1, 2, 1, 6, 0, 0, 0, 0, .8, 0, .05, 0, .8, 0, 0, 700] },
+            { at: 170, p: [.3, 0, 1760, .003, .05, .35, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, .6, .02, 0, 900] },
+        ],
+        // ...snapping shut as it charges: a rush, then the snip
+        cut: [
+            { at: 0, p: [.8, .1, 220, .02, .16, .12, 4, 1, 4, 0, 0, 0, 0, 1, 0, 0, 0, .8, 0, 0, -2200] },
+            { at: 60, p: [.7, .05, 1400, .002, .02, .09, 2, 1, -8, 0, 0, 0, 0, .6, 0, .05, 0, 1, 0, 0, 900] },
+        ],
+        // ...and sticking fast in the paving: a heavy clunk with a dull ring after it
+        jam: [
+            { at: 0, p: [1.1, .05, 120, 0, .03, .18, 2, 1, -3, 0, 0, 0, 0, 1, 0, .1, 0, .8, 0, 0, -1500] },
+            { at: 20, p: [.3, 0, 520, .002, .06, .3, 1, 1, -.4, 0, 0, 0, 0, 0, 0, 0, 0, .6, .03] },
+        ],
         // A tuning fork in the garden: one soft, long note, two sines a hair apart so it wavers
         fork: [
             { at: 0, p: [.16, 0, 440, .03, .25, 1.6, 0, 1] },
