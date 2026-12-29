@@ -68,12 +68,15 @@ pub struct EntityData {
     /// A monster whose chop is ready: its next blow leaves a dwarf bleeding, and its cleaver glints
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chop_ready: bool,
-    /// What a monster has warned it does next round: the squares a trunk will hit, or a rage
+    /// What a monster has warned it does next round: the squares a trunk or shears will hit, or a rage
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<crate::entity::Warning>,
     /// A hound with nowhere to run
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cornered: bool,
+    /// A brass gardener with its shears stuck: it does nothing next round
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jammed: bool,
     /// The skill this dwarf has learned (left out until they learn one)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<crate::entity::Skill>,
@@ -250,6 +253,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                     && game.object_registry.get_object(&entity.object_id).is_some_and(|o| o.chop_cooldown.is_some()),
                 warning: entity.warned.clone(),
                 cornered: entity.cornered,
+                jammed: entity.jammed,
                 skill: entity.skill,
                 toss_cooldown: entity.cooldowns.toss,
                 slam_cooldown: entity.cooldowns.slam,

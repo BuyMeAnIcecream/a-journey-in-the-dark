@@ -228,12 +228,12 @@ The players, the things you can use and the fire keep their colours from the mai
 
 ### The garden's monsters
 
-All four are the garden gone bad, in the garden's own browns and stone greys, with blight green
+They are the garden gone bad, in the garden's own browns and stone greys, with blight green
 where the eye should go. No outlines, as everywhere. They have to stand apart from the harmless
 plants round them, so **a monster has blight green on it even when it's standing still, and
 decor never does.**
 
-![The four monsters beside a dwarf and an orc, and their attacks](garden-monsters.png)
+![The first four beside a dwarf and an orc, and their attacks](garden-monsters.png)
 
 **They're serious.** The jokes are in the words, never in the monsters: nothing in the garden is
 cute or comical. What does it at this size, as with the orcs and the troll:
@@ -309,6 +309,21 @@ the ent. Nobody has told it there's no moon down here.
   next turn. No squares are marked, because the danger is the wolf and not the ground. Then three
   quick swipes, left, right, left, each its own beat with its own number, so you can count them.
   After that the glow dies down and it's an ordinary wolf again.
+
+**The brass gardener.** The machine that kept the hedges straight, still at it with nobody left to
+stop it. The only thing here that was built and not grown.
+
+- *Shape:* a bull of a machine: a huge hunched back of brass plates with moss in the seams, a small
+  head sunk between the shoulders, thick legs, and hedge shears as long as it is tall.
+- *Size:* 22 art pixels tall, as tall as the werewolf and much broader, and 29 wide with its shears
+  open.
+- *Colours:* the hedges' golds and browns for its brass, pale stone for the blades. One blight eye,
+  which goes out while it's jammed.
+- *Its cut:* it warns a turn ahead. The shears open wide and stay open, and the row it will run
+  lights up with the same blight green cracks as the ent's swing. Then it runs low and fast with
+  the blades out in front, and the marks go out as it passes over them.
+- *Its jam:* the blades are down in the paving, it's bent over them, and its eye is dark. This
+  has to read as "hit me now".
 
 ### Before drawing the full set
 

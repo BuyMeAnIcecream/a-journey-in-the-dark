@@ -181,6 +181,31 @@ pub fn howl(f: &mut Fight, idx: usize) {
     f.effect("howl", text, idx, None, Some("Awoo!"));
 }
 
+/// The brass gardener at `idx` opens its shears along the row it's about to cut
+pub fn shears_open(f: &mut Fight, idx: usize) {
+    let text = format!("{} opens its shears and measures you up. You're not regulation height.", f.name(idx));
+    f.effect("shears_open", text, idx, None, Some("Snip..."));
+}
+
+/// Its charge is over and the shears are stuck in the paving
+pub fn jam(f: &mut Fight, idx: usize) {
+    let text = format!("{}'s shears are stuck in the paving. Now would be a good time.", f.name(idx));
+    f.effect("jam", text, idx, None, Some("Jammed!"));
+}
+
+/// The brass gardener at `idx` takes the bramble at (x, y) along on its charge. It plays like a
+/// dwarf hacking one down, with nobody on the receiving end.
+pub fn trim_bramble(f: &mut Fight, idx: usize, (x, y): (usize, usize)) {
+    f.dungeon.brambles.retain(|b| (b.x, b.y) != (x, y));
+    let (name, id) = (f.name(idx), f.entities[idx].id.clone());
+    let text = format!("{name} trims the brambles. It can't help itself.");
+    let mut message = GameMessage::effect("hack", text, name.clone(), id.clone(), [x, y]);
+    (message.attacker, message.attacker_id) = (Some(name), Some(id));
+    (message.target, message.target_id) = (None, None);
+    message.message_type = crate::message::MessageType::LevelEvent;  // news, not a blow
+    f.messages.push(message);
+}
+
 /// The flower at `idx` put brambles in the way. Only for the log: they speak for themselves.
 pub fn brambles_grew(f: &mut Fight, idx: usize) {
     let text = format!("{} puts up a fence. The thorny kind.", f.name(idx));

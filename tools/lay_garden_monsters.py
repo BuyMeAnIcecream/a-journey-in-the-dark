@@ -1,7 +1,7 @@
 """Lay the King's Garden's monsters into assets/garden_monsters.png.
 
 Gemini drew them (art/garden-*-sprite.prompt.txt); cleaned up, at one image pixel per art pixel,
-they are the ten poses of art/garden-monsters-draft.png, in cells 40 wide and 32 tall. They are
+they are the fourteen poses of art/garden-monsters-draft.png, in cells 40 wide and 32 tall. They are
 bigger than a square, so each gets a picture several squares wide and two tall on the sheet: the
 `width` and `height` of its object in game_config.toml. A monster stands in the middle of its
 picture's bottom edge, so that is where its feet go: the tree's trunk trails off to one side.
@@ -9,9 +9,12 @@ picture's bottom edge, so that is where its feet go: the tree's trunk trails off
     row 0  the tree (3 squares wide), the tree about to swing (3), the flower (2), the flower
            about to spit (2), the werewolf (2), the werewolf's attack (2)
     row 2  the hound: standing, bite, leap, growl (2 each)
+    row 4  the brass gardener: standing, shears open, charging, jammed (3 each)
 
 In the game each picture is a pose, in the order they're listed on the monster's object: standing,
-attacking, and for the hound running off and cornered (client/monster_attacks.js).
+attacking, and for the hound running off and cornered, for the brass gardener charging and
+jammed (client/monster_attacks.js). The gardener's feet are given for every pose, so its body
+stays put while its shears move.
 
 Run from anywhere:
     python3 tools/lay_garden_monsters.py
@@ -34,6 +37,7 @@ TALL = 2    # squares
 ROWS = [
     [(0, 3, 13), (1, 3, None), (2, 2, None), (3, 2, None), (4, 2, None), (5, 2, None)],
     [(6, 2, None), (7, 2, None), (8, 2, None), (9, 2, None)],
+    [(10, 3, 13), (11, 3, 18), (12, 3, 19), (13, 3, 13)],
 ]
 
 

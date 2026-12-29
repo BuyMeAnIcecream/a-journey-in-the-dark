@@ -1,4 +1,4 @@
-use crate::entity::{Entity, EntityController};
+use crate::entity::{Entity, EntityController, ENERGY_PER_ACTION};
 use crate::dungeon::Dungeon;
 use crate::combat::{self, Fight};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,8 @@ pub enum StepKind {
     Grow,
     /// The hound darts out of reach after a bite
     Run,
+    /// The brass gardener runs down the row of `squares` it marked, cutting whoever is on them
+    Cut,
 }
 
 /// One monster action, as it happened, so clients can play a round step by step instead
@@ -52,7 +54,7 @@ pub struct MonsterStep {
     pub action_index: u32,
     /// The monster's speed in hundredths, so clients can time a quick hop or a heavy slide
     pub speed: u32,
-    /// The squares a warning marks, a sweep hits or brambles grow on (left out for the rest)
+    /// The squares a warning marks, a sweep or a cut hits or brambles grow on (left out for the rest)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub squares: Vec<[usize; 2]>,
 }
@@ -120,6 +122,14 @@ fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> 
         if !f.entities[ai_idx].is_alive() {
             continue;
         }
+        // Pulling its shears free is all a jammed gardener does this round, so the dwarves always
+        // get exactly one free turn at it, and it's ready for the round after
+        if f.entities[ai_idx].jammed {
+            let monster = &mut f.entities[ai_idx];
+            monster.jammed = false;
+            monster.energy = ENERGY_PER_ACTION.saturating_sub(monster.effective_speed());
+            continue;
+        }
         // Speed (less any chill) decides how many actions this monster gets this round: 0, 1 or 2
         let mut actions = f.entities[ai_idx].start_round();
         // What it warned of comes the very next round, however slow it is, so the dwarves know
@@ -162,8 +172,8 @@ fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> 
             }
             let monster = &mut f.entities[ai_idx];
             monster.cooldowns.special = monster.cooldowns.special.saturating_sub(1);
-            // Nobody gets a warning and the blow in the same round
-            if monster.warned.is_some() {
+            // Nobody gets a warning and the blow in the same round, and a jam stops it at once
+            if monster.warned.is_some() || monster.jammed {
                 break;
             }
         }
@@ -210,6 +220,9 @@ struct Knack {
     bramble_cooldown: Option<u32>,
     bramble_rounds: u32,
     bites_and_runs: bool,
+    cut_cooldown: Option<u32>,
+    cut_reach: usize,
+    cut_power_percent: u32,
 }
 
 /// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's used
@@ -234,6 +247,9 @@ fn knack(f: &Fight, idx: usize) -> Knack {
         bramble_cooldown: o.bramble_cooldown,
         bramble_rounds: o.bramble_rounds.unwrap_or(1),
         bites_and_runs: o.bites_and_runs.unwrap_or(false),
+        cut_cooldown: o.cut_cooldown,
+        cut_reach: o.cut_reach.unwrap_or(1) as usize,
+        cut_power_percent: o.cut_power_percent.unwrap_or(100),
         chop: o.chop_cooldown.map(|cooldown| Chop {
             cooldown,
             stacks: o.chop_bleed_stacks.unwrap_or(1),

@@ -124,6 +124,20 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bramble_rounds: Option<u32>,
+    /// A monster that charges with shears (the brass gardener): with a dwarf in a straight line from
+    /// it, it marks a row of up to `cut_reach` squares their way, as far as the first solid thing.
+    /// Next round it runs down the row, hitting everyone on it, monsters too, at
+    /// `cut_power_percent` of a normal blow, and then it's jammed for a round. Counted like
+    /// `sweep_cooldown`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_cooldown: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_reach: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_power_percent: Option<u32>,
     /// A monster that, having bitten, uses an action it has left to get out of reach (the hound)
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]

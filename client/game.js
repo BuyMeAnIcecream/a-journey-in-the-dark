@@ -852,7 +852,8 @@ function drawFires(ctx, shows) {
     }
 }
 
-// The squares a corrupt tree's trunk is about to come down on, cracked and glowing
+// The squares a corrupt tree's trunk is about to come down on, or a brass gardener to charge
+// down, cracked and glowing
 function drawMarks(ctx) {
     const frame = Math.floor(performance.now() / (frameTimes.get('sweep_mark') || 1)) % (spriteFrames.get('sweep_mark') || 1);
     for (const [x, y] of window.MonsterAttacks.marks(gameState)) {
@@ -1347,9 +1348,9 @@ function itemSlot(id, count, broken, about) {
 function playRound(messages, allSteps, entities) {
     // The "!" of a monster starting a fight waits for the monster's steps (showSpotted)
     const spotted = messages.filter(startsFight);
-    // So does what a monster says as it warns of its next move (showWarnings)
-    const warnings = messages.filter(m => m.effect in WARNING_SOUNDS);
-    messages = messages.filter(m => !startsFight(m) && !(m.effect in WARNING_SOUNDS));
+    // So does what a monster says as it warns of its next move, or jams after it (showMoveWords)
+    const moveWords = messages.filter(m => m.effect in MOVE_WORDS);
+    messages = messages.filter(m => !startsFight(m) && !(m.effect in MOVE_WORDS));
     // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
     // as the dwarf gets there
     const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
@@ -1362,10 +1363,10 @@ function playRound(messages, allSteps, entities) {
     // Pair each monster attack step (a slinger's throw too) with its blow message, in order
     const unpaired = messages.slice();
     const paired = new Map();  // message -> attack step
-    const attackSteps = steps.filter(s => ['attack', 'shoot', 'sweep'].includes(s.kind));
+    const attackSteps = steps.filter(s => ['attack', 'shoot', 'sweep', 'cut'].includes(s.kind));
     for (const step of attackSteps) {
-        if (step.kind === 'sweep') {
-            // One swing, a blow for everyone it caught
+        if (step.kind === 'sweep' || step.kind === 'cut') {
+            // One swing or charge, a blow for everyone it caught
             for (let i = unpaired.length - 1; i >= 0; i--) {
                 const m = unpaired[i];
                 if (m.attacker_id === step.entity_id && step.squares.some(([x, y]) => m.target_pos && x === m.target_pos[0] && y === m.target_pos[1])) {
@@ -1400,14 +1401,22 @@ function playRound(messages, allSteps, entities) {
     const scheduled = window.MonsterSteps.play(steps, window.HitEffects.queueEnd(),
         exploring ? EXPLORING_HOPS_MS : null, lead.length > 0);
     const shotColors = new Map(entities.map(e => [e.id, monsterShots.get(e.object_id)]));
-    const timing = new Map(scheduled.map(a => [a.step, { ...a, swept: a.step.kind === 'sweep', color: shotColors.get(a.step.entity_id) }]));
+    const timing = new Map(scheduled.map(a => [a.step, { ...a, color: shotColors.get(a.step.entity_id) }]));
+    // When each blow plays. One that's part of a sweep or a charge lands with it.
+    const timingOf = m => {
+        const a = timing.get(paired.get(m));
+        if (!a) return null;
+        if (a.step.kind === 'sweep') return { ...a, landsWith: window.HitEffects.landsAt(a.start) };
+        return a.reaches ? { ...a, landsWith: a.reaches(m.target_pos) } : a;
+    };
     for (const { step, start, from } of scheduled.filter(a => a.step.kind === 'sweep')) {
         window.HitEffects.addSweep(step.entity_id, from, step.squares, start);
         window.Sound.play('sweep', window.HitEffects.landsAt(start));
     }
-    showWarnings(warnings);
+    for (const { start } of scheduled.filter(a => a.step.kind === 'cut')) window.Sound.play('cut', start);
+    showMoveWords(moveWords);
     for (const s of steps.filter(s => s.kind === 'grow')) window.Sound.play('grow', stepStart(s.entity_id, 'grow'));
-    window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
+    window.HitEffects.add([...paired.keys()], entities, timingOf);
     window.HitEffects.addEffects(late);
     showSpotted(spotted);
     return true;
@@ -1419,21 +1428,30 @@ function startsFight(m) {
     return m.effect === 'aggro' || m.effect === 'wake';
 }
 
-// What each warning sounds like, by its message's effect
-const WARNING_SOUNDS = { sweep_warning: 'creak', howl: 'howl' };
+// What a monster says around its big move, by its message's effect: the sound with it, and the
+// step it comes with, as that starts or `after` it
+const MOVE_WORDS = {
+    sweep_warning: { sound: 'creak', step: 'warn' },
+    howl: { sound: 'howl', step: 'warn' },
+    shears_open: { sound: 'shears', step: 'warn' },
+    jam: { sound: 'jam', step: 'cut', after: true },
+};
 
-// When the step of this kind laid out for a monster starts to play
-function stepStart(entityId, kind) {
+// When the step of this kind laid out for a monster starts to play, or is over
+function stepStart(entityId, kind, after = false) {
     const step = window.MonsterSteps.laid(entityId).find(s => s.kind === kind);
-    return step ? step.start : performance.now();
+    if (!step) return performance.now();
+    return after ? step.end : step.start;
 }
 
-// A monster's word and sound for the move it's about to make, as it gets ready for it
-function showWarnings(warnings) {
-    for (const m of warnings) {
-        const start = stepStart(m.target_id, 'warn');
+// A monster's word and sound for the move it's about to make, as it gets ready for it, or for
+// how that left it
+function showMoveWords(words) {
+    for (const m of words) {
+        const { sound, step, after } = MOVE_WORDS[m.effect];
+        const start = stepStart(m.target_id, step, after);
         window.HitEffects.addEffects([m], start);
-        window.Sound.play(WARNING_SOUNDS[m.effect], start);
+        window.Sound.play(sound, start);
     }
 }
 

@@ -91,6 +91,10 @@ pub struct LevelConfig {
     /// Left out, the party's counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra_monsters_percent: Option<u32>,
+    /// More health for every monster here for each dwarf after the first, instead of the party's own
+    /// `extra_health_percent`. Left out, the party's counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_health_percent: Option<u32>,
 }
 
 fn default_gold_percent() -> u32 {

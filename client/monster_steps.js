@@ -26,12 +26,13 @@
 // The King's Garden's monsters add a few more. A warning and growing brambles hold the monster
 // still for a beat, so you see it happen; a sweep is one attack step for every square it hits; a
 // werewolf's three blows come with no pause between them; and the hound runs off low and flat,
-// like a charge. `laid()` says what is still to play, for monster_attacks.js to draw by.
+// like a charge. The brass gardener's cut is a charge too, down the row it marked, and
+// `passesAt()` says when it gets to each square, for its blows. `laid()` says what is still to play, for monster_attacks.js to draw by.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
     const ATTACK_MS = 240;       // as long as the HitEffects lunge
-    const WARN_MS = 520;         // a tree heaving up its trunk, a werewolf's howl
+    const WARN_MS = 520;         // a tree heaving up its trunk, a werewolf's howl, shears opening
     const GROW_MS = 360;         // brambles coming up
     const STUNNED_MS = 900;      // a stunned monster's lost action: the stars spin, then fly off
     const BASE_LIFT_PX = 5;      // how high a speed 1.0 monster hops
@@ -58,7 +59,7 @@
 
     // Steps run low and straight rather than hopped
     function isRun(kind) {
-        return kind === 'charge' || kind === 'run';
+        return kind === 'charge' || kind === 'run' || kind === 'cut';
     }
 
     // Steps that carry the pawn to `to`; the others (an attack, a throw, a lost turn) leave it put
@@ -86,6 +87,14 @@
 
     function clamp(v, lo, hi) {
         return Math.min(hi, Math.max(lo, v));
+    }
+
+    // When a run laid out as `s` gets to [x, y]: as it comes up against whoever stands there, half
+    // a square short of it. A square past the end of the run is reached as it stops.
+    function passesAt(s, [x, y]) {
+        const k = (squaresBetween(s.from, { x, y }) - 0.5) / squaresBetween(s.from, s.to);
+        // ease() backwards: a run is never heavy
+        return s.start + (s.end - s.start) * (k < 1 ? 1 - Math.sqrt(1 - k) : 1);
     }
 
     // Timing for a speed in hundredths (110 = 1.1)
@@ -147,7 +156,8 @@
     // where the last ones ended. With `withinMs`, each monster's actions are sped up to end
     // within that long, so they finish before the next phase arrives (exploring, a phase comes
     // with every step you take). Returns, for each attack or throw step in order,
-    // { step, start, from } (and a throw's `flight`, or which blow of a `flurry` it is, from 1)
+    // { step, start, from } (and a throw's `flight`, which blow of a `flurry` it is, from 1, or for
+    // a cut `reaches(square)`, when it gets to a square of its row)
     // so its blow can be played at the right moment.
     function play(steps, startAt = now(), withinMs = null, afterLead = false) {
         if (!afterLead) tracks = new Map();
@@ -183,6 +193,7 @@
         for (const laid of added.values()) {
             for (const s of laid) {
                 if (s.kind === 'attack' || s.kind === 'sweep') attacks.push({ step: s.step, start: s.start, from: s.from, flurry: s.flurry });
+                if (s.kind === 'cut') attacks.push({ step: s.step, start: s.start, from: s.from, reaches: square => passesAt(s, square) });
                 if (s.kind === 'shoot') attacks.push({ step: s.step, start: s.start, from: s.from, flight: flightMs(s.from, s.to) });
             }
         }
@@ -272,5 +283,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, timing, skippedTurn, laid };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, passesAt, timing, skippedTurn, laid };
 })();

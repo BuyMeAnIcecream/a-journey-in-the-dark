@@ -910,9 +910,8 @@ impl GameState {
             self.entities.push(player);
         }
 
-        // Monsters, except any on or next to a player's spawn
-        let spawns: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y)).collect();
-        monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
+        // The map keeps monsters away from the start; the third and fourth dwarf may land further off
+        monsters.retain(|m| m.id == BOSS_ID || !self.entities.iter().any(|p| Self::threatens(m, p.x, p.y)));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
         self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
@@ -922,11 +921,13 @@ impl GameState {
         self.furnish_rooms();
     }
 
-    /// How this depth grows with the party: like every other, but for a share of monsters of its own
+    /// How this depth grows with the party: like every other, but for what it says itself about how
+    /// many more monsters come and how much tougher they are
     pub(super) fn depth_scaling(&self) -> PartyScaling {
         let mut scaling = self.party_scaling.clone();
-        if let Some(own) = self.level_config(self.level).and_then(|l| l.extra_monsters_percent) {
-            scaling.extra_monsters_percent = own;
+        if let Some(depth) = self.level_config(self.level) {
+            scaling.extra_monsters_percent = depth.extra_monsters_percent.unwrap_or(scaling.extra_monsters_percent);
+            scaling.extra_health_percent = depth.extra_health_percent.unwrap_or(scaling.extra_health_percent);
         }
         scaling
     }
@@ -3240,12 +3241,21 @@ mod tests {
     }
 
     #[test]
+    fn the_brass_gardener_first_shows_up_on_depth_5() {
+        let g = levelled_game();
+        let there = |depth: u32| g.level_config(depth).unwrap().allowed_monsters.iter().any(|m| m == "brass_gardener");
+        assert!((1..5).all(|depth| !there(depth)) && there(5));
+    }
+
+    #[test]
     fn the_warchief_waits_on_depth_3_with_the_kings_garden_below_him() {
         let g = levelled_game();
         assert_eq!(g.level, 1);
-        assert_eq!(g.final_level(), 4);
+        assert_eq!(g.final_level(), 5);
         assert_eq!(g.level_config(3).and_then(|l| l.boss.as_deref()), Some("orc_warchief"));
-        assert_eq!(g.level_config(4).map(|l| l.location.as_str()), Some("garden"));
+        for depth in [4, 5] {
+            assert_eq!(g.level_config(depth).map(|l| l.location.as_str()), Some("garden"));
+        }
         assert!(g.level_name().is_some());
     }
 
@@ -3414,6 +3424,37 @@ mod tests {
 
         g.descend(None);
         assert_eq!(monsters(&g).len(), g.party_scaling.monsters(g.solo_monsters, 2), "the next depth goes by the party's share");
+    }
+
+    #[test]
+    fn nobody_arrives_on_any_depth_in_the_middle_of_a_fight() {
+        for _ in 0..15 {
+            let mut g = levelled_game();
+            g.add_player("a".into());
+            g.add_player("b".into());
+            assert!(!g.in_fight("a") && !g.in_fight("b"), "depth 1");
+            // Four land further from the start than two
+            g.add_player("c".into());
+            g.add_player("d".into());
+            while g.level < g.final_level() {
+                g.descend(None);
+                assert!(["a", "b", "c", "d"].iter().all(|id| !g.in_fight(id)), "depth {}", g.level);
+            }
+        }
+    }
+
+    #[test]
+    fn a_depth_can_say_how_much_tougher_its_monsters_get_for_a_second_dwarf() {
+        let mut g = levelled_game();
+        g.levels[0].extra_health_percent = Some(5);
+        g.levels[1].extra_health_percent = None;
+        g.add_player("a".into());
+        g.add_player("b".into());
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), 105, 100)));
+
+        g.descend(None);
+        let party = g.party_scaling.health_percent(2);
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), party, 100)), "the next depth goes by the party's");
     }
 
     #[test]
@@ -4392,6 +4433,11 @@ mod tests {
         (e.max_health, e.current_health) = (health, health);
     }
 
+    /// Almost an action's worth, so even a slow monster acts next round
+    fn set_energy(g: &mut GameState, id: &str, energy: u32) {
+        g.entities.iter_mut().find(|e| e.id == id).unwrap().energy = energy;
+    }
+
     fn kinds(g: &GameState) -> Vec<StepKind> {
         g.monster_steps.iter().filter(|s| s.entity_id == "m").map(|s| s.kind).collect()
     }
@@ -4455,18 +4501,19 @@ mod tests {
 
     #[test]
     fn a_stunned_monster_forgets_what_it_warned_of() {
-        for object in ["corrupt_tree", "werewolf"] {
+        for object in ["corrupt_tree", "werewolf", "brass_gardener"] {
             let mut g = garden_fight(object, 6, 2);
             teach(&mut g, "a", Skill::Slam);
             // A wall of a troll behind it, so the slam stuns it
             foe(&mut g, "wall", "troll", 7, 2, 0);
             g.entities.last_mut().unwrap().speed = 0;
+            set_energy(&mut g, "m", 99);
             round(&mut g, "wait");
             assert!(entity(&g, "m").warned.is_some());
             g.monster_steps.clear();
             g.handle_command(&slam("right"), "a");
             assert!(entity(&g, "m").warned.is_none());
-            assert!(!kinds(&g).contains(&StepKind::Sweep) && !kinds(&g).contains(&StepKind::Attack), "{object}: {:?}", kinds(&g));
+            assert!(!kinds(&g).iter().any(|k| matches!(k, StepKind::Sweep | StepKind::Attack | StepKind::Cut)), "{object}: {:?}", kinds(&g));
             assert!(!hurt(&g, "a"));
         }
     }
@@ -4568,6 +4615,129 @@ mod tests {
         let mut g = garden_fight("spiky_flower", 6, 2);
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
         assert_eq!(pos(&g, "m"), (6, 2));
+    }
+
+    /// These squares of the dwarf's row of the hall
+    fn row_of(squares: impl Iterator<Item = usize>) -> Vec<(usize, usize)> {
+        squares.map(|x| (x, 2)).collect()
+    }
+
+    #[test]
+    fn a_brass_gardener_marks_a_row_past_the_dwarf_before_it_charges() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_energy(&mut g, "m", 99);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert!(!hurt(&g, "a"), "a warning hurts nobody");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Cut { squares: row_of((2..=7).rev()) }), "six squares");
+    }
+
+    #[test]
+    fn a_brass_gardener_charges_down_its_row_the_very_next_round_at_double_damage() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_health(&mut g, "a", 1000);
+        set_energy(&mut g, "m", 99);
+        let gardener = g.entities.iter_mut().find(|e| e.id == "m").unwrap();
+        (gardener.attack, gardener.attack_spread_percent, gardener.crit_chance_percent) = (20, 0, 0);
+        round(&mut g, "wait");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Cut], "slow as it is, it never keeps them waiting");
+        assert_eq!(1000 - player(&g, "a").current_health, 40 - player(&g, "a").defense as u32);
+        assert_eq!(pos(&g, "m"), (2, 2), "on past the dwarf to the end of the row");
+    }
+
+    #[test]
+    fn a_dwarf_who_steps_out_of_the_brass_gardeners_row_is_missed_but_not_one_who_backs_up_along_it() {
+        for (step, is_hit) in [("move_up", false), ("move_left", true)] {
+            let mut g = garden_fight("brass_gardener", 8, 2);
+            set_energy(&mut g, "m", 99);
+            round(&mut g, "wait");
+            assert_eq!(round(&mut g, step), [StepKind::Cut]);
+            assert_eq!(hurt(&g, "a"), is_hit, "{step}");
+        }
+    }
+
+    #[test]
+    fn a_brass_gardener_cuts_the_monsters_in_its_row_too() {
+        let mut g = garden_fight("brass_gardener", 9, 2);
+        foe(&mut g, "hound", "hound", 7, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        set_health(&mut g, "hound", 1);
+        set_energy(&mut g, "m", 99);
+        let (kills, xp) = (g.run.kills, player(&g, "a").xp);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_some(), "a hound in the way doesn't put it off");
+        round(&mut g, "move_up");
+        assert!(!entity(&g, "hound").is_alive());
+        assert_eq!(g.run.kills, kills + 1, "it counts for the dwarves");
+        assert!(player(&g, "a").xp > xp || player(&g, "a").level > 1);
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_brass_gardeners_row_stops_at_a_pillar() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.tiles[2][4].walkable = false;
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Cut { squares: row_of((5..=7).rev()) }));
+        round(&mut g, "move_up");
+        assert_eq!(pos(&g, "m"), (5, 2), "and so does the charge");
+    }
+
+    #[test]
+    fn a_brass_gardener_stops_short_of_a_chest_that_came_with_a_friend_after_its_warning() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        g.dungeon.blocked.insert((4, 2));
+        round(&mut g, "move_up");
+        assert_eq!(pos(&g, "m"), (5, 2));
+    }
+
+    #[test]
+    fn a_dwarf_behind_a_pillar_is_safe_from_a_brass_gardener() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.tiles[2][6].walkable = false;
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_none());
+    }
+
+    #[test]
+    fn a_brass_gardener_is_jammed_for_one_round_after_its_charge() {
+        let mut g = garden_fight("brass_gardener", 6, 2);
+        set_health(&mut g, "a", 1000);
+        // Nowhere to run past the dwarf: it stays right beside them
+        for x in 1..5 {
+            g.dungeon.tiles[2][x].walkable = false;
+        }
+        set_energy(&mut g, "m", 99);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Cut]);
+        assert_eq!(pos(&g, "m"), (6, 2), "no room past the dwarf");
+        assert!(entity(&g, "m").jammed);
+        assert_eq!(round(&mut g, "wait"), [], "a free turn for the dwarf");
+        assert!(!entity(&g, "m").jammed);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "then it's back, slow as it is");
+    }
+
+    #[test]
+    fn a_brass_gardener_trims_the_brambles_in_its_row() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        g.dungeon.brambles.push(crate::dungeon::Bramble { x: 7, y: 2, rounds: 9 });
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        round(&mut g, "move_up");
+        assert!(g.dungeon.brambles.is_empty());
+        assert_eq!(pos(&g, "m"), (2, 2));
+    }
+
+    #[test]
+    fn a_brass_gardener_leaves_a_dwarf_who_is_not_in_a_fight_with_it_alone() {
+        let mut g = garden_fight("brass_gardener", 11, 2);
+        assert!(!g.in_fight("a"), "six squares is out of its sight");
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_none());
     }
 
     #[test]

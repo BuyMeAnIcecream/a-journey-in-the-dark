@@ -6,11 +6,13 @@
 //! - `rage_cooldown`: the werewolf howls, and next round hits three times.
 //! - `bramble_cooldown`: the spiky flower grows a row of brambles between it and a dwarf.
 //! - `bites_and_runs`: the hound bites, then gets out of reach if it still has an action.
+//! - `cut_cooldown`: the brass gardener opens its shears along a row, and next round charges down
+//!   it, cutting everyone there. Then it's jammed for a round (`Entity::jammed`).
 //!
-//! The first two warn a round ahead (`Entity::warned`), so a dwarf always has one turn to do
-//! something about it: step away, or knock the monster silly, which makes it forget.
+//! The tree, the werewolf and the gardener warn a round ahead (`Entity::warned`), so a dwarf always
+//! has one turn to do something about it: step away, or knock the monster silly, which makes it forget.
 
-use super::{back_off, nearest_dwarf, Knack, Part, StepKind};
+use super::{back_off, nearest_dwarf, Knack, Part, StepKind, AGGRO_RANGE};
 use crate::combat::{self, Fight};
 use crate::dungeon::{squares_between, Bramble};
 use crate::entity::{EntityController, Warning};
@@ -35,14 +37,17 @@ fn as_steps(squares: &[(usize, usize)]) -> Vec<[usize; 2]> {
     squares.iter().map(|&(x, y)| [x, y]).collect()
 }
 
-/// Monster `ai_idx` uses its special move if it has one ready and a dwarf to use it on: a tree's
-/// or werewolf's warning, or a flower's brambles. None if it does something ordinary instead.
+/// Monster `ai_idx` uses its special move if it has one ready and a dwarf to use it on: a tree's,
+/// werewolf's or gardener's warning, or a flower's brambles. None if it does something ordinary instead.
 pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Option<Vec<Part>> {
     if f.entities[ai_idx].cooldowns.special > 0 {
         return None;
     }
     if let Some(cooldown) = knack.bramble_cooldown {
         return grow_brambles(f, ai_idx, knack, cooldown, at);
+    }
+    if let Some(cooldown) = knack.cut_cooldown {
+        return open_shears(f, ai_idx, knack, cooldown, at);
     }
     let cooldown = knack.sweep_cooldown.or(knack.rage_cooldown)?;
     let t = dwarf_beside(f, ai_idx)?;
@@ -70,7 +75,7 @@ pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2])
 }
 
 /// Monster `ai_idx` does what it warned of last round. A trunk comes down on its marks whether
-/// anyone still stands there or not; a rage with nobody in reach is wasted (None), and the
+/// anyone still stands there or not, and shears charge down their row the same way; a rage with nobody in reach is wasted (None), and the
 /// werewolf goes after them like any other monster.
 pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Warning, at: [usize; 2]) -> Option<Vec<Part>> {
     match warning {
@@ -104,7 +109,75 @@ pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Wa
             }
             Some(parts)
         }
+        Warning::Cut { squares } => Some(vec![cut(f, ai_idx, knack, &squares, at)]),
     }
+}
+
+/// The squares from `at` in direction (dx, dy), up to `reach` of them, as far as the first thing
+/// a charge can't get past: a hedge, a pillar, a closed chest. Brambles and bodies don't stop shears.
+fn row_ahead(f: &Fight, at: [usize; 2], (dx, dy): (isize, isize), reach: usize) -> Vec<(usize, usize)> {
+    (1..=reach as isize)
+        .map_while(|k| Some((at[0].checked_add_signed(dx * k)?, at[1].checked_add_signed(dy * k)?)))
+        .take_while(|&(x, y)| f.dungeon.is_open(x, y))
+        .collect()
+}
+
+/// The gardener opens its shears along the row toward the nearest dwarf in a straight line from it.
+/// The row runs on past them, so stepping straight back isn't enough. Only at a dwarf near enough
+/// to be in the fight, who gets a turn to step aside.
+fn open_shears(f: &mut Fight, ai_idx: usize, knack: &Knack, cooldown: u32, at: [usize; 2]) -> Option<Vec<Part>> {
+    let is_dwarf = |&(x, y): &(usize, usize)| {
+        f.entities.iter().any(|e| e.controller == EntityController::Player && e.is_alive() && (e.x, e.y) == (x, y))
+    };
+    let (_, squares) = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter()
+        .map(|way| row_ahead(f, at, way, knack.cut_reach))
+        .filter_map(|row| Some((row.iter().take(AGGRO_RANGE).position(is_dwarf)?, row)))
+        .min()?;
+    let mut part = Part::new(StepKind::Warn, at, at);
+    part.squares = as_steps(&squares);
+    let ahead = squares[0].0;
+    let monster = &mut f.entities[ai_idx];
+    if ahead != at[0] {
+        monster.facing_right = ahead > at[0];
+    }
+    monster.warned = Some(Warning::Cut { squares });
+    monster.cooldowns.special = cooldown;
+    combat::shears_open(f, ai_idx);
+    Some(vec![part])
+}
+
+/// The gardener runs down its row: a blow for whoever is on each square, dwarf or monster, on
+/// past anyone who survives it, to the last square with room for it. Then it's jammed.
+fn cut(f: &mut Fight, ai_idx: usize, knack: &Knack, squares: &[(usize, usize)], at: [usize; 2]) -> Part {
+    for &(x, y) in squares {
+        // A friend who joined since the warning may have brought a chest with them
+        if !f.dungeon.is_open(x, y) {
+            break;
+        }
+        if f.dungeon.brambles.iter().any(|b| (b.x, b.y) == (x, y)) {
+            combat::trim_bramble(f, ai_idx, (x, y));
+        }
+        let someone = |f: &Fight| f.entities.iter().position(|e| e.is_alive() && (e.x, e.y) == (x, y));
+        if let Some(t) = someone(f) {
+            combat::skill_blow(f, ai_idx, t, knack.cut_power_percent);
+        }
+        // Quills may stop it halfway
+        if !f.entities[ai_idx].is_alive() {
+            break;
+        }
+        if someone(f).is_none() {
+            (f.entities[ai_idx].x, f.entities[ai_idx].y) = (x, y);
+            combat::stepped_onto(f, ai_idx);
+        }
+    }
+    let gardener = &mut f.entities[ai_idx];
+    let mut part = Part::new(StepKind::Cut, at, [gardener.x, gardener.y]);
+    part.squares = as_steps(squares);
+    if gardener.is_alive() {
+        gardener.jammed = true;
+        combat::jam(f, ai_idx);
+    }
+    part
 }
 
 /// The flower grows brambles on the row of squares in front of it, toward the nearest dwarf it

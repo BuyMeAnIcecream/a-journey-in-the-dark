@@ -34,6 +34,8 @@
 //
 // A corrupt tree's sweep is one swing over several squares (addSweep): the tree leans into it once,
 // and every square it marked breaks up at the same moment, with anyone still on it taking a blow.
+//
+// A brass gardener's charge has no swing at all: each blow lands as it gets to that square.
 (function () {
     const LUNGE_MS = 240;        // attacker out and back
     const STAGGER_MS = 280;      // gap between blows that arrive in the same update
@@ -79,6 +81,8 @@
         drum: { color: '#ff4a1c', big: true },
         sweep_warning: { color: '#a8e04a', big: true },
         howl: { color: '#a8e04a', big: true },
+        shears_open: { color: '#a8e04a', big: true },
+        jam: { color: '#ffe680', big: true },
     };
     // What the paving does where a trunk comes down on it
     const SWEEP_BREAK = { chips: ['#9c7678', '#7e5a64', '#552c48', '#a8e04a'], count: 9, cloud: '#7e5a64', shake: 1 };
@@ -155,8 +159,10 @@
             // A toss's landing or a slam's ram: no swing, the hit lands the moment the body
             // arrives (all of a landing's hits at once)
             const landing = m.effect === 'landing' || m.effect === 'ram';
-            // A sweep's blows all land as the trunk does; the tree's own swing is addSweep's
-            const swept = !!scheduled && !!scheduled.swept;
+            // A blow that's part of a bigger move has no swing of its own, only a moment it lands:
+            // a sweep's all as the trunk does (its swing is addSweep's), a charge's as it gets there
+            const landsWith = scheduled ? scheduled.landsWith : undefined;
+            const swept = landsWith !== undefined;
             const attacker = scheduled ? scheduled.from : byId.get(m.attacker_id);
             const dir = attacker && !landing ? { x: sign(pos.x - attacker.x), y: sign(pos.y - attacker.y) } : { x: 0, y: 0 };
             const blow = {
@@ -172,7 +178,7 @@
                 spilled: m.effect === 'spilled',
                 wall: WALL_BREAKS[m.effect] || null,
                 floatText: m.float_text || null,
-                start: swept ? landsAt(scheduled.start) : scheduled ? scheduled.start : landing ? landingAt : start,
+                start: swept ? landsWith : scheduled ? scheduled.start : landing ? landingAt : start,
                 // A throw: where the stone flies from, and how long it's in the air
                 stone: scheduled && scheduled.flight ? { from: scheduled.from, flight: scheduled.flight, color: scheduled.color } : null,
             };

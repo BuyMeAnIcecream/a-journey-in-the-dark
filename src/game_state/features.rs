@@ -312,7 +312,7 @@ impl GameState {
     /// no room for anyone to come.
     fn beat_drum(&mut self, p: usize, f: usize) -> Option<GameMessage> {
         let count = self.depth_scaling().monsters(self.room_features.wardrum_monsters, self.scaled_for_party);
-        let health = self.party_scaling.health_percent(self.scaled_for_party);
+        let health = self.depth_scaling().health_percent(self.scaled_for_party);
         let mut squares = self.squares_to_answer_from(self.entities[p].x, self.entities[p].y);
         squares.truncate(count);
         let level_config = self.level_config(self.level);
@@ -367,7 +367,7 @@ impl GameState {
         let chest = self.chests.remove(i);
         self.dungeon.blocked.remove(&(chest.x, chest.y));
         let mut mimic = Entity::from_object(template, format!("mimic_{}", chest.id), chest.x, chest.y, EntityController::AI);
-        let percent = self.party_scaling.health_percent(self.scaled_for_party);
+        let percent = self.depth_scaling().health_percent(self.scaled_for_party);
         mimic.max_health = scale(mimic.max_health, percent, 100);
         mimic.current_health = mimic.max_health;
         let name = template.name.clone();
