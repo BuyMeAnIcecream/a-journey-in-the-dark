@@ -88,8 +88,8 @@ fn pack_of(f: &Fight, leader: usize, knack_of_leader: &Knack) -> Vec<usize> {
 
 /// The end of the monsters' round: every wolf near a pack leader who howled this round is in a rage
 /// with it, and hits like one next round. It counts as its own rage, so it doesn't howl for another
-/// right after. A stunned wolf hears nothing. Only those who `takes_part`: see `stand_still`.
-pub(super) fn rouse_packs(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> {
+/// right after. A stunned wolf hears nothing, and nor does one that `can_hear` says no to.
+pub(super) fn rouse_packs(f: &mut Fight, can_hear: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> {
     let mut steps = Vec::new();
     // Listed before anyone is roused: a leader roused by another doesn't pass the howl on
     let howled: Vec<usize> = (0..f.entities.len())
@@ -99,7 +99,7 @@ pub(super) fn rouse_packs(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -
         for wolf in pack_of(f, leader, &knack(f, leader)) {
             let cooldown = knack(f, wolf).rage_cooldown.unwrap_or(0);
             let wolf = &mut f.entities[wolf];
-            if wolf.warned.is_some() || wolf.statuses.stunned || !takes_part(wolf) {
+            if wolf.warned.is_some() || wolf.statuses.stunned || !can_hear(wolf) {
                 continue;
             }
             wolf.warned = Some(Warning::Rage);

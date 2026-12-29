@@ -183,8 +183,13 @@ fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> 
         cooldowns.chop = cooldowns.chop.saturating_sub(1);
     }
 
-    // Once everyone has had their turn, so no wolf rages in the same round it was roused
-    steps.extend(special::rouse_packs(f, takes_part));
+    // Once everyone has had their turn, so no wolf rages in the same round it was roused. One that
+    // lost its turn to a stun is over it by now, but it missed the howl.
+    let seeing_stars: Vec<String> = steps.iter()
+        .filter(|s| s.kind == StepKind::Stunned)
+        .map(|s| s.entity_id.clone())
+        .collect();
+    steps.extend(special::rouse_packs(f, |e| takes_part(e) && !seeing_stars.contains(&e.id)));
     steps
 }
 

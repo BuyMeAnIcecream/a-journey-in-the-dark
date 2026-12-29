@@ -4613,6 +4613,19 @@ mod tests {
     }
 
     #[test]
+    fn a_werewolf_seeing_stars_does_not_hear_the_pack_leader() {
+        // Whether it has an action to lose this round or not
+        for speed in [100, 0] {
+            let mut g = pack(4, 2);
+            let wolf = g.entities.iter_mut().find(|e| e.id == "wolf").unwrap();
+            (wolf.statuses.stunned, wolf.speed, wolf.energy) = (true, speed, 0);
+            round(&mut g, "wait");
+            assert!(entity(&g, "m").warned.is_some());
+            assert!(entity(&g, "wolf").warned.is_none(), "speed {speed}");
+        }
+    }
+
+    #[test]
     fn a_werewolf_without_a_leader_howls_for_itself_alone() {
         let mut g = garden_fight("werewolf", 6, 2);
         foe(&mut g, "wolf", "werewolf", 7, 2, 6);
