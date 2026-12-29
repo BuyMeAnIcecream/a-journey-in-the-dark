@@ -887,7 +887,7 @@ impl GameState {
         self.monsters_on_show = false;
 
         let level_config = self.level_config(self.level).cloned();
-        let GeneratedMap { dungeon, monsters, chests, stairs } =
+        let GeneratedMap { dungeon, mut monsters, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(), &self.location());
         self.dungeon = dungeon;
         self.map_version += 1;
@@ -910,6 +910,8 @@ impl GameState {
             self.entities.push(player);
         }
 
+        // The map keeps monsters away from the start; the third and fourth dwarf may land further off
+        monsters.retain(|m| m.id == BOSS_ID || !self.entities.iter().any(|p| Self::threatens(m, p.x, p.y)));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
         self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
@@ -3430,12 +3432,13 @@ mod tests {
             let mut g = levelled_game();
             g.add_player("a".into());
             g.add_player("b".into());
-            loop {
-                assert!(!g.in_fight("a") && !g.in_fight("b"), "depth {}", g.level);
-                if g.level == g.final_level() {
-                    break;
-                }
+            assert!(!g.in_fight("a") && !g.in_fight("b"), "depth 1");
+            // Four land further from the start than two
+            g.add_player("c".into());
+            g.add_player("d".into());
+            while g.level < g.final_level() {
                 g.descend(None);
+                assert!(["a", "b", "c", "d"].iter().all(|id| !g.in_fight(id)), "depth {}", g.level);
             }
         }
     }
@@ -4678,6 +4681,16 @@ mod tests {
         assert_eq!(entity(&g, "m").warned, Some(Warning::Cut { squares: row_of((5..=7).rev()) }));
         round(&mut g, "move_up");
         assert_eq!(pos(&g, "m"), (5, 2), "and so does the charge");
+    }
+
+    #[test]
+    fn a_brass_gardener_stops_short_of_a_chest_that_came_with_a_friend_after_its_warning() {
+        let mut g = garden_fight("brass_gardener", 8, 2);
+        set_energy(&mut g, "m", 99);
+        round(&mut g, "wait");
+        g.dungeon.blocked.insert((4, 2));
+        round(&mut g, "move_up");
+        assert_eq!(pos(&g, "m"), (5, 2));
     }
 
     #[test]

@@ -413,7 +413,10 @@ fn play(config: &GameConfig, opts: &Options, party: Option<&Party>) -> Run {
                 messages
             };
             tally(&mut run, &g, &messages);
-            count_warned_moves(&mut run, &g, &warned, &messages);
+            // The next depth's monsters go by the same IDs
+            if g.level == depth_before {
+                count_warned_moves(&mut run, &g, &warned, &messages);
+            }
             actions += 1;
             on_depth += 1;
             if (g.current_turn, g.level, g.entities.len(), fingerprint(&g)) != before {

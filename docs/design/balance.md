@@ -884,7 +884,8 @@ Monsters used to stand anywhere but next to an arriving dwarf, so a dwarf could 
 into a fight. On depth 5, where they arrive hurt, 25% of solo dwarves were dead within 15 rounds of
 arriving, against 1% on depth 4. **Now, on every depth, no monster starts within 6 squares of the
 start:** one more than monsters notice from, so there's room for a friend on the next square too.
-A room that is all doorway stays empty.
+A room that is all doorway stays empty. The extra monsters for a second dwarf may stand 6 squares off,
+still too far to notice anyone.
 
 | Get through | Solo before | Solo now | Two before | Two now |
 |---|---|---|---|---|

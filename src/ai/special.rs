@@ -9,8 +9,8 @@
 //! - `cut_cooldown`: the brass gardener opens its shears along a row, and next round charges down
 //!   it, cutting everyone there. Then it's jammed for a round (`Entity::jammed`).
 //!
-//! The tree, the werewolf and the gardener warn a round ahead (`Entity::warned`), so a dwarf always has one turn to do
-//! something about it: step away, or knock the monster silly, which makes it forget.
+//! The tree, the werewolf and the gardener warn a round ahead (`Entity::warned`), so a dwarf always
+//! has one turn to do something about it: step away, or knock the monster silly, which makes it forget.
 
 use super::{back_off, nearest_dwarf, Knack, Part, StepKind, AGGRO_RANGE};
 use crate::combat::{self, Fight};
@@ -150,6 +150,10 @@ fn open_shears(f: &mut Fight, ai_idx: usize, knack: &Knack, cooldown: u32, at: [
 /// past anyone who survives it, to the last square with room for it. Then it's jammed.
 fn cut(f: &mut Fight, ai_idx: usize, knack: &Knack, squares: &[(usize, usize)], at: [usize; 2]) -> Part {
     for &(x, y) in squares {
+        // A friend who joined since the warning may have brought a chest with them
+        if !f.dungeon.is_open(x, y) {
+            break;
+        }
         if f.dungeon.brambles.iter().any(|b| (b.x, b.y) == (x, y)) {
             combat::trim_bramble(f, ai_idx, (x, y));
         }
