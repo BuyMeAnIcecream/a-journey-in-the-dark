@@ -7,8 +7,9 @@
 //!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
 //!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
 //!     cargo run --release -- sim --no-skills            # the bot never tosses or slams
+//!     cargo run --release -- sim --miss-warnings 50     # it doesn't notice half of the monsters' warnings
 //!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
-//!     cargo run --release -- sim --save-winners w.jsonl # keep the dwarves of every won run
+//!     cargo run --release -- sim --save-winners w.jsonl # keep the dwarves who beat the next boss
 //!     cargo run --release -- sim --from w.jsonl         # start with them, on the depth after
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
@@ -25,7 +26,9 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ai::AGGRO_RANGE;
 use crate::config::{GameConfig, LevelConfig};
+use crate::dungeon::squares_between;
 use crate::entity::{Entity, EntityController, Skill, Warning};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
@@ -59,10 +62,12 @@ pub struct Options {
     pub skip: Vec<FeatureKind>,
     /// The bot never tosses or slams, to measure what the skills are worth
     pub no_skills: bool,
+    /// How many of the monsters' warnings, in percent, the bot doesn't see coming, like a person
+    pub miss_warnings: u32,
     /// Write the dwarves of every won run here (see `Party`)
     pub save_winners: Option<String>,
-    /// The depth whose stairs down to it end a run as a win: the one below the first boss when we
-    /// save winners, or None to play until the game itself is won
+    /// The depth whose stairs down to it end a run as a win when we save winners: the one below the
+    /// first boss, or the next one if no boss is left; or None to play until the game itself is won
     pub goal: Option<u32>,
     /// Start the runs with the dwarves saved in this file, instead of new ones on depth 1
     pub from: Option<String>,
@@ -110,6 +115,7 @@ impl Options {
             config: "game_config.toml".into(),
             skip: Vec::new(),
             no_skills: false,
+            miss_warnings: 0,
             save_winners: None,
             goal: None,
             from: None,
@@ -124,6 +130,7 @@ impl Options {
                 "--csv" => o.csv = Some(value()?),
                 "--config" => o.config = value()?,
                 "--no-skills" => o.no_skills = true,
+                "--miss-warnings" => o.miss_warnings = value()?.parse().map_err(|_| "--miss-warnings takes a percentage")?,
                 "--save-winners" => o.save_winners = Some(value()?),
                 "--from" => o.from = Some(value()?),
                 "--skip" => {
@@ -190,6 +197,8 @@ struct Run {
     canary_saves: u32,
     item_heal: u64,
     potions: u32,
+    /// Moves each monster warned of and then made, and how many of those hit a dwarf
+    warned: BTreeMap<String, (u32, u32)>,
     /// What landed the killing blow on the last dwarf to fall
     killer: Option<String>,
     items: BTreeMap<String, u32>,
@@ -222,6 +231,8 @@ enum Act {
     /// offers items
     Use(usize, usize),
     Stairs,
+    /// Stay put for a turn of a fight
+    Wait,
     /// Throw whoever stands next to us at the biggest crowd in reach
     Toss,
     /// Shoulder slam in direction (dx, dy)
@@ -252,13 +263,13 @@ pub fn main(args: &[String]) {
     };
     let config = if opts.save_winners.is_some() {
         let start = parties.first().map_or(1, |p| p.depth);
-        match with_a_depth_below_the_boss(config, start) {
+        match with_a_depth_to_reach(config, start) {
             Some((config, below)) => {
                 opts.goal = Some(below);
                 config
             }
             None => {
-                eprintln!("--save-winners: {} has no boss on depth {start} or below", opts.config);
+                eprintln!("--save-winners: {} has no depth {start}", opts.config);
                 std::process::exit(2);
             }
         }
@@ -313,17 +324,19 @@ pub fn main(args: &[String]) {
     }
 }
 
-/// `config` with somewhere to go once the first boss from depth `start` on falls, so the game plays
-/// on past him: a bare copy of his own depth, if the config has none below it yet. Arriving there is
-/// the runs' goal, so it comes back too. None if no boss waits there.
-fn with_a_depth_below_the_boss(mut config: GameConfig, start: u32) -> Option<(GameConfig, u32)> {
-    let boss_depth = config.levels.iter()
+/// `config` with somewhere to go once the dwarves have beaten what they're here to beat: the first
+/// boss from depth `start` on, or `start` itself if no boss is left. That's a bare copy of the depth
+/// they beat, if the config has none below it yet. Arriving there is the runs' goal, so it comes back
+/// too. None if there's no depth `start`.
+fn with_a_depth_to_reach(mut config: GameConfig, start: u32) -> Option<(GameConfig, u32)> {
+    let beaten = config.levels.iter()
         .filter(|l| l.boss.is_some() && l.level_number >= start)
-        .min_by_key(|l| l.level_number)?
+        .min_by_key(|l| l.level_number)
+        .or_else(|| config.levels.iter().find(|l| l.level_number == start))?
         .clone();
-    let below = boss_depth.level_number + 1;
+    let below = beaten.level_number + 1;
     if !config.levels.iter().any(|l| l.level_number == below) {
-        config.levels.push(LevelConfig { level_number: below, boss: None, ..boss_depth });
+        config.levels.push(LevelConfig { level_number: below, boss: None, ..beaten });
     }
     Some((config, below))
 }
@@ -376,10 +389,12 @@ fn play(config: &GameConfig, opts: &Options, party: Option<&Party>) -> Run {
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
             let secrets_left = g.dungeon.secrets.len();
             count_step(&g, &mut run, &id, &act);
+            let warned = warned_monsters(&g);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
                 Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
                 Act::Stairs => g.handle_command(&PlayerCommand::ConfirmStairs, &id),
+                Act::Wait => g.handle_command(&PlayerCommand::Wait { exploring: false }, &id),
                 Act::Toss => {
                     run.tosses += 1;
                     g.handle_command(&PlayerCommand::Toss, &id)
@@ -398,6 +413,7 @@ fn play(config: &GameConfig, opts: &Options, party: Option<&Party>) -> Run {
                 messages
             };
             tally(&mut run, &g, &messages);
+            count_warned_moves(&mut run, &g, &warned, &messages);
             actions += 1;
             on_depth += 1;
             if (g.current_turn, g.level, g.entities.len(), fingerprint(&g)) != before {
@@ -464,6 +480,23 @@ fn economy(g: &GameState) -> Economy {
     Economy { depth: g.level, gold: piles as f64 + monsters + mimics, prices }
 }
 
+/// The monsters that have warned of a move they make next round
+fn warned_monsters(g: &GameState) -> Vec<String> {
+    g.entities.iter().filter(|e| e.is_alive() && e.warned.is_some()).map(|e| e.id.clone()).collect()
+}
+
+/// Of the monsters that had `warned`, count those that have now made their move, and whether it hit
+/// a dwarf. One that was stunned or killed first, or is still waiting, made none.
+fn count_warned_moves(run: &mut Run, g: &GameState, warned: &[String], messages: &[GameMessage]) {
+    for monster in g.entities.iter().filter(|e| warned.contains(&e.id) && e.is_alive() && e.warned.is_none() && !e.statuses.stunned) {
+        let hit = messages.iter().any(|m| m.attacker_id.as_ref() == Some(&monster.id)
+            && players(g).any(|p| m.target_id.as_ref() == Some(&p.id)));
+        let (made, landed) = run.warned.entry(monster.display_name(&g.object_registry)).or_default();
+        *made += 1;
+        *landed += hit as u32;
+    }
+}
+
 /// Count a blow (a step into a monster) and whether it was swung in a crowd, or a step the
 /// item tactics chose
 fn count_step(g: &GameState, run: &mut Run, id: &str, act: &Act) {
@@ -523,6 +556,7 @@ fn stuck_report(g: &GameState) -> String {
                 Some(Act::Step(dx, dy)) => format!("step {dx},{dy}"),
                 Some(Act::Use(f, i)) => format!("use {i} at {f}"),
                 Some(Act::Stairs) => "stairs".into(),
+                Some(Act::Wait) => "wait".into(),
                 Some(Act::Toss) => "toss".into(),
                 Some(Act::Slam(dx, dy)) => format!("slam {dx},{dy}"),
                 None => "none".into(),
@@ -627,6 +661,14 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
 /// What `id` does next, or None if they're dead or can't do anything right now (they took
 /// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
 fn choose(g: &GameState, id: &str, hurry: bool, opts: &Options) -> Option<Act> {
+    let me = g.entities.iter().find(|e| e.id == id && e.is_alive())?;
+    let sees_it = opts.miss_warnings == 0 || !items::roll(opts.miss_warnings as f32, 0);
+    if sees_it && !(g.in_fight(id) && g.players_acted_this_turn.contains(id)) {
+        // Out of the way of what a monster warned of comes first, unless we can stun it out of it
+        if let Some(act) = stun_the_threat(g, me).filter(|_| !opts.no_skills).or_else(|| dodge(g, me)) {
+            return Some(act);
+        }
+    }
     if !opts.no_skills {
         if let Some(skill) = use_skill(g, id) {
             return Some(skill);
@@ -643,18 +685,14 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
     }
     let (px, py) = (me.x, me.y);
     let hurt = me.current_health * 100 < me.max_health * DRINK_BELOW_PERCENT;
+    // A gardener with its shears stuck can't hit back, so it comes before the weakest
     let monsters: Vec<(usize, usize, u32)> = g.entities.iter()
         .filter(|e| e.controller == EntityController::AI && e.is_alive())
-        .map(|e| (e.x, e.y, e.current_health))
+        .map(|e| (e.x, e.y, if e.jammed { 0 } else { e.current_health }))
         .collect();
 
-    // Out of the way of what a monster warned of
-    if let Some(step) = dodge(g, me) {
-        return Some(step);
-    }
-
     // Items that want the fight played a certain way
-    if let Some(step) = kite(g, me, hurt).or_else(|| seek_crowd(g, me)) {
+    if let Some(step) = kite(g, me, hurt).or_else(|| seek_crowd(g, me)).or_else(|| keep_a_way_out(g, me)) {
         return Some(step);
     }
 
@@ -690,7 +728,9 @@ fn choose_with(g: &GameState, id: &str, hurry: bool, skip: &[FeatureKind], save_
             }
         }
         if let Some(step) = paths.toward(&monster_spots, usize::MAX) {
-            return Some(step);
+            // Let a gardener come to us rather than meet it in a corridor
+            let walks_into_it = matches!(step, Act::Step(dx, dy) if boxed_in(g, me, ((px as i32 + dx) as usize, (py as i32 + dy) as usize)));
+            return Some(if walks_into_it { Act::Wait } else { step });
         }
         // Brambles in the way with no way round: cut through
         let brambles: Vec<(usize, usize)> = g.dungeon.brambles.iter().map(|b| (b.x, b.y)).collect();
@@ -824,14 +864,64 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
     })
 }
 
+/// Whether a brass gardener ready to charge could do it down a row that (x, y) offers `me` no way
+/// out of: a corridor, or a gap between two others
+fn boxed_in(g: &GameState, me: &Entity, (x, y): (usize, usize)) -> bool {
+    let cuts = |e: &Entity| g.object_registry.get_object(&e.object_id).is_some_and(|o| o.cut_cooldown.is_some());
+    let ready = |e: &&Entity| e.is_alive() && !e.asleep && !e.jammed && e.warned.is_none() && e.cooldowns.special == 0;
+    g.entities.iter().filter(ready).filter(|e| cuts(e)).any(|e| {
+        let gap = (e.x.abs_diff(x), e.y.abs_diff(y));
+        let in_line = (gap.0 == 0) != (gap.1 == 0) && gap.0 + gap.1 <= AGGRO_RANGE;
+        let sides = if gap.0 == 0 { [(x.wrapping_sub(1), y), (x + 1, y)] } else { [(x, y.wrapping_sub(1)), (x, y + 1)] };
+        in_line
+            && squares_between((e.x, e.y), (x, y)).into_iter().all(|(x, y)| g.dungeon.is_open(x, y))
+            && !sides.into_iter().any(|side| side == (me.x, me.y) || free(g, side.0, side.1))
+    })
+}
+
+/// Where a gardener's charge would leave us nowhere to go, one step to where it wouldn't
+fn keep_a_way_out(g: &GameState, me: &Entity) -> Option<Act> {
+    if !boxed_in(g, me, (me.x, me.y)) {
+        return None;
+    }
+    free_steps(g, me.x, me.y)
+        .filter(|&(s, _)| !boxed_in(g, me, s))
+        .min_by_key(|&((x, y), _)| monsters_around(g, x, y).count())
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
+
+/// Whether the move this monster warned of will hit whoever stands at (x, y)
+fn will_hit(monster: &Entity, (x, y): (usize, usize)) -> bool {
+    monster.is_alive() && match &monster.warned {
+        Some(Warning::Sweep { squares } | Warning::Cut { squares }) => squares.contains(&(x, y)),
+        Some(Warning::Rage) => monster.x.abs_diff(x) + monster.y.abs_diff(y) == 1,
+        None => false,
+    }
+}
+
+/// Slam into the monster that's about to hit us, if that stuns it: it forgets its move. Only if it's
+/// the only one that will: a slam ends right beside it.
+fn stun_the_threat(g: &GameState, me: &Entity) -> Option<Act> {
+    if me.skill != Some(Skill::Slam) || me.cooldowns.slam > 0 || !g.in_fight(&me.id) {
+        return None;
+    }
+    let mut threats = g.entities.iter().filter(|e| will_hit(e, (me.x, me.y)));
+    let (threat, None) = (threats.next()?, threats.next()) else { return None };
+    let idx = g.entities.iter().position(|e| e.id == me.id)?;
+    let gap = |e: &Entity| (e.x as i32 - me.x as i32, e.y as i32 - me.y as i32);
+    let along = |(gx, gy): (i32, i32), (dx, dy): (i32, i32)| gx * dy == gy * dx && gx * dx + gy * dy > 0;
+    DIRS.iter()
+        .find(|&&d| along(gap(threat), d) && g.slam_would_stun(idx, d)
+            // Nobody stands between us, or they'd take the slam instead
+            && !g.entities.iter().any(|e| e.is_alive() && e.id != threat.id && along(gap(e), d)
+                && gap(e).0.abs() + gap(e).1.abs() < gap(threat).0.abs() + gap(threat).1.abs()))
+        .map(|&(dx, dy)| Act::Slam(dx, dy))
+}
+
 /// Step off the marks of a corrupt tree or a brass gardener, or away from a raging werewolf next to
 /// us, onto a square none of them will hit. None if nothing is coming or there's nowhere to go: then we may as well swing.
-fn dodge(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
-    let hit_at = |x: usize, y: usize| g.entities.iter().filter(|e| e.is_alive()).any(|e| match &e.warned {
-        Some(Warning::Sweep { squares } | Warning::Cut { squares }) => squares.contains(&(x, y)),
-        Some(Warning::Rage) => e.x.abs_diff(x) + e.y.abs_diff(y) == 1,
-        None => false,
-    });
+fn dodge(g: &GameState, me: &Entity) -> Option<Act> {
+    let hit_at = |x: usize, y: usize| g.entities.iter().any(|e| will_hit(e, (x, y)));
     if !hit_at(me.x, me.y) {
         return None;
     }
@@ -845,7 +935,7 @@ fn dodge(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 /// burning yet, step away so it follows over the flames, unless it's faster than us (it
 /// would get free blows), it throws (it stays put and throws at our back), or we're hurt. Steps
 /// to a free square no monster is next to.
-fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
+fn kite(g: &GameState, me: &Entity, hurt: bool) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::FireTrail)?;
     if hurt {
         return None;
@@ -869,7 +959,7 @@ fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
 
 /// With back to the wall, hunt monsters that have company within 3 squares first, so the
 /// fight starts with a crowd. Empty without the item.
-fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
+fn crowds(g: &GameState, me: &Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
     if items::held(me, &g.object_registry, items::Effect::Surrounded).is_none() {
         return Vec::new();
     }
@@ -881,7 +971,7 @@ fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -
 /// Back to the wall pays only with 2 or more monsters around us. Fighting fewer than that in
 /// a corridor or a doorway while more are coming, step out to where there's more open floor
 /// around us, so they can gather.
-fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
+fn seek_crowd(g: &GameState, me: &Entity) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::Surrounded)?;
     let around = monsters_around(g, me.x, me.y).count();
     let coming = g.entities.iter().filter(|e| e.controller == EntityController::AI && e.is_alive() && !e.asleep)
@@ -916,7 +1006,7 @@ fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 ///   `worth`), counting the stacks it may break
 /// - training dummy: learn its skill with none yet; alone, swap Toss for Slam, since a toss
 ///   needs a crowd next to you that a lone dwarf rarely has
-fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
+fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &Entity) -> Option<usize> {
     if f.spent {
         return None;
     }
@@ -1169,6 +1259,17 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
             format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
         });
 
+    let mut warned: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for (name, (made, landed)) in runs.iter().flat_map(|r| &r.warned) {
+        let all = warned.entry(name).or_default();
+        *all = (all.0 + made, all.1 + landed);
+    }
+    if !warned.is_empty() {
+        let _ = writeln!(out, "\nMoves monsters warned of and made (a run), and how many hit a dwarf");
+    }
+    for (name, (made, landed)) in warned {
+        let _ = writeln!(out, "  {name:16} {:5.1}  {:3.0}%", made as f64 / n as f64, pct(landed as usize, made as usize));
+    }
     let mut killers: BTreeMap<String, usize> = BTreeMap::new();
     for r in runs.iter().filter(|r| !r.won && !r.timed_out) {
         *killers.entry(r.killer.clone().unwrap_or_else(|| "something else".into())).or_default() += 1;
@@ -1276,6 +1377,10 @@ fn csv(runs: &[Run], config: &GameConfig) -> String {
 mod tests {
     use super::*;
 
+    /// Everyone we keep from one depth to try the next with
+    const SAVED: [&str; 4] =
+        ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl", "sim/depth_5_solo.jsonl", "sim/depth_5_pair.jsonl"];
+
     fn options(args: &[&str]) -> Options {
         Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap()
     }
@@ -1285,13 +1390,13 @@ mod tests {
     }
 
     #[test]
-    fn saved_dwarves_start_on_the_depth_below_the_boss_as_they_were() {
-        for path in ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl"] {
+    fn saved_dwarves_start_on_the_depth_they_got_to_as_they_were() {
+        for path in SAVED {
             let parties = Party::load(path).unwrap();
             let party = parties.iter().find(|p| p.dwarves.iter().all(|d| d.is_alive())).unwrap();
             let g = new_game(&real_config(), &options(&[]), Some(party));
 
-            assert_eq!(g.level, 4);
+            assert!(path.contains(&format!("depth_{}", g.level)), "{path} starts on depth {}", g.level);
             assert_eq!(players(&g).count(), party.dwarves.len());
             for (now, saved) in players(&g).zip(&party.dwarves) {
                 let stats = |e: &Entity| (e.level, e.xp, e.attack, e.max_health, e.current_health, e.gold, e.skill, e.items.clone());
@@ -1308,21 +1413,90 @@ mod tests {
             config.levels.iter_mut().find(|l| l.level_number == 4).unwrap().boss = Some("orc_warchief".into());
             config
         };
-        assert_eq!(with_a_depth_below_the_boss(two_bosses(), 1).unwrap().1, 4);
-        let (longer, goal) = with_a_depth_below_the_boss(two_bosses(), 4).unwrap();
+        assert_eq!(with_a_depth_to_reach(two_bosses(), 1).unwrap().1, 4);
+        let (longer, goal) = with_a_depth_to_reach(two_bosses(), 4).unwrap();
         assert_eq!(goal, 5, "not depth 4, where they already are");
         assert!(longer.levels.iter().any(|l| l.level_number == 5 && l.boss.is_none()));
-        assert!(with_a_depth_below_the_boss(real_config(), 4).is_none(), "nobody to beat");
+    }
+
+    #[test]
+    fn with_no_boss_left_saving_winners_aims_for_the_next_depth() {
+        assert_eq!(with_a_depth_to_reach(real_config(), 4).unwrap().1, 5);
+        let mut config = real_config();
+        config.levels.retain(|l| l.level_number <= 4);
+        let (longer, goal) = with_a_depth_to_reach(config, 4).unwrap();
+        assert_eq!(goal, 5);
+        assert!(longer.levels.iter().any(|l| l.level_number == 5), "somewhere to arrive");
+        assert!(with_a_depth_to_reach(real_config(), 40).is_none());
     }
 
     #[test]
     fn every_item_the_saved_dwarves_carry_is_still_in_the_game() {
         let registry = GameObjectRegistry::load_from_config(&GameConfig::load("game_config.toml").unwrap());
-        for path in ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl"] {
+        for path in SAVED {
             for id in Party::load(path).unwrap().iter().flat_map(|p| &p.dwarves).flat_map(|d| d.items.keys()) {
                 assert!(registry.get_object(id).and_then(items::stats).is_some(), "{path} has {id}: save the dwarves again");
             }
         }
+    }
+
+    /// A bot alone with a brass gardener that has its charge ready, on bare floor 9 squares by 5
+    /// with a corridor off its left side at y = 3, both `at` where they're put
+    fn duel(bot: (usize, usize), gardener: (usize, usize)) -> GameState {
+        let mut g = new_game(&real_config(), &options(&[]), None);
+        g.entities.retain(|e| e.controller == EntityController::Player);
+        (g.chests, g.consumables, g.features) = Default::default();
+        g.dungeon.blocked.clear();
+        g.dungeon.brambles.clear();
+        for (y, row) in g.dungeon.tiles.iter_mut().enumerate() {
+            for (x, tile) in row.iter_mut().enumerate() {
+                tile.walkable = (10..19).contains(&x) && (1..6).contains(&y) || (1..10).contains(&x) && y == 3;
+            }
+        }
+        (g.entities[0].x, g.entities[0].y) = bot;
+        let object = g.object_registry.get_object("brass_gardener").unwrap().clone();
+        g.entities.push(Entity::from_object(&object, "gardener".into(), gardener.0, gardener.1, EntityController::AI));
+        g
+    }
+
+    fn step_of(g: &GameState) -> Option<(i32, i32)> {
+        match choose(g, "bot0", false, &options(&[])) {
+            Some(Act::Step(dx, dy)) => Some((dx, dy)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_bot_steps_sideways_out_of_a_brass_gardeners_row() {
+        let mut g = duel((14, 3), (16, 3));
+        g.entities[1].warned = Some(Warning::Cut { squares: (10..16).rev().map(|x| (x, 3)).collect() });
+        assert!(matches!(step_of(&g), Some((0, 1 | -1))), "not along the row");
+    }
+
+    #[test]
+    fn a_bot_who_can_slam_stuns_the_gardener_before_it_charges() {
+        let mut g = duel((14, 3), (16, 3));
+        g.entities[1].warned = Some(Warning::Cut { squares: (10..16).rev().map(|x| (x, 3)).collect() });
+        g.entities[0].skill = Some(Skill::Slam);
+        assert!(matches!(choose(&g, "bot0", false, &options(&[])), Some(Act::Slam(1, 0))));
+    }
+
+    #[test]
+    fn a_bot_does_not_meet_a_brass_gardener_in_a_corridor() {
+        let g = duel((9, 3), (13, 3));
+        assert_eq!(step_of(&g), Some((1, 0)), "out onto the floor, where there's a way aside");
+        let g = duel((10, 3), (6, 3));
+        assert!(matches!(choose(&g, "bot0", false, &options(&[])), Some(Act::Wait)), "it can come to us");
+    }
+
+    #[test]
+    fn a_bot_goes_for_a_brass_gardener_while_its_shears_are_stuck() {
+        let mut g = duel((14, 3), (15, 3));
+        let hound = g.object_registry.get_object("hound").unwrap().clone();
+        g.entities.push(Entity::from_object(&hound, "hound".into(), 13, 3, EntityController::AI));
+        assert_eq!(step_of(&g), Some((-1, 0)), "the weaker one first");
+        g.entities[1].jammed = true;
+        assert_eq!(step_of(&g), Some((1, 0)));
     }
 
     #[test]

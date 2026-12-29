@@ -28,8 +28,9 @@ cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 
 cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
 cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
 cargo run --release -- sim --no-skills              # the bot never tosses or slams
+cargo run --release -- sim --miss-warnings 50       # it overlooks half of the monsters' warnings
 cargo run --release -- sim --config try.toml        # try numbers without editing the real file
-cargo run --release -- sim --save-winners w.jsonl   # keep the dwarves of every won run
+cargo run --release -- sim --save-winners w.jsonl   # keep the dwarves who beat the next boss (or this depth, with none left)
 cargo run --release -- sim --from w.jsonl           # start with them, on the depth after
 ```
 
@@ -688,14 +689,14 @@ at 27% on average), so they come with gold they never spent. The averages:
 
 | Who arrives | Parties | Health | Level | Max health | Attack | Items | Gold |
 |---|---|---|---|---|---|---|---|
-| Solo | 1,796 | 100% | 6.5 | 160 | 15.5 | 15.5 | 65 |
-| Two dwarves | 822 | 100% | 7.2 | 165 | 16.2 | 10.5 each | 63 each |
+| Solo | 1,789 | 100% | 6.4 | 159 | 15.4 | 15.5 | 62 |
+| Two dwarves | 728 | 100% | 7.1 | 164 | 16.1 | 10.5 each | 61 each |
 
 **Save them again whenever depths 1 to 3, the items or the dwarves change:**
 
 ```bash
-cargo run --release -- sim --runs 20000 --save-winners sim/depth_4_solo.jsonl
-cargo run --release -- sim --runs 8000 --players 2 --save-winners sim/depth_4_pair.jsonl
+cargo run --release -- sim --runs 17000 --save-winners sim/depth_4_solo.jsonl
+cargo run --release -- sim --runs 7500 --players 2 --save-winners sim/depth_4_pair.jsonl
 ```
 
 A first look at how strong they are, on a stand-in depth 4: the Warchief's Hall again without
@@ -811,3 +812,87 @@ health left. In pairs the killing is as even as solo: the flower 27%, the werewo
 
 A whole run in the simulator now goes on to depth 4, so its win rate is far below the 10% we aim
 for on depths 1 to 3. For that number, look at how many runs leave depth 3.
+
+### Depth 5 and the brass gardener, December 2026
+
+**The target is depth 4's: 10 to 15% of the bots who reach depth 5 get through it,** alone and in
+pairs. They're the bots who beat depth 4, saved as they arrive:
+
+| Who arrives | Parties | Health | Level | Max health | Attack | Items | Gold |
+|---|---|---|---|---|---|---|---|
+| Solo | 1,672 | 36% | 8.2 | 181 | 17.2 | 22.6 | 110 |
+| Two dwarves | 798 | 40% | 8.4 | 179 | 17.4 | 15.6 each | 82 each |
+
+They come hurt, since only a boss's stairs heal. **Save them again whenever depth 4 changes, or
+anything above it:**
+
+```bash
+cargo run --release -- sim --from sim/depth_4_solo.jsonl --runs 12000 --save-winners sim/depth_5_solo.jsonl
+cargo run --release -- sim --from sim/depth_4_pair.jsonl --runs 6500 --save-winners sim/depth_5_pair.jsonl
+```
+
+Started on depth 4 without `--save-winners`, a run now goes on to depth 5, so "won" means both. For
+depth 4 alone, look at "died on depth 4".
+
+**First the bots had to learn to fight the gardener.** They already stepped out of its row, but 13%
+of its charges still hit a lone bot and 17% a pair, nearly all of them in corridors with a wall on
+both sides. Now they:
+
+- step aside, or slam it so it forgets, before they think of using a skill on anyone else;
+- back out of a corridor when it's ready to charge down it, and wait for it on open floor;
+- hit it first while its shears are stuck.
+
+That brought it down to about 11% and 14%. The report now lists how often each monster's warned move
+hits someone. Depth 4 is as hard as it was with these bots: 13% and 12 to 13%.
+
+What each change to the depth does, starting from depth 4's rooms with the gardener added (75
+health, 18 attack). 2,000 to 5,000 runs each, with the dwarves of a first save, before the doorway was
+clear:
+
+| Change | Solo | Two dwarves |
+|---|---|---|
+| None (3 to 4 a room, 15% more monsters for two) | 25% | 15% |
+| 4 a room | 21% | 12% |
+| 4 to 5 a room | 18% | 9% |
+| The gardener at 90 health, 22 attack | 19% | 10% |
+| Both of the last two, no extra monsters for two | 12% | 8% |
+| 4 to 5 a room, the gardener at 80 and 20, no extra monsters for two | 15% | 11% |
+| **4 to 5 a room, the gardener at 85 and 21, 5% more monsters and 5% more health for two** | **13%** | **13%** |
+
+Even with no extra monsters, pairs stayed well behind, because every monster has 20% more health for
+them. So a depth can now have its own `extra_health_percent` too.
+
+**Now 12% (± 1) get through solo and 12% (± 1) in pairs,** 6,000 runs each with newly saved dwarves
+and a clear doorway (below), with 45% and 39% health left. The gardener lands the most killing blows,
+without taking over: solo it has 28%, the flower 24%, the hound 19%, the werewolf 16%, the tree 13%;
+in pairs 32%, 21%, 16%, 16% and 15%.
+
+Bots that miss warnings, 2,500 runs each:
+
+| Warnings missed | Solo | Two dwarves | The gardener's charges that hit |
+|---|---|---|---|
+| None | 12% | 12% | 10% and 14% |
+| Half | 5% | 4% | 44% and 50% |
+| All | 2% | 1% | 82% and 88% |
+
+So this depth, even more than the last, is about watching the ground. The gold is set
+(`gold_percent = 42`) so that it buys about 80 to 85% of what the depth has for sale.
+
+### A clear doorway, December 2026
+
+Monsters used to stand anywhere but next to an arriving dwarf, so a dwarf could walk off the stairs
+into a fight. On depth 5, where they arrive hurt, 25% of solo dwarves were dead within 15 rounds of
+arriving, against 1% on depth 4. **Now, on every depth, no monster starts within 6 squares of the
+start:** one more than monsters notice from, so there's room for a friend on the next square too.
+A room that is all doorway stays empty.
+
+| Get through | Solo before | Solo now | Two before | Two now |
+|---|---|---|---|---|
+| Depths 1 to 3 | 9.5% (± 0.7) | 10.7% (± 0.9) | 9.8% (± 1.0) | 10.6% (± 1.2) |
+| Depth 4 | 13% | 13.9% (± 0.6) | 12 to 13% | 12.3% (± 0.8) |
+| Depth 5 | 12.9% (± 0.8) | 11.9% (± 0.8) | 13.2% (± 0.9) | 11.8% (± 0.8) |
+
+"Now" is with dwarves saved again from the top. With the old set, depth 5 went up to 16% solo; the
+new one arrives a little weaker, having had an easier way down, and brings it back. So nothing had to
+be retuned. Within 15 rounds of arriving on depth 5, 14% of solo dwarves are dead now, and under 2%
+of pairs.

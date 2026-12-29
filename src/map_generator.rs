@@ -50,6 +50,9 @@ impl MapGenerator {
             Self::plant(&mut dungeon, object_registry, depth, location);
         }
         let start = dungeon.start();
+        // Nobody arrives in the middle of a fight: no monster is close enough to notice whoever
+        // lands on the start, or a friend on the square beside it
+        let noticed = |(x, y): (usize, usize)| start.0.abs_diff(x).max(start.1.abs_diff(y)) <= AGGRO_RANGE + 1;
         let mut rng = rand::thread_rng();
 
         let monster_templates = Self::monster_templates(object_registry, level_config);
@@ -60,7 +63,7 @@ impl MapGenerator {
         if !monster_templates.is_empty() {
             for room in &dungeon.rooms {
                 let mut spots: Vec<(usize, usize)> = room_floor(&dungeon, room)
-                    .filter(|&p| p != start && !monsters.iter().any(|m| (m.x, m.y) == p))
+                    .filter(|&p| !noticed(p) && !monsters.iter().any(|m| (m.x, m.y) == p))
                     .collect();
                 if spots.is_empty() {
                     continue;

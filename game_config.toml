@@ -1912,8 +1912,8 @@ id = "brass_gardener"
 name = "Brass gardener"
 object_type = "character"
 walkable = false
-health = 75
-attack = 18
+health = 85
+attack = 21
 monster = true
 sprite_sheet = "garden_monsters.png"
 width = 3
@@ -2799,6 +2799,30 @@ wide_corridor_percent = 33
 alcoves = 4
 alcove_contents = [ "gold", "lesser_potion", "chest_wood",]
 allowed_monsters = [ "corrupt_tree", "spiky_flower", "werewolf", "hound",]
+
+[[levels]]
+level_number = 5
+location = "garden"
+gold_percent = 42
+pillar_percent = 30
+giant_percent = 10
+tree_percent = 35
+pattern_percent = 25
+bush_percent = 90
+name = "The Long Hedges"
+beyond = [ "The brass gardener is still out there, keeping things level. You were a bit off.", "Every hedge down here is cut to the inch. So, briefly, were you.", "The way out was behind the last hedge, neatly labelled in Latin.",]
+min_rooms = 7
+max_rooms = 9
+min_monsters_per_room = 4
+max_monsters_per_room = 5
+extra_monsters_percent = 5
+extra_health_percent = 5
+chest_count = 4
+extra_corridors = 3
+wide_corridor_percent = 33
+alcoves = 4
+alcove_contents = [ "gold", "lesser_potion", "chest_wood",]
+allowed_monsters = [ "corrupt_tree", "spiky_flower", "werewolf", "hound", "brass_gardener",]
 
 
 [party]

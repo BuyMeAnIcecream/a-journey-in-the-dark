@@ -887,7 +887,7 @@ impl GameState {
         self.monsters_on_show = false;
 
         let level_config = self.level_config(self.level).cloned();
-        let GeneratedMap { dungeon, mut monsters, chests, stairs } =
+        let GeneratedMap { dungeon, monsters, chests, stairs } =
             MapGenerator::generate_map(&self.tile_registry, &self.object_registry, level_config.as_ref(), &self.location());
         self.dungeon = dungeon;
         self.map_version += 1;
@@ -910,9 +910,6 @@ impl GameState {
             self.entities.push(player);
         }
 
-        // Monsters, except any on or next to a player's spawn
-        let spawns: Vec<(usize, usize)> = self.entities.iter().map(|e| (e.x, e.y)).collect();
-        monsters.retain(|m| m.id == BOSS_ID || !spawns.iter().any(|&(px, py)| px.abs_diff(m.x) <= 1 && py.abs_diff(m.y) <= 1));
         self.solo_monsters = monsters.iter().filter(|m| m.id != BOSS_ID).count();
         self.solo_chests = self.chests.len();
         self.solo_shops = 0;  // the rooms are furnished below, once the depth fits the party
@@ -922,11 +919,13 @@ impl GameState {
         self.furnish_rooms();
     }
 
-    /// How this depth grows with the party: like every other, but for a share of monsters of its own
+    /// How this depth grows with the party: like every other, but for what it says itself about how
+    /// many more monsters come and how much tougher they are
     pub(super) fn depth_scaling(&self) -> PartyScaling {
         let mut scaling = self.party_scaling.clone();
-        if let Some(own) = self.level_config(self.level).and_then(|l| l.extra_monsters_percent) {
-            scaling.extra_monsters_percent = own;
+        if let Some(depth) = self.level_config(self.level) {
+            scaling.extra_monsters_percent = depth.extra_monsters_percent.unwrap_or(scaling.extra_monsters_percent);
+            scaling.extra_health_percent = depth.extra_health_percent.unwrap_or(scaling.extra_health_percent);
         }
         scaling
     }
@@ -3240,12 +3239,21 @@ mod tests {
     }
 
     #[test]
+    fn the_brass_gardener_first_shows_up_on_depth_5() {
+        let g = levelled_game();
+        let there = |depth: u32| g.level_config(depth).unwrap().allowed_monsters.iter().any(|m| m == "brass_gardener");
+        assert!((1..5).all(|depth| !there(depth)) && there(5));
+    }
+
+    #[test]
     fn the_warchief_waits_on_depth_3_with_the_kings_garden_below_him() {
         let g = levelled_game();
         assert_eq!(g.level, 1);
-        assert_eq!(g.final_level(), 4);
+        assert_eq!(g.final_level(), 5);
         assert_eq!(g.level_config(3).and_then(|l| l.boss.as_deref()), Some("orc_warchief"));
-        assert_eq!(g.level_config(4).map(|l| l.location.as_str()), Some("garden"));
+        for depth in [4, 5] {
+            assert_eq!(g.level_config(depth).map(|l| l.location.as_str()), Some("garden"));
+        }
         assert!(g.level_name().is_some());
     }
 
@@ -3414,6 +3422,36 @@ mod tests {
 
         g.descend(None);
         assert_eq!(monsters(&g).len(), g.party_scaling.monsters(g.solo_monsters, 2), "the next depth goes by the party's share");
+    }
+
+    #[test]
+    fn nobody_arrives_on_any_depth_in_the_middle_of_a_fight() {
+        for _ in 0..15 {
+            let mut g = levelled_game();
+            g.add_player("a".into());
+            g.add_player("b".into());
+            loop {
+                assert!(!g.in_fight("a") && !g.in_fight("b"), "depth {}", g.level);
+                if g.level == g.final_level() {
+                    break;
+                }
+                g.descend(None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_depth_can_say_how_much_tougher_its_monsters_get_for_a_second_dwarf() {
+        let mut g = levelled_game();
+        g.levels[0].extra_health_percent = Some(5);
+        g.levels[1].extra_health_percent = None;
+        g.add_player("a".into());
+        g.add_player("b".into());
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), 105, 100)));
+
+        g.descend(None);
+        let party = g.party_scaling.health_percent(2);
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), party, 100)), "the next depth goes by the party's");
     }
 
     #[test]

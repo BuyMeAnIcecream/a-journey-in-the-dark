@@ -1,8 +1,8 @@
 # The King's Garden: how it plays
 
 The rules of the second chapter, depths 4 to 6. How it looks, and what its monsters are
-like, is in the [style guide](../art/style-guide.md). Depth 4 is in the
-game, and the stairs there lead out and win the run until depths 5 and 6 are built.
+like, is in the [style guide](../art/style-guide.md). Depths 4 and 5
+are in the game, and the stairs on depth 5 lead out and win the run until depth 6 is built.
 
 ## Between the chapters
 
@@ -29,18 +29,24 @@ Decided, not built:
 - **A second dwarf brings fewer extra monsters here** (`extra_monsters_percent` on the depth: 15%,
   against 60% in the halls), because the rooms are already full.
 
-## Depths 5 and 6
+## Depth 5, the Long Hedges
 
-Not built. One new monster comes in on each, beside depth 4's four.
+- **One new monster comes in on each depth,** beside depth 4's four. Depth 5's is the brass
+  gardener. It punishes standing in line: it marks a row, charges down it for double damage, hits its
+  own side too, and is jammed for a round after. Its rules are in the README.
+- **Nobody is healed on the way down.** Depth 4 has no boss, so a dwarf arrives as they left it, at
+  under 40% health on average.
+- **As hard as depth 4:** four or five monsters a room, and 12% of the bots who get there get through,
+  alone or in pairs. A second dwarf brings 5% more monsters with 5% more health. How we got there
+  is in [balance.md](balance.md).
 
-- **Depth 6's is the brass gardener,** decided and built, December 2026, and waiting in the garden's
-  test room. It punishes standing in line: it marks a row, charges down it for double damage,
-  hits its own side too, and is jammed for a round after. Its rules are in the README. Its
-  numbers (75 health, 18 attack, 5 defense) are a first guess, to be tuned once the depth exists.
+## Depth 6
+
+Not built.
 
 ## Testing it
 
 The garden's depths are balanced with dwarves who really got there, not with new ones: the
-simulator keeps the winners of depth 3 and starts them on depth 4. See "The second chapter" in
+simulator keeps the winners of each depth and starts them on the next. See "The second chapter" in
 [balance.md](balance.md). They need saving again when new items are added, because
 they would arrive with some.
