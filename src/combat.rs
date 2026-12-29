@@ -181,6 +181,12 @@ pub fn howl(f: &mut Fight, idx: usize) {
     f.effect("howl", text, idx, None, Some("Awoo!"));
 }
 
+/// The pack leader at `idx` howls, and the wolves near it join in
+pub fn howl_for_the_pack(f: &mut Fight, idx: usize) {
+    let text = format!("{} howls, and the whole pack takes it personally.", f.name(idx));
+    f.effect("howl", text, idx, None, Some("AWOO!"));
+}
+
 /// The brass gardener at `idx` opens its shears along the row it's about to cut
 pub fn shears_open(f: &mut Fight, idx: usize) {
     let text = format!("{} opens its shears and measures you up. You're not regulation height.", f.name(idx));

@@ -3241,19 +3241,21 @@ mod tests {
     }
 
     #[test]
-    fn the_brass_gardener_first_shows_up_on_depth_5() {
+    fn the_brass_gardener_first_shows_up_on_depth_5_and_the_pack_leader_on_depth_6() {
         let g = levelled_game();
-        let there = |depth: u32| g.level_config(depth).unwrap().allowed_monsters.iter().any(|m| m == "brass_gardener");
-        assert!((1..5).all(|depth| !there(depth)) && there(5));
+        for (monster, first) in [("brass_gardener", 5), ("pack_leader", 6)] {
+            let there = |depth: u32| g.level_config(depth).unwrap().allowed_monsters.iter().any(|m| m == monster);
+            assert!((1..first).all(|depth| !there(depth)) && there(first), "{monster}");
+        }
     }
 
     #[test]
     fn the_warchief_waits_on_depth_3_with_the_kings_garden_below_him() {
         let g = levelled_game();
         assert_eq!(g.level, 1);
-        assert_eq!(g.final_level(), 5);
+        assert_eq!(g.final_level(), 6);
         assert_eq!(g.level_config(3).and_then(|l| l.boss.as_deref()), Some("orc_warchief"));
-        for depth in [4, 5] {
+        for depth in [4, 5, 6] {
             assert_eq!(g.level_config(depth).map(|l| l.location.as_str()), Some("garden"));
         }
         assert!(g.level_name().is_some());
@@ -4501,7 +4503,7 @@ mod tests {
 
     #[test]
     fn a_stunned_monster_forgets_what_it_warned_of() {
-        for object in ["corrupt_tree", "werewolf", "brass_gardener"] {
+        for object in ["corrupt_tree", "werewolf", "pack_leader", "brass_gardener"] {
             let mut g = garden_fight(object, 6, 2);
             teach(&mut g, "a", Skill::Slam);
             // A wall of a troll behind it, so the slam stuns it
@@ -4537,6 +4539,110 @@ mod tests {
         assert_eq!(round(&mut g, "move_left"), [StepKind::Move], "it comes after them");
         assert!(!hurt(&g, "a"));
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "and has calmed down");
+    }
+
+    /// A pack leader "m" beside dwarf "a", and a werewolf "wolf" at (x, y) that has just raged
+    fn pack(x: usize, y: usize) -> GameState {
+        let mut g = garden_fight("pack_leader", 6, 2);
+        set_health(&mut g, "a", 1000);
+        foe(&mut g, "wolf", "werewolf", x, y, 6);
+        let wolf = g.entities.last_mut().unwrap();
+        (wolf.speed, wolf.cooldowns.special) = (100, 9);
+        g
+    }
+
+    /// So they're still where they were put when the howl comes
+    fn hold_still(g: &mut GameState, ids: &[&str]) {
+        for e in g.entities.iter_mut().filter(|e| ids.contains(&e.id.as_str())) {
+            (e.speed, e.energy) = (0, 0);
+        }
+    }
+
+    fn steps_of(g: &GameState, id: &str) -> Vec<StepKind> {
+        g.monster_steps.iter().filter(|s| s.entity_id == id).map(|s| s.kind).collect()
+    }
+
+    #[test]
+    fn a_pack_leaders_howl_sends_the_werewolves_near_it_into_a_rage_too() {
+        let mut g = pack(4, 2);
+        round(&mut g, "wait");
+        assert_eq!(entity(&g, "m").warned, Some(Warning::Rage));
+        assert_eq!(entity(&g, "wolf").warned, Some(Warning::Rage), "you can see it coming");
+        assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack, StepKind::Warn], "never a howl and the rage in one round");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack; 3]);
+        assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack; 3]);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
+        assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack], "then they've both calmed down");
+    }
+
+    #[test]
+    fn a_pack_leader_howls_from_the_back_once_a_dwarf_is_next_to_one_of_its_wolves() {
+        let mut g = pack(4, 2);
+        let leader = g.entities.iter_mut().find(|e| e.id == "m").unwrap();
+        (leader.x, leader.y) = (8, 2);
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
+        assert_eq!(entity(&g, "wolf").warned, Some(Warning::Rage));
+    }
+
+    #[test]
+    fn a_pack_leaders_howl_does_not_reach_wolves_too_far_away_or_other_monsters() {
+        let mut g = pack(12, 2);
+        foe(&mut g, "tree", "corrupt_tree", 7, 2, 0);
+        hold_still(&mut g, &["tree", "wolf"]);
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_some());
+        assert!(entity(&g, "wolf").warned.is_none() && entity(&g, "tree").warned.is_none());
+    }
+
+    #[test]
+    fn a_pack_leader_roused_by_another_does_not_pass_the_howl_on() {
+        let mut g = pack(16, 2);
+        foe(&mut g, "second", "pack_leader", 11, 2, 0);
+        hold_still(&mut g, &["second", "wolf"]);
+        // Whichever of them comes first in the round
+        for _ in 0..2 {
+            round(&mut g, "wait");
+            assert_eq!(entity(&g, "second").warned, Some(Warning::Rage));
+            assert!(entity(&g, "wolf").warned.is_none(), "it's too far from the one who howled");
+            for e in g.entities.iter_mut() {
+                e.warned = None;
+                e.cooldowns.special = 0;
+            }
+            g.entities.reverse();
+        }
+    }
+
+    #[test]
+    fn a_werewolf_seeing_stars_does_not_hear_the_pack_leader() {
+        // Whether it has an action to lose this round or not
+        for speed in [100, 0] {
+            let mut g = pack(4, 2);
+            let wolf = g.entities.iter_mut().find(|e| e.id == "wolf").unwrap();
+            (wolf.statuses.stunned, wolf.speed, wolf.energy) = (true, speed, 0);
+            round(&mut g, "wait");
+            assert!(entity(&g, "m").warned.is_some());
+            assert!(entity(&g, "wolf").warned.is_none(), "speed {speed}");
+        }
+    }
+
+    #[test]
+    fn a_werewolf_without_a_leader_howls_for_itself_alone() {
+        let mut g = garden_fight("werewolf", 6, 2);
+        foe(&mut g, "wolf", "werewolf", 7, 2, 6);
+        g.entities.last_mut().unwrap().cooldowns.special = 9;
+        round(&mut g, "wait");
+        assert!(entity(&g, "m").warned.is_some() && entity(&g, "wolf").warned.is_none());
+    }
+
+    #[test]
+    fn stepping_away_from_the_whole_pack_lets_it_howl_for_nothing() {
+        let mut g = pack(5, 1);
+        round(&mut g, "wait");
+        let before = player(&g, "a").current_health;
+        round(&mut g, "move_left");
+        assert_eq!(pos(&g, "a"), (4, 2));
+        assert_eq!(player(&g, "a").current_health, before);
+        assert!(entity(&g, "wolf").warned.is_none(), "it has calmed down");
     }
 
     #[test]

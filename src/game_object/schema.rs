@@ -379,6 +379,14 @@ impl GameObjectSchema {
                 label: Some("Rage: hits in one go".to_string()),
             },
             FieldSchema {
+                name: "howl_reach".to_string(),
+                field_type: "Option<u32>".to_string(),
+                optional: true,
+                default: None,
+                show_for_types: vec!["character".to_string()],
+                label: Some("Rage: its howl enrages others within this many squares (empty: only itself)".to_string()),
+            },
+            FieldSchema {
                 name: "bramble_cooldown".to_string(),
                 field_type: "Option<u32>".to_string(),
                 optional: true,
