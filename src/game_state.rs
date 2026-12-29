@@ -922,6 +922,15 @@ impl GameState {
         self.furnish_rooms();
     }
 
+    /// How this depth grows with the party: like every other, but for a share of monsters of its own
+    pub(super) fn depth_scaling(&self) -> PartyScaling {
+        let mut scaling = self.party_scaling.clone();
+        if let Some(own) = self.level_config(self.level).and_then(|l| l.extra_monsters_percent) {
+            scaling.extra_monsters_percent = own;
+        }
+        scaling
+    }
+
     /// Grow this depth for a bigger party: more monsters, placed well away from every dwarf, more
     /// health for each (the boss gets its full health again per dwarf), and more chests. Runs when
     /// a depth is built and when a dwarf joins. A dwarf leaving doesn't shrink it.
@@ -931,7 +940,7 @@ impl GameState {
         if party <= was {
             return;
         }
-        let scaling = self.party_scaling.clone();
+        let scaling = self.depth_scaling();
         let (from, to) = (scaling.health_percent(was), scaling.health_percent(party));
         for m in self.entities.iter_mut().filter(|e| e.controller == EntityController::AI && e.is_alive()) {
             let (num, den) = if m.id == BOSS_ID { (party, was) } else { (to, from) };
@@ -1307,8 +1316,9 @@ mod tests {
                 if depth > 1 {
                     game.descend(None);
                 }
+                let place = game.location();
                 let tiles = &game.dungeon.tiles;
-                grown[depth as usize - 1] += tiles.iter().flatten().filter(|t| ["tree_fern", "dragon_tree", "lantern_tree", "giant_fiddleheads"].contains(&t.tile_id.as_str())).count();
+                grown[depth as usize - 1] += tiles.iter().flatten().filter(|t| place.trees.iter().chain(&place.giants).any(|tree| *tree == t.tile_id)).count();
                 let mut seen = std::collections::HashSet::from([game.dungeon.start()]);
                 let mut todo = vec![game.dungeon.start()];
                 while let Some((x, y)) = todo.pop() {
@@ -3230,11 +3240,12 @@ mod tests {
     }
 
     #[test]
-    fn the_config_has_three_levels_and_a_boss_on_the_last() {
+    fn the_warchief_waits_on_depth_3_with_the_kings_garden_below_him() {
         let g = levelled_game();
         assert_eq!(g.level, 1);
-        assert_eq!(g.final_level(), 3);
+        assert_eq!(g.final_level(), 4);
         assert_eq!(g.level_config(3).and_then(|l| l.boss.as_deref()), Some("orc_warchief"));
+        assert_eq!(g.level_config(4).map(|l| l.location.as_str()), Some("garden"));
         assert!(g.level_name().is_some());
     }
 
@@ -3337,7 +3348,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_level_has_the_boss_instead_of_stairs_and_he_grows_with_the_party() {
+    fn the_boss_has_no_stairs_on_his_depth_and_he_grows_with_the_party() {
         let mut g = levelled_game();
         g.add_player("a".into());
         g.add_player("b".into());
@@ -3388,6 +3399,24 @@ mod tests {
     }
 
     #[test]
+    fn a_depth_can_say_how_many_monsters_a_second_dwarf_brings_there() {
+        let mut g = levelled_game();
+        g.levels[0].extra_monsters_percent = Some(0);
+        g.levels[1].extra_monsters_percent = None;
+        g.add_player("a".into());
+        let (solo, solo_chests) = (monsters(&g).len(), g.chests.len());
+
+        g.add_player("b".into());
+
+        assert_eq!(monsters(&g).len(), solo, "nobody extra here");
+        assert_eq!(g.chests.len(), g.party_scaling.chests(solo_chests, 2), "the rest still grows");
+        assert!(monsters(&g).iter().all(|m| m.max_health == scale(own_health(&g, m), g.party_scaling.health_percent(2), 100)));
+
+        g.descend(None);
+        assert_eq!(monsters(&g).len(), g.party_scaling.monsters(g.solo_monsters, 2), "the next depth goes by the party's share");
+    }
+
+    #[test]
     fn a_dwarf_leaving_and_another_joining_does_not_grow_the_depth_twice() {
         let mut g = levelled_game();
         g.add_player("a".into());
@@ -3415,9 +3444,6 @@ mod tests {
     /// Two dwarves on depth 3 of a game that goes on below it, the boss nearly dead right below "a"
     fn boss_above_a_deeper_depth() -> GameState {
         let mut g = levelled_game();
-        let mut below = g.level_config(2).unwrap().clone();
-        below.level_number = 4;
-        g.levels.push(below);
         g.add_player("a".into());
         g.add_player("b".into());
         g.descend(None);
@@ -3478,8 +3504,9 @@ mod tests {
     }
 
     #[test]
-    fn killing_the_boss_wins_and_the_game_waits_to_be_played_again() {
+    fn killing_a_boss_with_nothing_below_him_wins_and_the_game_waits_to_be_played_again() {
         let mut g = levelled_game();
+        g.levels.retain(|l| l.level_number <= 3);
         g.add_player("a".into());
         stand_on_stairs(&mut g, "a");
         g.handle_command(&confirm_stairs(), "a");
@@ -3590,8 +3617,7 @@ mod tests {
             let mut said = Vec::new();
             for _run in 0..2 {
                 while g.level < depth {
-                    stand_on_stairs(&mut g, "a");
-                    g.handle_command(&confirm_stairs(), "a");
+                    g.descend(None);
                 }
                 assert_eq!(g.beyond(), None, "nothing is given away while the dwarf stands");
                 player_mut(&mut g, "a").current_health = 0;

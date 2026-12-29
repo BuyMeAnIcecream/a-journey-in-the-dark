@@ -678,8 +678,7 @@ cargo run --release -- sim --from sim/depth_4_solo.jsonl --config try.toml
 ```
 
 Each saved party plays in turn, so two configs are tried by the same dwarves. The party's size
-comes from the file. The config needs the depth they're on, which `game_config.toml`
-doesn't have yet.
+comes from the file. The config needs the depth they're on.
 
 They get there by the game's own rules (see [garden.md](garden.md)): the stairs open where the
 Warchief falls, and everyone arrives at full health, the fallen too. A bot below 60% health when
@@ -689,14 +688,14 @@ at 27% on average), so they come with gold they never spent. The averages:
 
 | Who arrives | Parties | Health | Level | Max health | Attack | Items | Gold |
 |---|---|---|---|---|---|---|---|
-| Solo | 474 | 100% | 6.5 | 160 | 15.5 | 15.3 | 63 |
-| Two dwarves | 281 | 100% | 7.3 | 166 | 16.3 | 10.6 each | 65 each |
+| Solo | 1,796 | 100% | 6.5 | 160 | 15.5 | 15.5 | 65 |
+| Two dwarves | 822 | 100% | 7.2 | 165 | 16.2 | 10.5 each | 63 each |
 
 **Save them again whenever depths 1 to 3, the items or the dwarves change:**
 
 ```bash
-cargo run --release -- sim --runs 5000 --save-winners sim/depth_4_solo.jsonl
-cargo run --release -- sim --runs 3000 --players 2 --save-winners sim/depth_4_pair.jsonl
+cargo run --release -- sim --runs 20000 --save-winners sim/depth_4_solo.jsonl
+cargo run --release -- sim --runs 8000 --players 2 --save-winners sim/depth_4_pair.jsonl
 ```
 
 A first look at how strong they are, on a stand-in depth 4: the Warchief's Hall again without
@@ -771,3 +770,44 @@ the werewolf 16%; in pairs 29%, 29%, 16% and 23%.
 
 So depth 4 is mostly a test of watching the monsters, and the werewolf is what kills a dwarf who
 doesn't. If players find it too hard, start there: `rage_blows`, then its `attack`.
+
+### Depth 4, made much harder, December 2026
+
+Played by hand with an average dwarf, the depth above was easy. **The new target: 10 to 15% of
+the solo bots who reach depth 4 get through it.** The dwarves were saved again first (1,796 solo
+and 822 pairs, all with the Warchief's three items).
+
+What each change does by itself, 800 runs each:
+
+| Change | Solo | Two dwarves |
+|---|---|---|
+| None (2 monsters a room) | 57% | 37% |
+| 2 to 3 a room | 41% | 19% |
+| 3 a room | 26% | 10% |
+| 3 to 4 a room | 19% | not tried |
+| All four's attack up 25% | 33% | not tried |
+| All four's health up 25% | 35% | not tried |
+
+We took **3 to 4 a room, the werewolf's attack 16 → 18 and the hound's 12 → 14.** Of the mixes
+that got there it spreads the killing most evenly: solo the flower 29%, the werewolf 26%, the
+tree 22%, the hound 21%.
+
+**In pairs that was far too hard: 2% (± 1).** The second dwarf brought 60% more monsters, as on
+every depth, to rooms that were already full. So a depth can now have its own
+`extra_monsters_percent`. Tried with 1,600 runs each (800 for the 30%):
+
+| More monsters for the second dwarf | Two dwarves |
+|---|---|
+| 60%, as on the other depths | 2% |
+| 30% | 6% |
+| 20% | 9% |
+| **15%** | **13%** |
+| 10% | 15% |
+| 5% | 17% |
+
+**Now 13% (± 1) get through solo and 13% (± 1) in pairs,** 3,592 and 4,110 runs, with 38% and 32%
+health left. In pairs the killing is as even as solo: the flower 27%, the werewolf 26%, the tree
+26%, the hound 18%.
+
+A whole run in the simulator now goes on to depth 4, so its win rate is far below the 10% we aim
+for on depths 1 to 3. For that number, look at how many runs leave depth 3.

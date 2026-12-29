@@ -1280,13 +1280,8 @@ mod tests {
         Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap()
     }
 
-    /// The real config with one more depth below the boss
-    fn deeper_config() -> GameConfig {
-        let mut config = GameConfig::load("game_config.toml").unwrap();
-        let mut below = config.levels.iter().find(|l| l.level_number == 2).unwrap().clone();
-        below.level_number = 4;
-        config.levels.push(below);
-        config
+    fn real_config() -> GameConfig {
+        GameConfig::load("game_config.toml").unwrap()
     }
 
     #[test]
@@ -1294,7 +1289,7 @@ mod tests {
         for path in ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl"] {
             let parties = Party::load(path).unwrap();
             let party = parties.iter().find(|p| p.dwarves.iter().all(|d| d.is_alive())).unwrap();
-            let g = new_game(&deeper_config(), &options(&[]), Some(party));
+            let g = new_game(&real_config(), &options(&[]), Some(party));
 
             assert_eq!(g.level, 4);
             assert_eq!(players(&g).count(), party.dwarves.len());
@@ -1309,7 +1304,7 @@ mod tests {
     #[test]
     fn saving_winners_aims_for_the_first_boss_below_where_they_start() {
         let two_bosses = || {
-            let mut config = deeper_config();
+            let mut config = real_config();
             config.levels.iter_mut().find(|l| l.level_number == 4).unwrap().boss = Some("orc_warchief".into());
             config
         };
@@ -1317,7 +1312,7 @@ mod tests {
         let (longer, goal) = with_a_depth_below_the_boss(two_bosses(), 4).unwrap();
         assert_eq!(goal, 5, "not depth 4, where they already are");
         assert!(longer.levels.iter().any(|l| l.level_number == 5 && l.boss.is_none()));
-        assert!(with_a_depth_below_the_boss(deeper_config(), 4).is_none(), "nobody to beat");
+        assert!(with_a_depth_below_the_boss(real_config(), 4).is_none(), "nobody to beat");
     }
 
     #[test]
@@ -1334,7 +1329,7 @@ mod tests {
     fn a_hurt_bot_goes_straight_down_once_the_boss_is_dead_and_a_healthy_one_clears_up_first() {
         let opts = options(&[]);
         for (health_percent, goes_down) in [(30, true), (100, false)] {
-            let mut g = new_game(&deeper_config(), &opts, None);
+            let mut g = new_game(&real_config(), &opts, None);
             g.descend(None);
             g.descend(None);
             g.entities.retain(|e| e.controller == EntityController::Player);  // the boss too

@@ -86,6 +86,11 @@ pub struct LevelConfig {
     /// room features' share if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mimic_percent: Option<u32>,
+    /// More monsters here for each dwarf after the first, instead of the party's own
+    /// `extra_monsters_percent`: a depth whose rooms are full for one dwarf already needs fewer.
+    /// Left out, the party's counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_monsters_percent: Option<u32>,
 }
 
 fn default_gold_percent() -> u32 {

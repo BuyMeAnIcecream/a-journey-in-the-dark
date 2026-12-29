@@ -1,12 +1,12 @@
 # The King's Garden: how it plays
 
 The rules of the second chapter, depths 4 to 6. How it looks, and what its four monsters are
-like, is in the [style guide](../art/style-guide.md). `game_config.toml` has no depth 4 yet, so
-today the Warchief's fall still ends the run.
+like, is in the [style guide](../art/style-guide.md). Depth 4 is in the
+game, and the stairs there lead out and win the run until depths 5 and 6 are built.
 
 ## Between the chapters
 
-Decided and built, December 2026. They start to matter once there's a depth below him:
+Decided and built, December 2026:
 
 - **The stairs are where the boss is.** His depth has none until he falls; then they open on the
   square he died on. Nobody gets past him, and nobody has to go looking for the way down.
@@ -21,6 +21,13 @@ Decided and built, December 2026. They start to matter once there's a depth belo
 Decided, not built:
 
 - **More items are coming,** some of them top tier. None are picked yet.
+
+## Depth 4
+
+- **Crowded and deadly.** Three or four monsters a room, and 10 to 15% of the bots who get there
+  get through, alone or in pairs. How we got there is in [balance.md](balance.md).
+- **A second dwarf brings fewer extra monsters here** (`extra_monsters_percent` on the depth: 15%,
+  against 60% in the halls), because the rooms are already full.
 
 ## Testing it
 
