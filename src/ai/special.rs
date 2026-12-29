@@ -4,6 +4,7 @@
 //! - `sweep_cooldown`: the corrupt tree heaves up its trunk, and next round brings it across the
 //!   three squares it marked.
 //! - `rage_cooldown`: the werewolf howls, and next round hits three times.
+//! - `howl_reach`: the pack leader's howl sends every werewolf near it into a rage too.
 //! - `bramble_cooldown`: the spiky flower grows a row of brambles between it and a dwarf.
 //! - `bites_and_runs`: the hound bites, then gets out of reach if it still has an action.
 //! - `cut_cooldown`: the brass gardener opens its shears along a row, and next round charges down
@@ -12,10 +13,10 @@
 //! The tree, the werewolf and the gardener warn a round ahead (`Entity::warned`), so a dwarf always
 //! has one turn to do something about it: step away, or knock the monster silly, which makes it forget.
 
-use super::{back_off, nearest_dwarf, Knack, Part, StepKind, AGGRO_RANGE};
+use super::{back_off, knack, nearest_dwarf, Knack, MonsterStep, Part, StepKind, AGGRO_RANGE};
 use crate::combat::{self, Fight};
 use crate::dungeon::{squares_between, Bramble};
-use crate::entity::{EntityController, Warning};
+use crate::entity::{Entity, EntityController, Warning};
 
 /// The living dwarf right above, below or beside monster `ai_idx`, where it can hit them
 fn dwarf_beside(f: &Fight, ai_idx: usize) -> Option<usize> {
@@ -50,7 +51,8 @@ pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2])
         return open_shears(f, ai_idx, knack, cooldown, at);
     }
     let cooldown = knack.sweep_cooldown.or(knack.rage_cooldown)?;
-    let t = dwarf_beside(f, ai_idx)?;
+    let pack = pack_of(f, ai_idx, knack);
+    let t = dwarf_beside(f, ai_idx).or_else(|| pack.iter().find_map(|&wolf| dwarf_beside(f, wolf)))?;
     let target = [f.entities[t].x, f.entities[t].y];
     let mut part = Part::new(StepKind::Warn, at, at);
     let warning = if knack.sweep_cooldown.is_some() {
@@ -62,7 +64,7 @@ pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2])
         combat::sweep_warning(f, ai_idx);
         Warning::Sweep { squares }
     } else {
-        combat::howl(f, ai_idx);
+        if pack.is_empty() { combat::howl(f, ai_idx) } else { combat::howl_for_the_pack(f, ai_idx) }
         Warning::Rage
     };
     let monster = &mut f.entities[ai_idx];
@@ -74,9 +76,52 @@ pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2])
     Some(vec![part])
 }
 
+/// The others that monster `leader`'s howl reaches: awake, and able to rage themselves
+fn pack_of(f: &Fight, leader: usize, knack_of_leader: &Knack) -> Vec<usize> {
+    let (x, y) = (f.entities[leader].x, f.entities[leader].y);
+    (0..f.entities.len())
+        .filter(|&i| i != leader && f.entities[i].is_alive() && !f.entities[i].asleep)
+        .filter(|&i| f.entities[i].x.abs_diff(x).max(f.entities[i].y.abs_diff(y)) <= knack_of_leader.howl_reach)
+        .filter(|&i| knack(f, i).rage_cooldown.is_some())
+        .collect()
+}
+
+/// The end of the monsters' round: every wolf near a pack leader who howled this round is in a rage
+/// with it, and hits like one next round. It counts as its own rage, so it doesn't howl for another
+/// right after. A stunned wolf hears nothing. Only those who `takes_part`: see `stand_still`.
+pub(super) fn rouse_packs(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> {
+    let mut steps = Vec::new();
+    // Listed before anyone is roused: a leader roused by another doesn't pass the howl on
+    let howled: Vec<usize> = (0..f.entities.len())
+        .filter(|&i| f.entities[i].is_alive() && f.entities[i].warned == Some(Warning::Rage))
+        .collect();
+    for leader in howled {
+        for wolf in pack_of(f, leader, &knack(f, leader)) {
+            let cooldown = knack(f, wolf).rage_cooldown.unwrap_or(0);
+            let wolf = &mut f.entities[wolf];
+            if wolf.warned.is_some() || wolf.statuses.stunned || !takes_part(wolf) {
+                continue;
+            }
+            wolf.warned = Some(Warning::Rage);
+            // This round would have counted, had it howled itself
+            wolf.cooldowns.special = cooldown.saturating_sub(1);
+            steps.push(MonsterStep {
+                entity_id: wolf.id.clone(),
+                kind: StepKind::Warn,
+                from: [wolf.x, wolf.y],
+                to: [wolf.x, wolf.y],
+                action_index: 0,
+                speed: wolf.effective_speed(),
+                squares: Vec::new(),
+            });
+        }
+    }
+    steps
+}
+
 /// Monster `ai_idx` does what it warned of last round. A trunk comes down on its marks whether
-/// anyone still stands there or not, and shears charge down their row the same way; a rage with nobody in reach is wasted (None), and the
-/// werewolf goes after them like any other monster.
+/// anyone still stands there or not, and shears charge down their row the same way; a rage with
+/// nobody in reach is wasted (None), and the werewolf goes after them like any other monster.
 pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Warning, at: [usize; 2]) -> Option<Vec<Part>> {
     match warning {
         Warning::Sweep { squares } => {

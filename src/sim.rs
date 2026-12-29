@@ -1381,8 +1381,11 @@ mod tests {
     use super::*;
 
     /// Everyone we keep from one depth to try the next with
-    const SAVED: [&str; 4] =
-        ["sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl", "sim/depth_5_solo.jsonl", "sim/depth_5_pair.jsonl"];
+    const SAVED: [&str; 6] = [
+        "sim/depth_4_solo.jsonl", "sim/depth_4_pair.jsonl",
+        "sim/depth_5_solo.jsonl", "sim/depth_5_pair.jsonl",
+        "sim/depth_6_solo.jsonl", "sim/depth_6_pair.jsonl",
+    ];
 
     fn options(args: &[&str]) -> Options {
         Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap()
@@ -1482,6 +1485,22 @@ mod tests {
         g.entities[1].warned = Some(Warning::Cut { squares: (10..16).rev().map(|x| (x, 3)).collect() });
         g.entities[0].skill = Some(Skill::Slam);
         assert!(matches!(choose(&g, "bot0", false, &options(&[])), Some(Act::Slam(1, 0))));
+    }
+
+    #[test]
+    fn a_bot_steps_away_from_a_raging_pack_and_not_from_one_wolf_to_the_next() {
+        let mut g = duel((14, 3), (15, 3));
+        let wolf = g.object_registry.get_object("werewolf").unwrap().clone();
+        for (i, (x, y)) in [(13, 2), (13, 4), (14, 5)].into_iter().enumerate() {
+            g.entities.push(Entity::from_object(&wolf, format!("wolf{i}"), x, y, EntityController::AI));
+        }
+        for wolf in &mut g.entities[1..] {
+            wolf.warned = Some(Warning::Rage);
+        }
+        assert_eq!(step_of(&g), Some((1, 0)), "a wolf waits beside every square we could go to, so we may as well swing");
+        g.entities.pop();
+        g.entities.pop();
+        assert_eq!(step_of(&g), Some((0, 1)), "the one side no wolf reaches");
     }
 
     #[test]

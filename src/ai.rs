@@ -183,6 +183,8 @@ fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> 
         cooldowns.chop = cooldowns.chop.saturating_sub(1);
     }
 
+    // Once everyone has had their turn, so no wolf rages in the same round it was roused
+    steps.extend(special::rouse_packs(f, takes_part));
     steps
 }
 
@@ -217,6 +219,7 @@ struct Knack {
     sweep_power_percent: u32,
     rage_cooldown: Option<u32>,
     rage_blows: u32,
+    howl_reach: usize,
     bramble_cooldown: Option<u32>,
     bramble_rounds: u32,
     bites_and_runs: bool,
@@ -244,6 +247,7 @@ fn knack(f: &Fight, idx: usize) -> Knack {
         sweep_power_percent: o.sweep_power_percent.unwrap_or(100),
         rage_cooldown: o.rage_cooldown,
         rage_blows: o.rage_blows.unwrap_or(1),
+        howl_reach: o.howl_reach.unwrap_or(0) as usize,
         bramble_cooldown: o.bramble_cooldown,
         bramble_rounds: o.bramble_rounds.unwrap_or(1),
         bites_and_runs: o.bites_and_runs.unwrap_or(false),

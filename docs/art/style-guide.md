@@ -303,12 +303,21 @@ the ent. Nobody has told it there's no moon down here.
   apron hang from its waist: it used to work here. No tail.
 - *Size:* 22 art pixels tall, a head and shoulders over a dwarf and a little under the ent.
 - *Colours:* old-wolf grey, the garden's stone, with `#6A5468` and `#4E3A50` in shade and a dark brown
-  apron. It's the only pale monster here. One blight eye, blight claws, pale fangs.
+  apron. It's the only pale monster here, but for the pack leader's mane. One blight eye, blight claws, pale fangs.
 - *Its rage:* it warns a turn ahead. It throws its head back and howls, its fur stands up so the
   whole shape grows spikier, and its eyes and claws flare to blight core and glow until its
   next turn. No squares are marked, because the danger is the wolf and not the ground. Then three
   quick swipes, left, right, left, each its own beat with its own number, so you can count them.
   After that the glow dies down and it's an ordinary wolf again.
+
+**The pack leader.** The oldest and biggest of the werewolves. The others do as he does.
+
+- *Shape:* a werewolf, plainly, but heavier in the shoulders, with a huge ragged mane from his brow
+  halfway down his back. The torn strips of a gardener's coat hang from his waist.
+- *Size:* 27 art pixels tall, five more than the others, so he stands out at the back of a room.
+- *Colours:* the werewolf's turned round: bone-white mane (`#DCCBC4`, `#B4A0A4`) over dark fur
+  (`#6A5468`, `#4E3A50`, `#24122A`), the coat russet (`#A8402A`, `#5E2620`). One blight eye, blight claws.
+- *His howl:* the werewolf's, and every wolf that heard it flares and glows along with him.
 
 **The brass gardener.** The machine that kept the hedges straight, still at it with nobody left to
 stop it. The only thing here that was built and not grown.

@@ -115,6 +115,12 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rage_blows: Option<u32>,
+    /// A raging monster that leads a pack (the pack leader): its howl sends every other monster that
+    /// can rage within this many squares into a rage of its own, and it howls as soon as a dwarf is
+    /// next to it or to one of them.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub howl_reach: Option<u32>,
     /// A monster that grows brambles (the spiky flower): up to three squares of them between it
     /// and a dwarf within its `ranged_reach`, for `bramble_rounds` rounds or until a dwarf cuts
     /// them. Counted like `sweep_cooldown`.

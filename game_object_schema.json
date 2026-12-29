@@ -471,6 +471,16 @@
       "label": "Rage: hits in one go"
     },
     {
+      "name": "howl_reach",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Rage: its howl enrages others within this many squares (empty: only itself)"
+    },
+    {
       "name": "bramble_cooldown",
       "field_type": "Option<u32>",
       "optional": true,

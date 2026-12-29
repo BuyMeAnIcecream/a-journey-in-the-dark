@@ -831,7 +831,7 @@ cargo run --release -- sim --from sim/depth_4_solo.jsonl --runs 12000 --save-win
 cargo run --release -- sim --from sim/depth_4_pair.jsonl --runs 6500 --save-winners sim/depth_5_pair.jsonl
 ```
 
-Started on depth 4 without `--save-winners`, a run now goes on to depth 5, so "won" means both. For
+Started on depth 4 without `--save-winners`, a run now goes on to the last depth, so "won" means all of them. For
 depth 4 alone, look at "died on depth 4".
 
 **First the bots had to learn to fight the gardener.** They already stepped out of its row, but 13%
@@ -877,6 +877,56 @@ Bots that miss warnings, 2,500 runs each:
 
 So this depth, even more than the last, is about watching the ground. The gold is set
 (`gold_percent = 42`) so that it buys about 80 to 85% of what the depth has for sale.
+
+### Depth 6 and the pack leader, December 2026
+
+**The same target: 10 to 15% of the bots who reach depth 6 get through it.** They're the bots who
+beat depth 5, saved as they arrive:
+
+| Who arrives | Parties | Health | Level | Max health | Attack | Items | Gold |
+|---|---|---|---|---|---|---|---|
+| Solo | 1,471 | 44% | 9.8 | 199 | 18.8 | 29.4 | 134 |
+| Two dwarves | 759 | 43% | 8.9 | 186 | 17.9 | 19.6 each | 92 each |
+
+```bash
+cargo run --release -- sim --from sim/depth_5_solo.jsonl --runs 12000 --save-winners sim/depth_6_solo.jsonl
+cargo run --release -- sim --from sim/depth_5_pair.jsonl --runs 6500 --save-winners sim/depth_6_pair.jsonl
+```
+
+Only one in eight beats depth 5, so the ones who do are its strongest, and the same rooms with the leader
+added were easy for them. 1,000 to 3,000 runs solo and 500 to 3,000 in pairs, with the dwarves of a
+first save:
+
+| Change | Solo | Two dwarves |
+|---|---|---|
+| Depth 5's rooms, the leader at 90 health and 20 attack | 43% | not run |
+| 6 to 7 a room | 34% | 28% |
+| 6 to 7 a room, the leader at 110 and 26 | 22% | 19% |
+| 6 to 7 a room, the leader at 130 and 30 | 16% | 16% |
+| 6 to 7 a room in 9 or 10 rooms, 3 chests, the leader at 125 and 28 | 14% | 15% |
+| **The same with the leader at 125 and 30, less gold, and 10% more health for two** | **11%** | **13%** |
+
+**Now 12% (± 1) get through solo and 12% (± 1) in pairs,** 5,000 and 4,000 runs with the dwarves in `sim/`,
+with 52% and 61% health left. The gold (`gold_percent = 28`) buys 80 to 90% of what the depth has for sale.
+
+The leader lands about half of the killing blows (53% solo, 51% in pairs), more than the gardener does on
+depth 5 (28% and 32%). He is the only monster made stronger for this depth, so that was the price of
+leaving the others as they are.
+
+**The howl itself does little to a careful bot.** With a leader who enrages only himself, 12.4% (± 1.0)
+get through solo and 13.9% (± 1.1) in pairs: a point or so more. The bots nearly always find a
+square no wolf reaches: a leader's rage hits 2% of the time solo and 3% in pairs. Trying to teach them more (hit the
+leader first, leave before he howls, take the fewest hits if every square is bad) changed nothing we could
+measure, so they fight wolves as before.
+
+We tried letting raging wolves run at a dwarf before they hit. Then stepping away doesn't help, more than
+half of the rages hit, and under 2% get through. Not kept.
+
+| Warnings missed | Solo | Two dwarves | The leader's rages that hit |
+|---|---|---|---|
+| None | 12% | 12% | 2% and 3% |
+| Half | 4% | 4% | 25% and 26% |
+| All | 2% | 3% | 49% and 50% |
 
 ### A clear doorway, December 2026
 
