@@ -28,10 +28,15 @@
         return document.getElementById(id);
     }
 
-    // A touch screen is one touch_controls.js has marked as one: it said so, or it was touched
+    // A touch screen is one touch_controls.js has marked as one: it said so, or it was touched.
+    // The size is asked of CSS, not read from innerWidth: the page starts as the desktop layout,
+    // which is wider than a phone, and Chrome on a phone then zooms out and counts that whole
+    // width, so the game would stay in the desktop layout. The page's clientWidth won't do
+    // either: it leaves out a scrollbar only the desktop layout has, and the two would take turns.
     function wanted() {
         const touch = document.body.classList.contains('touch');
-        return innerWidth < PHONE_WIDTH || (touch && innerHeight < PHONE_HEIGHT);
+        return matchMedia(`(max-width: ${PHONE_WIDTH - 0.02}px)`).matches
+            || (touch && matchMedia(`(max-height: ${PHONE_HEIGHT - 0.02}px)`).matches);
     }
 
     // Each piece that moves, and where it goes on a phone. The log has two phone spots: the
@@ -51,7 +56,7 @@
     function apply() {
         const now = wanted();
         document.body.classList.toggle('phone', now);
-        document.body.classList.toggle('sideways', now && innerWidth > innerHeight);
+        document.body.classList.toggle('sideways', now && matchMedia('(orientation: landscape)').matches);
         if (now !== phone) {
             phone = now;
             if (!phone) tab = null;
