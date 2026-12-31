@@ -28,10 +28,18 @@
         return document.getElementById(id);
     }
 
+    // The window's size. Not innerWidth: the page starts as the desktop layout, which is wider
+    // than a phone, and Chrome on a phone then zooms out and counts that whole width, so the
+    // game would stay in the desktop layout
+    function windowSize() {
+        const page = document.documentElement;
+        return { width: page.clientWidth, height: page.clientHeight };
+    }
+
     // A touch screen is one touch_controls.js has marked as one: it said so, or it was touched
-    function wanted() {
+    function wanted({ width, height }) {
         const touch = document.body.classList.contains('touch');
-        return innerWidth < PHONE_WIDTH || (touch && innerHeight < PHONE_HEIGHT);
+        return width < PHONE_WIDTH || (touch && height < PHONE_HEIGHT);
     }
 
     // Each piece that moves, and where it goes on a phone. The log has two phone spots: the
@@ -49,9 +57,10 @@
     // Lay the page out for the window as it is now. Called by fitView() in game.js, before it
     // measures how big the view can be. Returns whether it's the phone layout.
     function apply() {
-        const now = wanted();
+        const size = windowSize();
+        const now = wanted(size);
         document.body.classList.toggle('phone', now);
-        document.body.classList.toggle('sideways', now && innerWidth > innerHeight);
+        document.body.classList.toggle('sideways', now && size.width > size.height);
         if (now !== phone) {
             phone = now;
             if (!phone) tab = null;
