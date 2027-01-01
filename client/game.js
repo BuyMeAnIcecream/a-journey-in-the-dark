@@ -438,6 +438,7 @@ function render() {
     drawDecor(ctx);
     drawWallShadows(ctx);
     drawMarks(ctx);
+    window.ChargeMarks.draw(ctx, gameState, toScreen, inView, TILE_SIZE);
     const standing = standingCharacters();
     drawShadows(ctx, standing);
     window.Hedges.draw(ctx, currentLocation(), lastViewport, wallSide, drawPiece);
@@ -748,13 +749,14 @@ function cutWindows(stone, top, behind) {
 }
 
 // The squares of everything drawn on the floor that a monument mustn't hide: the living,
-// chests, items, features, fires, brambles, a trunk's marks and the stairs
+// chests, items, features, fires, brambles, the marks of a monster's next move and the stairs
 function thingSquares() {
     const things = [
         ...gameState.entities.filter(e => e.current_health > 0).map(e => characterSquare(e)),
         ...gameState.chests, ...gameState.consumables, ...(gameState.features || []), ...(gameState.fires || []),
         ...window.MonsterAttacks.brambles(gameState),
         ...window.MonsterAttacks.marks(gameState).map(([x, y]) => ({ x, y })),
+        ...window.ChargeMarks.marks(gameState),
     ];
     if (gameState.stairs_position) things.push({ x: gameState.stairs_position[0], y: gameState.stairs_position[1] });
     return things;
@@ -967,8 +969,9 @@ function drawCharacter(ctx, { entity, step, info, x: ex, y: ey }) {
     ctx.save();
     // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
     const pose = window.HitEffects.pose(entity.id);
+    const lean = window.ChargeMarks.windUp(entity);
     const lift = (step ? step.lift : bopOffset(entity)) + pose.lift;
-    ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
+    ctx.translate(at.x + TILE_SIZE / 2 + pose.dx + lean.dx, at.y + TILE_SIZE - lift + pose.dy + lean.dy);
     ctx.rotate(pose.angle);
     // Sprites face left, so flip the ones facing right
     if (facesRight(entity, step)) ctx.scale(-1, 1);
@@ -1054,8 +1057,8 @@ function drawStatuses(ctx, entity, x, y, rise) {
 function drawLighting() {
     if (!webglLighting) return;
     const lights = [];
-    const add = (objectId, x, y, decor = false) => {
-        const light = objectLights.get(objectId);
+    const add = (objectId, x, y, decor = false) => shine(objectLights.get(objectId), x, y, decor);
+    const shine = (light, x, y, decor = false) => {
         if (!light) return;
         const at = toScreen(x + 0.5, y + 0.5);
         const radius = light.radius * TILE_SIZE;
@@ -1072,6 +1075,7 @@ function drawLighting() {
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
     for (const [x, y] of window.MonsterAttacks.marks(gameState)) add('sweep_mark', x, y);
+    for (const { x, y } of window.ChargeMarks.marks(gameState)) shine(window.ChargeMarks.LIGHT, x, y);
     for (const d of window.Decor.all()) {
         // A monument's light rises from the fungus round its foot, in the middle of its front; a
         // tree's from its crown, `light_rise` squares above that
@@ -1434,6 +1438,7 @@ const MOVE_WORDS = {
     sweep_warning: { sound: 'creak', step: 'warn' },
     howl: { sound: 'howl', step: 'warn' },
     shears_open: { sound: 'shears', step: 'warn' },
+    charge_warning: { sound: 'charge', step: 'warn' },
     jam: { sound: 'jam', step: 'cut', after: true },
 };
 

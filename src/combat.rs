@@ -218,6 +218,18 @@ pub fn brambles_grew(f: &mut Fight, idx: usize) {
     f.effect("brambles", text, idx, None, None);
 }
 
+/// The Warchief at `idx` lines up along the row he's about to run down
+pub fn charge_warning(f: &mut Fight, idx: usize) {
+    let text = format!("{} lowers his head and picks a lane. Best not to be in it.", f.name(idx));
+    f.effect("charge_warning", text, idx, None, Some("CHARGE!"));
+}
+
+/// His charge is over and he met nobody. Only for the log.
+pub fn charge_missed(f: &mut Fight, idx: usize) {
+    let text = format!("{} thunders past. Stopping was never part of the plan.", f.name(idx));
+    f.effect("charge_missed", text, idx, None, None);
+}
+
 /// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`), and forgets anything
 /// it had warned of
 pub fn stun(f: &mut Fight, t: usize) {

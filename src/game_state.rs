@@ -4333,17 +4333,140 @@ mod tests {
         assert!(hurt(&g, "a"), "with nowhere to go it swings");
     }
 
+    /// `object` uses its skill `percent` of the time it could, whatever the config says
+    fn skill_chance(g: &mut GameState, object: &str, percent: u32) {
+        let mut config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        config.game_objects.iter_mut().find(|o| o.id == object).unwrap().skill_chance_percent = Some(percent);
+        g.object_registry = GameObjectRegistry::load_from_config(&config);
+    }
+
+    /// Dwarf "a" on (5, 2) and the Warchief four squares away in a straight line, who always charges
+    /// when he can. He has just lined up.
+    fn warchief_lined_up() -> GameState {
+        let mut g = game();
+        g.add_player("a".into());
+        g.add_player("b".into());
+        hall(&mut g, &[("a", 5, 2), ("b", 30, 2)]);
+        skill_chance(&mut g, "orc_warchief", 100);
+        foe(&mut g, "boss", "orc_warchief", 9, 2, 6);
+        g.handle_command(&cmd("wait"), "a");
+        g
+    }
+
+    fn boss_steps(g: &GameState) -> Vec<StepKind> {
+        g.monster_steps.iter().filter(|s| s.entity_id == "boss").map(|s| s.kind).collect()
+    }
+
     #[test]
-    fn the_warchief_charges_down_a_dwarf_in_a_straight_line() {
+    fn the_warchief_marks_the_row_he_will_charge_down_before_he_does() {
+        let g = warchief_lined_up();
+        let row = vec![(8, 2), (7, 2), (6, 2), (5, 2)];
+        assert_eq!(entity(&g, "boss").warned, Some(Warning::Charge { squares: row.clone() }));
+        let update = crate::api::game_state_to_update(&g, false);
+        assert_eq!(update.entities.iter().find(|e| e.id == "boss").unwrap().warning, Some(Warning::Charge { squares: row }), "everyone can see it");
+        assert_eq!(boss_steps(&g), [StepKind::Warn]);
+        assert_eq!(pos(&g, "boss"), (9, 2), "he hasn't moved yet");
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_dwarf_who_stays_on_the_warchiefs_row_is_run_down_the_very_next_round() {
+        for energy in [0, 50, 90] {
+            let mut g = warchief_lined_up();
+            g.entities.iter_mut().find(|e| e.id == "boss").unwrap().energy = energy;
+            g.monster_steps.clear();
+            g.handle_command(&cmd("wait"), "a");
+            assert_eq!(pos(&g, "boss"), (6, 2), "energy {energy}: he ran up to the dwarf");
+            assert!(hurt(&g, "a"));
+            assert_eq!(boss_steps(&g), [StepKind::Charge, StepKind::Attack]);
+            assert!(entity(&g, "boss").warned.is_none());
+        }
+    }
+
+    #[test]
+    fn a_dwarf_who_steps_aside_lets_the_warchief_thunder_past() {
+        let mut g = warchief_lined_up();
+        g.monster_steps.clear();
+        g.handle_command(&cmd("move_up"), "a");
+        assert_eq!(pos(&g, "a"), (5, 1));
+        assert!(!hurt(&g, "a"));
+        assert_eq!(pos(&g, "boss"), (5, 2), "he ran the whole row");
+        assert_eq!(boss_steps(&g), [StepKind::Charge]);
+    }
+
+    #[test]
+    fn backing_up_along_the_warchiefs_row_does_not_get_a_dwarf_away_from_him() {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 5, 2)]);
-        foe(&mut g, "boss", "orc_warchief", 9, 2, 6);
+        skill_chance(&mut g, "orc_warchief", 100);
+        foe(&mut g, "boss", "orc_warchief", 8, 2, 6);
         g.handle_command(&cmd("wait"), "a");
-        assert_eq!(pos(&g, "boss"), (6, 2), "he ran up to the dwarf");
-        assert!(hurt(&g, "a"), "and hit them in the same action");
-        let kinds: Vec<_> = g.monster_steps.iter().filter(|s| s.entity_id == "boss").map(|s| s.kind).collect();
-        assert_eq!(kinds, vec![StepKind::Charge, StepKind::Attack]);
+        g.handle_command(&cmd("move_left"), "a");
+        assert_eq!((pos(&g, "a"), pos(&g, "boss")), ((4, 2), (5, 2)));
+        assert!(hurt(&g, "a"));
+    }
+
+    #[test]
+    fn a_friend_who_steps_onto_the_row_takes_the_warchiefs_charge_instead() {
+        let mut g = warchief_lined_up();
+        let b = g.entities.iter_mut().find(|e| e.id == "b").unwrap();
+        (b.x, b.y) = (7, 1);
+        g.handle_command(&cmd("move_down"), "b");
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "boss"), (8, 2));
+        assert!(hurt(&g, "b") && !hurt(&g, "a"));
+    }
+
+    #[test]
+    fn another_monster_on_the_row_stops_the_warchief_and_is_not_hurt() {
+        let mut g = warchief_lined_up();
+        foe(&mut g, "orc", "orc", 7, 2, 0);
+        g.entities.last_mut().unwrap().speed = 0;
+        g.handle_command(&cmd("wait"), "a");
+        assert_eq!(pos(&g, "boss"), (8, 2));
+        assert!(!hurt(&g, "a"));
+        assert_eq!(entity(&g, "orc").current_health, 1000);
+    }
+
+    #[test]
+    fn a_warchief_slammed_silly_forgets_to_charge() {
+        let mut g = warchief_lined_up();
+        teach(&mut g, "a", Skill::Slam);
+        g.handle_command(&slam("right"), "a");
+        assert!(entity(&g, "boss").warned.is_none());
+        assert!(!hurt(&g, "a"));
+    }
+
+    #[test]
+    fn the_warchiefs_charge_hits_harder_than_his_swing() {
+        let warchief = game().object_registry.get_object("orc_warchief").unwrap().clone();
+        assert!(warchief.charge_power_percent.unwrap() > 100);
+        let mut g = warchief_lined_up();
+        let boss = g.entities.iter_mut().find(|e| e.id == "boss").unwrap();
+        (boss.attack, boss.attack_spread_percent, boss.crit_chance_percent) = (20, 0, 0);
+        let (before, defense) = (player(&g, "a").current_health, player(&g, "a").defense);
+        g.handle_command(&cmd("wait"), "a");
+        let expected = 20 * warchief.charge_power_percent.unwrap() as i32 / 100 - defense;
+        assert_eq!((before - player(&g, "a").current_health) as i32, expected);
+    }
+
+    #[test]
+    fn the_warchief_does_not_always_charge_when_he_could() {
+        let mut lined_up = 0;
+        for _ in 0..200 {
+            let mut g = game();
+            g.add_player("a".into());
+            hall(&mut g, &[("a", 5, 2)]);
+            foe(&mut g, "boss", "orc_warchief", 9, 2, 6);
+            g.handle_command(&cmd("wait"), "a");
+            if entity(&g, "boss").warned.is_some() {
+                lined_up += 1;
+            } else {
+                assert_eq!(pos(&g, "boss"), (8, 2), "he walks up instead");
+            }
+        }
+        assert!((20..180).contains(&lined_up), "{lined_up} of 200");
     }
 
     #[test]
@@ -4351,13 +4474,13 @@ mod tests {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 5, 1)]);
+        skill_chance(&mut g, "orc_warchief", 100);
         foe(&mut g, "boss", "orc_warchief", 8, 3, 6);
         g.handle_command(&cmd("wait"), "a");
         let (x, y) = pos(&g, "boss");
         assert_eq!(x.abs_diff(8) + y.abs_diff(3), 1, "an ordinary step");
         assert!(!hurt(&g, "a"));
     }
-
 
     fn chopped(messages: &[GameMessage]) -> bool {
         messages.iter().any(|m| m.effect.as_deref() == Some("chop"))
@@ -4379,13 +4502,24 @@ mod tests {
     }
 
     #[test]
-    fn an_orc_butcher_chops_once_every_four_rounds_and_swings_plainly_between() {
+    fn an_orc_butcher_rests_between_chops_but_nobody_can_count_to_the_next_one() {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 5, 2)]);
         foe(&mut g, "butcher", "orc_butcher", 6, 2, 4);
-        let chops: Vec<bool> = (0..9).map(|_| chopped(&g.handle_command(&cmd("wait"), "a"))).collect();
-        assert_eq!(chops, [true, false, false, false, true, false, false, false, true]);
+        let cooldown = g.object_registry.get_object("orc_butcher").unwrap().chop_cooldown.unwrap() as usize;
+        let mut chops = Vec::new();
+        for round in 0..300 {
+            let a = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+            a.current_health = a.max_health;
+            if chopped(&g.handle_command(&cmd("wait"), "a")) {
+                chops.push(round);
+            }
+        }
+        assert_eq!(chops[0], 0, "ready from the start");
+        let gaps: HashSet<usize> = chops.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.iter().all(|&gap| gap >= cooldown), "it swings plainly in between: {gaps:?}");
+        assert!(gaps.len() > 2, "and the wait changes from chop to chop: {gaps:?}");
     }
 
     #[test]
@@ -4398,7 +4532,9 @@ mod tests {
             .find(|e| e.id == "butcher").unwrap().chop_ready;
         assert!(ready(&g), "ready from the start");
         let mut glinted = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..30 {
+            let a = g.entities.iter_mut().find(|e| e.id == "a").unwrap();
+            a.current_health = a.max_health;
             let was_ready = ready(&g);
             glinted.push((was_ready, chopped(&g.handle_command(&cmd("wait"), "a"))));
         }

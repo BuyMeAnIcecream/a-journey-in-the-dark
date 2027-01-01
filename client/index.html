@@ -1265,9 +1265,12 @@
         #phoneStrip, #logTicker, #sheet, #sheetShade, #partyChips {
             display: none;
         }
+        /* min-height: 0 undoes the desktop's 100vh. On a phone that counts the space under the
+           browser's own bars: the log would grow into it and push the thumb bar beneath them */
         body.phone {
             height: 100vh;
             height: 100dvh;
+            min-height: 0;
             overflow: hidden;
             padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
                 calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
@@ -1405,8 +1408,11 @@
             padding: 0;
             text-align: center;
         }
+        /* As tall as an item from the start: the view is sized before you have any, so a row
+           that grew with the first one would push the thumb bar off a short screen */
         body.phone #phoneStrip {
             display: block;
+            min-height: 38px;
         }
         body.phone #itemBar {
             display: flex;
@@ -1799,6 +1805,7 @@
     <script src="client/hedges.js"></script>
     <script src="client/shadows.js"></script>
     <script src="client/skills.js"></script>
+    <script src="client/charge_marks.js"></script>
     <script src="client/party.js"></script>
     <script src="client/idle_partner.js"></script>
     <script src="client/phone_layout.js"></script>

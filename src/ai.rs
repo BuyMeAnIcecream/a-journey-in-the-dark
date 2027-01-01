@@ -22,10 +22,11 @@ pub enum StepKind {
     Stunned,
     /// A stone from a goblin slinger, from its square to the dwarf it hit
     Shoot,
-    /// A monster's charge (the Warchief's): a straight run up to a dwarf, who it then hits
+    /// A monster's charge (the Warchief's) down the `squares` it marked, up to whoever is in the
+    /// way; a dwarf there is then hit
     Charge,
     /// A monster warns of what it does next round (see `Warning`): the corrupt tree heaves its
-    /// trunk up over the `squares` it will hit, the werewolf howls
+    /// trunk up over the `squares` it will hit, the werewolf howls, the Warchief lines up along his
     Warn,
     /// The corrupt tree's trunk comes across the `squares` it marked, all at once
     Sweep,
@@ -54,7 +55,8 @@ pub struct MonsterStep {
     pub action_index: u32,
     /// The monster's speed in hundredths, so clients can time a quick hop or a heavy slide
     pub speed: u32,
-    /// The squares a warning marks, a sweep or a cut hits or brambles grow on (left out for the rest)
+    /// The squares a warning marks, a sweep, a cut or a charge runs over or brambles grow on (left out
+    /// for the rest)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub squares: Vec<[usize; 2]>,
 }
@@ -177,10 +179,13 @@ fn act(f: &mut Fight, takes_part: impl Fn(&Entity) -> bool) -> Vec<MonsterStep> 
                 break;
             }
         }
-        // A round of its own went by, so the chop comes back after that many of them, and the
-        // cleaver glints for the whole of the dwarves' turn before it lands
+        // A round of its own went by, so the chop comes back after that many of them, give or take
+        // the last: how long that one lasts is up to the dice, so nobody can count to the next
+        // chop. The cleaver glints for the whole of the dwarves' turn before it lands.
         let cooldowns = &mut f.entities[ai_idx].cooldowns;
-        cooldowns.chop = cooldowns.chop.saturating_sub(1);
+        if cooldowns.chop > 1 || knack.feels_like_it() {
+            cooldowns.chop = cooldowns.chop.saturating_sub(1);
+        }
     }
 
     // Once everyone has had their turn, so no wolf rages in the same round it was roused. One that
@@ -214,8 +219,9 @@ struct Knack {
     ranged_reach: usize,
     /// Doesn't step back from a dwarf next to it, though it throws
     stands_ground: bool,
-    /// Runs down a dwarf this far away in a straight line (0: never)
+    /// Charges at a dwarf this far away in a straight line, after a round's warning (0: never)
     charge_reach: usize,
+    charge_power_percent: u32,
     /// Its chop, if it has one
     chop: Option<Chop>,
     // The garden's (see `special`): how many of its turns between two of its special moves, and
@@ -231,9 +237,20 @@ struct Knack {
     cut_cooldown: Option<u32>,
     cut_reach: usize,
     cut_power_percent: u32,
+    /// How likely it is to use its skill each time it could
+    skill_chance_percent: u32,
 }
 
-/// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's used
+impl Knack {
+    /// Whether it uses its skill this time, now that it could
+    fn feels_like_it(&self) -> bool {
+        use rand::Rng;
+        rand::thread_rng().gen_range(0..100) < self.skill_chance_percent
+    }
+}
+
+/// A blow that leaves a dwarf bleeding, ready again `cooldown` of the monster's rounds after it's
+/// used at the earliest
 #[derive(Clone, Copy)]
 struct Chop {
     cooldown: u32,
@@ -259,6 +276,8 @@ fn knack(f: &Fight, idx: usize) -> Knack {
         cut_cooldown: o.cut_cooldown,
         cut_reach: o.cut_reach.unwrap_or(1) as usize,
         cut_power_percent: o.cut_power_percent.unwrap_or(100),
+        charge_power_percent: o.charge_power_percent.unwrap_or(100),
+        skill_chance_percent: o.skill_chance_percent.unwrap_or(100),
         chop: o.chop_cooldown.map(|cooldown| Chop {
             cooldown,
             stacks: o.chop_bleed_stacks.unwrap_or(1),
@@ -273,7 +292,7 @@ fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
     match knack(f, ai_idx).chop.filter(|_| f.entities[ai_idx].cooldowns.chop == 0) {
         Some(c) => {
             combat::chop(f, ai_idx, t, c.stacks, c.damage, c.rounds);
-            // Ticked down at the end of this round too, so it's ready again after `cooldown` rounds
+            // Ticked down at the end of this round too, so it's ready again after `cooldown` rounds or more
             f.entities[ai_idx].cooldowns.chop = c.cooldown;
         }
         None => combat::melee(f, ai_idx, t),
@@ -281,9 +300,9 @@ fn strike(f: &mut Fight, ai_idx: usize, t: usize) {
 }
 
 /// One action for the AI entity at `ai_idx`, standing at `at`: what it did, in parts. What it
-/// warned of last round comes first, then a special move that's ready (see `special`). A slinger throws at a dwarf in its line of fire, or steps back from one next to
-/// it, but only once: a dwarf who catches up with it gets a fight; a charger runs down a dwarf in
-/// a straight line and hits them, two parts of one action.
+/// warned of last round comes first, then a special move that's ready, if it feels like it (see
+/// `special`). A slinger throws at a dwarf in its line of fire, or steps back from one next to it,
+/// but only once: a dwarf who catches up with it gets a fight.
 /// Otherwise it attacks an adjacent player, steps toward a player in range, or wanders. Empty
 /// if it ended up doing nothing (blocked).
 fn take_ai_action(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Vec<Part> {
@@ -308,11 +327,6 @@ fn take_ai_action(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -
             // A thrown stone is a blow like any other, so the dwarf's items answer it
             combat::skill_blow(f, ai_idx, t, 100);
             return vec![Part::new(StepKind::Shoot, at, [f.entities[t].x, f.entities[t].y])];
-        }
-    }
-    if knack.charge_reach > 0 {
-        if let Some(t) = dwarf_in_line(f, ai_idx, 2..=knack.charge_reach, true) {
-            return charge(f, ai_idx, t, at);
         }
     }
     walk_or_swing(f, ai_idx).map(|(kind, to)| Part::new(kind, at, to)).into_iter().collect()
@@ -372,28 +386,6 @@ fn back_off(f: &mut Fight, ai_idx: usize) -> Option<[usize; 2]> {
     }
     combat::stepped_onto(f, ai_idx);
     Some([f.entities[ai_idx].x, f.entities[ai_idx].y])
-}
-
-/// The charger at `ai_idx` runs straight at dwarf `t` to the square in front of them, catching
-/// fire on any burning square it crosses, and hits them if it's still standing
-fn charge(f: &mut Fight, ai_idx: usize, t: usize, at: [usize; 2]) -> Vec<Part> {
-    let target = [f.entities[t].x, f.entities[t].y];
-    let (sx, sy) = ((target[0] as i32 - at[0] as i32).signum(), (target[1] as i32 - at[1] as i32).signum());
-    let run = at[0].abs_diff(target[0]).max(at[1].abs_diff(target[1])) - 1;
-    for _ in 0..run {
-        if !f.entities[ai_idx].is_alive() || !move_entity(f.entities, f.dungeon, ai_idx, sx, sy) {
-            break;
-        }
-        combat::stepped_onto(f, ai_idx);
-    }
-    let landed = [f.entities[ai_idx].x, f.entities[ai_idx].y];
-    let mut parts = vec![Part::new(StepKind::Charge, at, landed)];
-    let next_to = landed[0].abs_diff(target[0]) + landed[1].abs_diff(target[1]) == 1;
-    if f.entities[ai_idx].is_alive() && next_to {
-        strike(f, ai_idx, t);
-        parts.push(Part::new(StepKind::Attack, landed, target));
-    }
-    parts
 }
 
 /// The plain monster's action: attack an adjacent player, step toward a player in range, or

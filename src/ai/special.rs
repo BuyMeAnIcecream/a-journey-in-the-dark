@@ -1,4 +1,4 @@
-//! What the King's Garden's monsters do besides walking up and swinging. Each is switched on by
+//! What the King's Garden's monsters and the Warchief do besides walking up and swinging. Each is switched on by
 //! numbers on the monster's object in `game_config.toml`:
 //!
 //! - `sweep_cooldown`: the corrupt tree heaves up its trunk, and next round brings it across the
@@ -9,11 +9,16 @@
 //! - `bites_and_runs`: the hound bites, then gets out of reach if it still has an action.
 //! - `cut_cooldown`: the brass gardener opens its shears along a row, and next round charges down
 //!   it, cutting everyone there. Then it's jammed for a round (`Entity::jammed`).
+//! - `charge_reach`: the Warchief lines up along a row, and next round runs down it into the first
+//!   dwarf there.
 //!
-//! The tree, the werewolf and the gardener warn a round ahead (`Entity::warned`), so a dwarf always
+//! None of them does it every time it could: `skill_chance_percent` says how often, so nobody can
+//! count the turns to the next one.
+//!
+//! The tree, the werewolf, the gardener and the Warchief warn a round ahead (`Entity::warned`), so a dwarf always
 //! has one turn to do something about it: step away, or knock the monster silly, which makes it forget.
 
-use super::{back_off, knack, nearest_dwarf, Knack, MonsterStep, Part, StepKind, AGGRO_RANGE};
+use super::{back_off, dwarf_in_line, knack, nearest_dwarf, Knack, MonsterStep, Part, StepKind, AGGRO_RANGE};
 use crate::combat::{self, Fight};
 use crate::dungeon::{squares_between, Bramble};
 use crate::entity::{Entity, EntityController, Warning};
@@ -38,11 +43,14 @@ fn as_steps(squares: &[(usize, usize)]) -> Vec<[usize; 2]> {
     squares.iter().map(|&(x, y)| [x, y]).collect()
 }
 
-/// Monster `ai_idx` uses its special move if it has one ready and a dwarf to use it on: a tree's,
-/// werewolf's or gardener's warning, or a flower's brambles. None if it does something ordinary instead.
+/// Monster `ai_idx` uses its special move if it has one ready, a dwarf to use it on, and feels like
+/// it: a warning, or a flower's brambles. None if it does something ordinary instead.
 pub(super) fn begin(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Option<Vec<Part>> {
-    if f.entities[ai_idx].cooldowns.special > 0 {
+    if f.entities[ai_idx].cooldowns.special > 0 || !knack.feels_like_it() {
         return None;
+    }
+    if knack.charge_reach > 0 {
+        return line_up(f, ai_idx, knack, at);
     }
     if let Some(cooldown) = knack.bramble_cooldown {
         return grow_brambles(f, ai_idx, knack, cooldown, at);
@@ -120,7 +128,7 @@ pub(super) fn rouse_packs(f: &mut Fight, can_hear: impl Fn(&Entity) -> bool) -> 
 }
 
 /// Monster `ai_idx` does what it warned of last round. A trunk comes down on its marks whether
-/// anyone still stands there or not, and shears charge down their row the same way; a rage with
+/// anyone still stands there or not, and shears and the Warchief charge down their row the same way; a rage with
 /// nobody in reach is wasted (None), and the werewolf goes after them like any other monster.
 pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Warning, at: [usize; 2]) -> Option<Vec<Part>> {
     match warning {
@@ -155,6 +163,7 @@ pub(super) fn carry_out(f: &mut Fight, ai_idx: usize, knack: &Knack, warning: Wa
             Some(parts)
         }
         Warning::Cut { squares } => Some(vec![cut(f, ai_idx, knack, &squares, at)]),
+        Warning::Charge { squares } => Some(charge(f, ai_idx, knack, &squares, at)),
     }
 }
 
@@ -223,6 +232,60 @@ fn cut(f: &mut Fight, ai_idx: usize, knack: &Knack, squares: &[(usize, usize)], 
         combat::jam(f, ai_idx);
     }
     part
+}
+
+/// The Warchief marks the row he will run down next round: his whole reach toward a dwarf in a
+/// straight line from him, as far as the first thing that would stop him. The row runs on past
+/// them, so backing up isn't enough.
+fn line_up(f: &mut Fight, ai_idx: usize, knack: &Knack, at: [usize; 2]) -> Option<Vec<Part>> {
+    let t = dwarf_in_line(f, ai_idx, 2..=knack.charge_reach, true)?;
+    let way = |to: usize, from: usize| (to as isize - from as isize).signum();
+    let (dx, dy) = (way(f.entities[t].x, at[0]), way(f.entities[t].y, at[1]));
+    let squares: Vec<_> = row_ahead(f, at, (dx, dy), knack.charge_reach).into_iter()
+        // Unlike shears, he doesn't go through brambles
+        .take_while(|&(x, y)| f.dungeon.is_walkable(x, y))
+        .collect();
+    let mut part = Part::new(StepKind::Warn, at, at);
+    part.squares = as_steps(&squares);
+    let charger = &mut f.entities[ai_idx];
+    if dx != 0 {
+        charger.facing_right = dx > 0;
+    }
+    charger.warned = Some(Warning::Charge { squares });
+    combat::charge_warning(f, ai_idx);
+    Some(vec![part])
+}
+
+/// The Warchief runs down the row he marked, catching fire on any burning square he crosses, until
+/// someone or something is in the way. A dwarf there is hit, whoever they are: a friend can step in
+/// and take it. Another monster only spoils the run.
+fn charge(f: &mut Fight, ai_idx: usize, knack: &Knack, squares: &[(usize, usize)], at: [usize; 2]) -> Vec<Part> {
+    let mut in_the_way = None;
+    for &(x, y) in squares {
+        in_the_way = f.entities.iter().position(|e| e.is_alive() && (e.x, e.y) == (x, y));
+        // A chest may have turned up since the warning, with a friend who joined
+        if in_the_way.is_some() || !f.entities[ai_idx].is_alive() || !f.dungeon.is_walkable(x, y) {
+            break;
+        }
+        (f.entities[ai_idx].x, f.entities[ai_idx].y) = (x, y);
+        combat::stepped_onto(f, ai_idx);
+    }
+    let landed = [f.entities[ai_idx].x, f.entities[ai_idx].y];
+    let mut run = Part::new(StepKind::Charge, at, landed);
+    run.squares = as_steps(squares);
+    let mut parts = vec![run];
+    if !f.entities[ai_idx].is_alive() {
+        return parts;
+    }
+    match in_the_way.filter(|&t| f.entities[t].controller == EntityController::Player) {
+        Some(t) => {
+            let target = [f.entities[t].x, f.entities[t].y];
+            combat::skill_blow(f, ai_idx, t, knack.charge_power_percent);
+            parts.push(Part::new(StepKind::Attack, landed, target));
+        }
+        None => combat::charge_missed(f, ai_idx),
+    }
+    parts
 }
 
 /// The flower grows brambles on the row of squares in front of it, toward the nearest dwarf it
