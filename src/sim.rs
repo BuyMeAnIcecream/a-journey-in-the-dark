@@ -16,7 +16,8 @@
 //! punches through the cracked walls it notices (about 3 in 4, see `noticed`), hunts every
 //! monster it can reach, drinks potions when hurt, uses the room features once the
 //! depth is clear (see `feature_to_use`), then takes the stairs. Hurt once the boss is dead, it
-//! goes straight down, since the depth below heals everyone. It never flees and doesn't use
+//! goes straight down, since the depth below heals everyone. It steps out of the way of a move a
+//! monster warned of, every time unless told to miss some. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
 
@@ -568,7 +569,7 @@ fn stuck_report(g: &GameState) -> String {
     s
 }
 
-fn players(g: &GameState) -> impl Iterator<Item = &crate::entity::Entity> {
+fn players(g: &GameState) -> impl Iterator<Item = &Entity> {
     g.entities.iter().filter(|e| e.controller == EntityController::Player)
 }
 
@@ -849,7 +850,7 @@ const STACK_BONUS: f64 = 1.5;
 
 /// Living monsters within one square of (x, y), diagonals too: the ones that count as
 /// "around you" for back to the wall
-fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &crate::entity::Entity> {
+fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &Entity> {
     g.entities.iter().filter(move |e| e.controller == EntityController::AI && e.is_alive()
         && e.x.abs_diff(x) <= 1 && e.y.abs_diff(y) <= 1)
 }
@@ -896,7 +897,7 @@ fn keep_a_way_out(g: &GameState, me: &Entity) -> Option<Act> {
 /// Whether the move this monster warned of will hit whoever stands at (x, y)
 fn will_hit(monster: &Entity, (x, y): (usize, usize)) -> bool {
     monster.is_alive() && match &monster.warned {
-        Some(Warning::Sweep { squares } | Warning::Cut { squares }) => squares.contains(&(x, y)),
+        Some(Warning::Sweep { squares } | Warning::Cut { squares } | Warning::Charge { squares }) => squares.contains(&(x, y)),
         Some(Warning::Rage) => monster.x.abs_diff(x) + monster.y.abs_diff(y) == 1,
         None => false,
     }
@@ -921,7 +922,7 @@ fn stun_the_threat(g: &GameState, me: &Entity) -> Option<Act> {
         .map(|&(dx, dy)| Act::Slam(dx, dy))
 }
 
-/// Step off the marks of a corrupt tree or a brass gardener, or away from a raging werewolf next to
+/// Step off the marks of a corrupt tree, a brass gardener or the Warchief, or away from a raging werewolf next to
 /// us, onto a square none of them will hit. None if nothing is coming or there's nowhere to go: then we may as well swing.
 fn dodge(g: &GameState, me: &Entity) -> Option<Act> {
     let hit_at = |x: usize, y: usize| g.entities.iter().any(|e| will_hit(e, (x, y)));
@@ -1271,7 +1272,7 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         let _ = writeln!(out, "\nMoves monsters warned of and made (a run), and how many hit a dwarf");
     }
     for (name, (made, landed)) in warned {
-        let _ = writeln!(out, "  {name:16} {:5.1}  {:3.0}%", made as f64 / n as f64, pct(landed as usize, made as usize));
+        let _ = writeln!(out, "  {name:16} {:5.2}  {:3.0}%", made as f64 / n as f64, pct(landed as usize, made as usize));
     }
     let mut killers: BTreeMap<String, usize> = BTreeMap::new();
     for r in runs.iter().filter(|r| !r.won && !r.timed_out) {

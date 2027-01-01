@@ -50,11 +50,12 @@
         return entity.cornered || entity.jammed ? STUCK : STANDING;
     }
 
-    // The squares a trunk or a charge is about to hit, as [x, y]. A charge takes them as it goes.
+    // The squares a trunk or shears are about to hit, as [x, y]. Shears take them as they go. The
+    // Warchief's row has marks of its own (charge_marks.js).
     function marks(gameState, t = performance.now()) {
         const squares = [];
         for (const entity of gameState.entities) {
-            if (entity.warning && entity.warning.squares && hasWarned(entity, t)) squares.push(...entity.warning.squares);
+            if (entity.warning && entity.warning.squares && entity.warning.kind !== 'charge' && hasWarned(entity, t)) squares.push(...entity.warning.squares);
             for (const s of window.MonsterSteps.laid(entity.id)) {
                 if (s.kind === 'sweep' && t < window.HitEffects.landsAt(s.start)) squares.push(...s.step.squares);
                 if (s.kind === 'cut') squares.push(...s.step.squares.filter(square => t < window.MonsterSteps.passesAt(s, square)));

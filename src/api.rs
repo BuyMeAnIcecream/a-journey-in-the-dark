@@ -68,7 +68,7 @@ pub struct EntityData {
     /// A monster whose chop is ready: its next blow leaves a dwarf bleeding, and its cleaver glints
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chop_ready: bool,
-    /// What a monster has warned it does next round: the squares a trunk or shears will hit, or a rage
+    /// What a monster has warned it does next round: the squares it will hit, or a rage
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<crate::entity::Warning>,
     /// A hound with nowhere to run

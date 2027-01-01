@@ -80,7 +80,7 @@ pub struct Entity {
     pub jammed: bool,
 }
 
-/// What a monster has warned it will do next round. The client marks a sweep's or a cut's squares and
+/// What a monster has warned it will do next round. The client marks the squares it will hit and
 /// makes a raging werewolf glow. See `ai::special`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -91,6 +91,8 @@ pub enum Warning {
     Rage,
     /// The brass gardener charges down this row of squares, the one in front of it first
     Cut { squares: Vec<(usize, usize)> },
+    /// The Warchief charges down this row of squares, the one in front of him first
+    Charge { squares: Vec<(usize, usize)> },
 }
 
 /// A skill a dwarf can learn at a training dummy. Its name in snake case is the id of its
@@ -123,7 +125,8 @@ impl Skill {
 
 /// Fight rounds left before each skill is ready again. See docs/design/skills.md. A monster's
 /// chop (`chop_cooldown` on its object) counts down in its own rounds instead, and the garden
-/// monsters' special moves in their own turns, both in `ai`.
+/// monsters' special moves in their own turns, both in `ai`. How soon after that it strikes again
+/// is up to the dice (`skill_chance_percent`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cooldowns {
     pub toss: u32,

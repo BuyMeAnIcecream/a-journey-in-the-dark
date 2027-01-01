@@ -83,6 +83,7 @@
         howl: { color: '#a8e04a', big: true },
         shears_open: { color: '#a8e04a', big: true },
         jam: { color: '#ffe680', big: true },
+        charge_warning: { color: '#ff4a1c', big: true },
     };
     // What the paving does where a trunk comes down on it
     const SWEEP_BREAK = { chips: ['#9c7678', '#7e5a64', '#552c48', '#a8e04a'], count: 9, cloud: '#7e5a64', shake: 1 };

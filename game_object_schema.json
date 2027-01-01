@@ -371,6 +371,26 @@
       "label": "Charges a dwarf this many squares away (empty: never)"
     },
     {
+      "name": "charge_power_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Charge: damage as % of a normal hit"
+    },
+    {
+      "name": "skill_chance_percent",
+      "field_type": "Option<u32>",
+      "optional": true,
+      "default": null,
+      "show_for_types": [
+        "character"
+      ],
+      "label": "Chance to use its skill each time it could, in % (empty: always)"
+    },
+    {
       "name": "chop_cooldown",
       "field_type": "Option<u32>",
       "optional": true,
@@ -378,7 +398,7 @@
       "show_for_types": [
         "character"
       ],
-      "label": "Chop: rounds between chops (empty: no chop)"
+      "label": "Chop: fewest rounds between chops (empty: no chop)"
     },
     {
       "name": "chop_bleed_stacks",
