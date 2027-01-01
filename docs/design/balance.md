@@ -985,13 +985,16 @@ fewer warnings and more plain blows, and the bots can dodge only the first. Solo
 
 (A cooldown counts the warning itself as the first turn, so with 2 the next warning can come right
 after the blow.) 70% from the third turn was as close, but seven waits in ten would have been the same. We took
-the last one, which varies the most. Measured again, 4,000 runs solo and 2,500 in pairs:
+the last one, which varies the most.
+
+The flower then went back to 4, still at 50%: at 2 it could regrow brambles a dwarf had just cut, before
+they could step through. Measured again with that, 4,000 runs solo and 2,500 in pairs:
 
 | Get through | Solo before | Solo now | Two before | Two now |
 |---|---|---|---|---|
-| Depth 4 | 13.8% (± 1.1) | 16.0% (± 1.1) | 13.1% (± 1.3) | 15.0% (± 1.4) |
-| Depth 5 | 11.7% (± 1.0) | 10.5% (± 0.9) | 11.8% (± 1.3) | 11.1% (± 1.2) |
-| Depth 6 | 12.2% (± 1.0) | 12.3% (± 1.0) | 12.5% (± 1.3) | 13.5% (± 1.3) |
+| Depth 4 | 13.8% (± 1.1) | 15.3% (± 1.1) | 13.1% (± 1.3) | 14.6% (± 1.4) |
+| Depth 5 | 11.7% (± 1.0) | 10.3% (± 0.9) | 11.8% (± 1.3) | 10.6% (± 1.2) |
+| Depth 6 | 12.2% (± 1.0) | 12.4% (± 1.0) | 12.5% (± 1.3) | 13.7% (± 1.3) |
 
-Depth 4 is a touch easier solo than the 10 to 15% we aim for. Bots that miss half of the warnings
-get through 4.7%, 3.5% and 3.6% of the time solo. The dwarves in `sim/` are the ones saved before this.
+That's about the 10 to 15% we aim for. Bots that miss half of the warnings
+get through 4.7%, 4.0% and 3.5% of the time solo. The dwarves in `sim/` are the ones saved before this.

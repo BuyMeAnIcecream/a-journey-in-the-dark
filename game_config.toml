@@ -1868,7 +1868,7 @@ potion_drop_percent = 15
 ranged_reach = 4
 stands_ground = true
 shot_color = "#A8E04A"
-bramble_cooldown = 2
+bramble_cooldown = 4
 skill_chance_percent = 50
 bramble_rounds = 3
 [[game_objects.sprites]]

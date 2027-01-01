@@ -4864,6 +4864,19 @@ mod tests {
     }
 
     #[test]
+    fn brambles_you_cut_do_not_grow_back_before_they_would_have_wilted() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        // One action a round, so a round is one of its turns
+        g.entities.last_mut().unwrap().speed = 100;
+        assert_eq!(round(&mut g, "wait"), [StepKind::Grow]);
+        g.dungeon.brambles.clear();
+        for turn in 1..=3 {
+            assert_eq!(round(&mut g, "wait"), [StepKind::Shoot], "turn {turn} after it grew them");
+        }
+        assert_eq!(round(&mut g, "wait"), [StepKind::Grow]);
+    }
+
+    #[test]
     fn cutting_a_bramble_takes_the_turn_and_opens_the_way() {
         let mut g = garden_fight("spiky_flower", 8, 2);
         round(&mut g, "wait");
