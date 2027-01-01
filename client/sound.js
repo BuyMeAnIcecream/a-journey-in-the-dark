@@ -166,6 +166,12 @@
             horn(73, 640, .5, .6, .55),      // D2
             horn(110, 640, .5, .6, .4),      // A2
         ],
+        // The Warchief lines up a charge: two stamps of a boot and a horn that means you
+        charge: [
+            slap(0), drum(0, 1.2), slap(170, .8), drum(170, 1.4),
+            horn(98, 300, .22, .3, .55),     // G2
+            horn(139, 300, .22, .3, .4),     // C#3, the sour note over it
+        ],
         // Drinking a potion: a soft rising bubble
         heal:    [.7, 0, 500, .05, .15, .3, 0, 1, 2, 0, 0, 0, .06, 0, 0, 0, .1],
         // Your dwarf's footsteps, two layers at once:

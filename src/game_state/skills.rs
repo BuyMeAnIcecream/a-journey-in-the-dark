@@ -70,6 +70,7 @@ impl GameState {
             to: [landing.0, landing.1],
             action_index: 0,
             speed: self.entities[thrown].speed,
+            squares: Vec::new(),
         });
 
         let thrower_name = self.entities[thrower].display_name(&self.object_registry);
@@ -205,6 +206,7 @@ impl GameState {
                 to: [at.0, at.1],
                 action_index: 0,
                 speed: self.entities[dwarf].speed,
+                squares: Vec::new(),
             });
         }
         let mut messages = Vec::new();
@@ -223,6 +225,7 @@ impl GameState {
                     to: [to.0, to.1],
                     action_index: 0,
                     speed: self.entities[dwarf].speed,
+                    squares: Vec::new(),
                 });
             }
         }
@@ -300,6 +303,7 @@ impl GameState {
                 to: [to.0, to.1],
                 action_index: 0,
                 speed: self.entities[t].speed,
+                squares: Vec::new(),
             });
         }
         self.spread_drops(dropped_from);

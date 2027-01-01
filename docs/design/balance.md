@@ -28,6 +28,7 @@ cargo run --release -- sim --give glass_of_milk:5   # every dwarf starts with 5 
 cargo run --release -- sim --csv runs.csv           # one row per run, for a spreadsheet
 cargo run --release -- sim --skip anvil,shrine      # the bot leaves those features alone
 cargo run --release -- sim --no-skills              # the bot never tosses or slams
+cargo run --release -- sim --miss-warnings 50       # it doesn't notice half of the monsters' warnings
 cargo run --release -- sim --config try.toml        # try numbers without editing the real file
 ```
 
@@ -661,3 +662,22 @@ A drum is a gamble that costs more runs than it saves, for a little more gold. T
 looks at its health before it drums, so a careful player should do better than this. More
 `wardrum_monsters` means more gold and more risk; to make it pay better for the same risk,
 raise what monsters drop.
+
+## The Warchief warns, and skills keep you guessing, December 2026
+
+The Warchief used to charge and hit in one action, every time a dwarf was in line. Now he marks
+the row a round ahead, only does so 60% of the times he could, and hits for 150% if someone is
+still there. The butcher's chop used to come back after exactly 4 rounds; now it's 3 at the
+least, then a 50% chance each round, which is still 4 on average. The bot steps out of a marked
+row, or slams the Warchief out of it.
+
+| | Solo wins | Two dwarves win |
+|---|---|---|
+| Before (6,000 runs each) | 9.9% (± 0.8) | 11.1% (± 0.8) |
+| **After (8,000 solo, 4,000 for two)** | **9.9% (± 0.7)** | **11.7% (± 1.0)** |
+| After, missing half of the warnings (8,000) | 9.7% (± 0.6) | not measured |
+
+None of these differ by more than chance. Solo, 19% of his charges hit a bot that sees every
+warning and 54% one that misses half. But he only charges about 0.04 times a run, roughly once in
+every four fights with him: he's soon next to a dwarf, and there he only swings. So the
+warning changes how the charge feels much more than how often anyone wins.

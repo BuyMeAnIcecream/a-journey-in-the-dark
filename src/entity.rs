@@ -69,6 +69,17 @@ pub struct Entity {
     /// Fight rounds before this dwarf can use each skill again (0: ready)
     #[serde(default)]
     pub cooldowns: Cooldowns,
+    /// What this monster does with its next action, which it has warned everyone about
+    #[serde(default)]
+    pub warned: Option<Warning>,
+}
+
+/// What a monster has warned it will do next round. The client marks the squares it will hit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Warning {
+    /// The Warchief charges down this row of squares, the one in front of him first
+    Charge { squares: Vec<(usize, usize)> },
 }
 
 /// A skill a dwarf can learn at a training dummy. Its name in snake case is the id of its
@@ -100,7 +111,8 @@ impl Skill {
 }
 
 /// Fight rounds left before each skill is ready again. See docs/design/skills.md. A monster's
-/// chop (`chop_cooldown` on its object) counts down in its own rounds instead, in `ai`.
+/// chop (`chop_cooldown` on its object) counts down in its own rounds instead, in `ai`, and the
+/// last of them can take a while (`skill_chance_percent`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cooldowns {
     pub toss: u32,
@@ -179,6 +191,7 @@ impl Entity {
             stepped_back: false,
             skill: None,
             cooldowns: Cooldowns::default(),
+            warned: None,
         }
     }
 
