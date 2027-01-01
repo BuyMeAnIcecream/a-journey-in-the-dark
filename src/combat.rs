@@ -161,12 +161,26 @@ pub fn chop(f: &mut Fight, attacker: usize, target: usize, stacks: u32, damage_p
     true
 }
 
-/// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`)
+/// The charger at `idx` lines up along the row it's about to run down
+pub fn charge_warning(f: &mut Fight, idx: usize) {
+    let text = format!("{} lowers his head and picks a lane. Best not to be in it.", f.name(idx));
+    f.effect("charge_warning", text, idx, None, Some("CHARGE!"));
+}
+
+/// His charge is over and he met nobody. Only for the log.
+pub fn charge_missed(f: &mut Fight, idx: usize) {
+    let text = format!("{} thunders past. Stopping was never part of the plan.", f.name(idx));
+    f.effect("charge_missed", text, idx, None, None);
+}
+
+/// Knock `t` silly: it loses its next action (see `ai::process_ai_turns`), and forgets anything
+/// it had warned of
 pub fn stun(f: &mut Fight, t: usize) {
     if !f.entities[t].is_alive() {
         return;
     }
     f.entities[t].statuses.stunned = true;
+    f.entities[t].warned = None;
     let text = format!("{} is stunned", f.name(t));
     f.effect("stun", text, t, None, Some("Stunned!"));
 }

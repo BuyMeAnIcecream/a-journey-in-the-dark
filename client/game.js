@@ -435,6 +435,7 @@ function render() {
         const [x, y] = gameState.stairs_position;
         if (inView(x, y)) drawSprite(ctx, getSpriteInfo('stairs'), x, y, { fallback: '#ffff00' });
     }
+    window.ChargeMarks.draw(ctx, gameState, toScreen, inView, TILE_SIZE);
     drawShadows(ctx);
     drawChests(ctx);
     drawFires(ctx);
@@ -819,8 +820,9 @@ function drawCharacters(ctx) {
         ctx.save();
         // Lunges and recoils (HitEffects) shift and tilt it; a hop or the idle bop lifts it
         const pose = window.HitEffects.pose(entity.id);
+        const lean = window.ChargeMarks.windUp(entity);
         const lift = (step ? step.lift : bopOffset(entity)) + pose.lift;
-        ctx.translate(at.x + TILE_SIZE / 2 + pose.dx, at.y + TILE_SIZE - lift + pose.dy);
+        ctx.translate(at.x + TILE_SIZE / 2 + pose.dx + lean.dx, at.y + TILE_SIZE - lift + pose.dy + lean.dy);
         ctx.rotate(pose.angle);
         // Sprites face left, so flip the ones facing right
         if (facesRight(entity, step)) ctx.scale(-1, 1);
@@ -881,8 +883,8 @@ function drawStatuses(ctx, entity, x, y) {
 function drawLighting() {
     if (!webglLighting) return;
     const lights = [];
-    const add = (objectId, x, y, decor = false) => {
-        const light = objectLights.get(objectId);
+    const add = (objectId, x, y, decor = false) => shine(objectLights.get(objectId), x, y, decor);
+    const shine = (light, x, y, decor = false) => {
         if (!light) return;
         const at = toScreen(x + 0.5, y + 0.5);
         const radius = light.radius * TILE_SIZE;
@@ -897,6 +899,7 @@ function drawLighting() {
         if (entity.burning) add('burning', x, y);
     }
     for (const fire of gameState.fires || []) add('fire_tile', fire.x, fire.y);
+    for (const { x, y } of window.ChargeMarks.marks(gameState)) shine(window.ChargeMarks.LIGHT, x, y);
     for (const d of window.Decor.all()) {
         // A monument's light rises from the fungus round its foot, in the middle of its front; a
         // tree's from its crown, `light_rise` squares above that
@@ -1173,7 +1176,9 @@ function itemSlot(id, count, broken, about) {
 function playRound(messages, allSteps, entities) {
     // The "!" of a monster starting a fight waits for the monster's steps (showSpotted)
     const spotted = messages.filter(startsFight);
-    messages = messages.filter(m => !startsFight(m));
+    // and a monster's warning for the moment it gives it (showWarnings)
+    const warnings = messages.filter(m => m.effect === 'charge_warning');
+    messages = messages.filter(m => !startsFight(m) && !warnings.includes(m));
     // A skill's moves (a toss's flight, a slam's dash and slide) play first, and its blows land
     // as the dwarf gets there
     const lead = allSteps.filter(s => window.MonsterSteps.isSkillMove(s));
@@ -1216,6 +1221,7 @@ function playRound(messages, allSteps, entities) {
     const timing = new Map(scheduled.map(a => [a.step, a]));
     window.HitEffects.add([...paired.keys()], entities, m => timing.get(paired.get(m)) || null);
     window.HitEffects.addEffects(late);
+    showWarnings(warnings);
     showSpotted(spotted);
     return true;
 }
@@ -1224,6 +1230,16 @@ function playRound(messages, allSteps, entities) {
 // two look and play the same, so waking a sleeper starts a fight like walking up to an orc.
 function startsFight(m) {
     return m.effect === 'aggro' || m.effect === 'wake';
+}
+
+// Each monster's shout and horn as it warns of a charge, timed to the step in which it lines up
+function showWarnings(warnings) {
+    for (const m of warnings) {
+        const step = window.MonsterSteps.laid(m.target_id).find(s => s.kind === 'warn');
+        const at = step ? step.start : performance.now();
+        window.HitEffects.addEffects([m], at);
+        window.Sound.play('charge', at);
+    }
 }
 
 // Each monster's "!" for starting a fight, once its steps this round are over, so it pops over

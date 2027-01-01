@@ -68,6 +68,9 @@ pub struct EntityData {
     /// A monster whose chop is ready: its next blow leaves a dwarf bleeding, and its cleaver glints
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chop_ready: bool,
+    /// What a monster has warned it does next round: the squares the Warchief will charge down
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<crate::entity::Warning>,
     /// The skill this dwarf has learned (left out until they learn one)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<crate::entity::Skill>,
@@ -239,6 +242,7 @@ pub fn game_state_to_update(game: &GameState, include_map: bool) -> GameUpdate {
                 stunned: entity.statuses.stunned,
                 chop_ready: !entity.asleep && entity.cooldowns.chop == 0
                     && game.object_registry.get_object(&entity.object_id).is_some_and(|o| o.chop_cooldown.is_some()),
+                warning: entity.warned.clone(),
                 skill: entity.skill,
                 toss_cooldown: entity.cooldowns.toss,
                 slam_cooldown: entity.cooldowns.slam,
@@ -1013,6 +1017,7 @@ mod tests {
             to: [2, 1],
             action_index: 0,
             speed: 110,
+            squares: Vec::new(),
         }
     }
 

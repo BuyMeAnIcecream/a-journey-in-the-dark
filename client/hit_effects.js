@@ -73,6 +73,7 @@
         aggro: { color: '#ffe680', big: true },
         stun: { color: '#ffe680', big: true },
         drum: { color: '#ff4a1c', big: true },
+        charge_warning: { color: '#ff4a1c', big: true },
         crumble: { color: '#e6bdb4' },  // a wall's CRUNCH, drawn with the punch
     };
 

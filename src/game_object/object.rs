@@ -62,14 +62,25 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ranged_reach: Option<u32>,
-    /// A monster that charges: a dwarf this many squares away or nearer, in a straight line
-    /// across open floor, is run down and hit in the same action (the Warchief)
+    /// A monster that charges (the Warchief): with a dwarf this many squares away or nearer, in a
+    /// straight line across open floor, it marks a row of this many squares their way. Next round
+    /// it runs down the row and hits the first dwarf still on it at `charge_power_percent` of a
+    /// normal blow (100 when missing).
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charge_reach: Option<u32>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charge_power_percent: Option<u32>,
+    /// How likely a monster is to use its skill (a charge, a chop) each time it could, in percent,
+    /// so nobody can set their watch by it. A charge is rolled for on each action with a dwarf to
+    /// charge at; a chop on each round once its cooldown is over. Always when missing.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_chance_percent: Option<u32>,
     /// A monster with a chop (the Orc butcher): when it's ready, its next blow on a dwarf also
     /// leaves them bleeding, `chop_bleed_stacks` stacks of `chop_bleed_damage` a round for
-    /// `chop_bleed_rounds` rounds, and it can't chop again for this many of its rounds. Its
+    /// `chop_bleed_rounds` rounds, and it can't chop again for at least this many of its rounds. Its
     /// cleaver glints while the chop is ready, so the dwarves see it coming.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]

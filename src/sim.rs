@@ -7,12 +7,14 @@
 //!     cargo run --release -- sim --csv runs.csv         # one row per run, for a spreadsheet
 //!     cargo run --release -- sim --skip anvil,shrine    # the bot leaves those features alone
 //!     cargo run --release -- sim --no-skills            # the bot never tosses or slams
+//!     cargo run --release -- sim --miss-warnings 50     # it doesn't notice half of the monsters' warnings
 //!     cargo run --release -- sim --config other.toml    # try numbers without editing the real file
 //!
 //! The bot plays like a careful, unhurried player: it picks up everything, opens every chest,
 //! punches through the cracked walls it notices (about 3 in 4, see `noticed`), hunts every
 //! monster it can reach, drinks potions when hurt, uses the room features once the
-//! depth is clear (see `feature_to_use`), then takes the stairs. It never flees and doesn't use
+//! depth is clear (see `feature_to_use`), then takes the stairs. It steps out of the way of a
+//! move a monster warned of, every time unless told to miss some. It never flees and doesn't use
 //! corridors on purpose, so read its numbers as "how the settings compare", not as how a
 //! person would do.
 
@@ -21,7 +23,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use crate::config::GameConfig;
-use crate::entity::{EntityController, Skill};
+use crate::entity::{Entity, EntityController, Skill, Warning};
 use crate::feature::FeatureKind;
 use crate::game_object::GameObjectRegistry;
 use crate::game_state::GameState;
@@ -52,6 +54,8 @@ pub struct Options {
     pub skip: Vec<FeatureKind>,
     /// The bot never tosses or slams, to measure what the skills are worth
     pub no_skills: bool,
+    /// How many of the monsters' warnings, in percent, the bot doesn't see coming, like a person
+    pub miss_warnings: u32,
 }
 
 impl Options {
@@ -65,6 +69,7 @@ impl Options {
             config: "game_config.toml".into(),
             skip: Vec::new(),
             no_skills: false,
+            miss_warnings: 0,
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
@@ -76,6 +81,7 @@ impl Options {
                 "--csv" => o.csv = Some(value()?),
                 "--config" => o.config = value()?,
                 "--no-skills" => o.no_skills = true,
+                "--miss-warnings" => o.miss_warnings = value()?.parse().map_err(|_| "--miss-warnings takes a percentage")?,
                 "--skip" => {
                     for name in value()?.split(',') {
                         let kind = FeatureKind::ALL.into_iter().find(|k| k.object_type() == name)
@@ -161,6 +167,8 @@ struct Run {
     /// Hidden alcoves on the depths the party left by the stairs, and how many it opened
     secrets_there: u32,
     secrets_opened: u32,
+    /// Moves each monster warned of and then made, and how many of those hit a dwarf
+    warned: BTreeMap<String, (u32, u32)>,
 }
 
 /// One bot move
@@ -262,6 +270,7 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
             let party = party_snapshot(&g, depth_before, g.run.turns - depth_rounds, g.run.kills - depth_kills);
             let secrets_left = g.dungeon.secrets.len();
             count_step(&g, &mut run, &id, &act);
+            let warned = warned_monsters(&g);
             let messages = match act {
                 Act::Step(dx, dy) => g.handle_command(&step_command(dx, dy), &id),
                 Act::Use(feature, slot) => use_feature(&mut g, &mut run, &id, feature, slot),
@@ -284,6 +293,10 @@ fn play(config: &GameConfig, opts: &Options) -> Run {
                 messages
             };
             tally(&mut run, &g, &messages);
+            // The next depth's monsters go by the same IDs
+            if g.level == depth_before {
+                count_warned_moves(&mut run, &g, &warned, &messages);
+            }
             actions += 1;
             on_depth += 1;
             if (g.current_turn, g.level, g.entities.len(), fingerprint(&g)) != before {
@@ -345,6 +358,23 @@ fn economy(g: &GameState) -> Economy {
         }
     }).sum();
     Economy { depth: g.level, gold: piles as f64 + monsters + mimics, prices }
+}
+
+/// The monsters that have warned of a move they make next round
+fn warned_monsters(g: &GameState) -> Vec<String> {
+    g.entities.iter().filter(|e| e.is_alive() && e.warned.is_some()).map(|e| e.id.clone()).collect()
+}
+
+/// Of the monsters that had `warned`, count those that have now made their move, and whether it hit
+/// a dwarf. One that was stunned or killed first, or is still waiting, made none.
+fn count_warned_moves(run: &mut Run, g: &GameState, warned: &[String], messages: &[GameMessage]) {
+    for monster in g.entities.iter().filter(|e| warned.contains(&e.id) && e.is_alive() && e.warned.is_none() && !e.statuses.stunned) {
+        let hit = messages.iter().any(|m| m.attacker_id.as_ref() == Some(&monster.id)
+            && players(g).any(|p| m.target_id.as_ref() == Some(&p.id)));
+        let (made, landed) = run.warned.entry(monster.display_name(&g.object_registry)).or_default();
+        *made += 1;
+        *landed += hit as u32;
+    }
 }
 
 /// Count a blow (a step into a monster) and whether it was swung in a crowd, or a step the
@@ -414,7 +444,7 @@ fn stuck_report(g: &GameState) -> String {
     s
 }
 
-fn players(g: &GameState) -> impl Iterator<Item = &crate::entity::Entity> {
+fn players(g: &GameState) -> impl Iterator<Item = &Entity> {
     g.entities.iter().filter(|e| e.controller == EntityController::Player)
 }
 
@@ -509,6 +539,14 @@ fn tally(run: &mut Run, g: &GameState, messages: &[GameMessage]) {
 /// What `id` does next, or None if they're dead or can't do anything right now (they took
 /// their fight move this round and wait for the others). `hurry`: stop hunting, go down.
 fn choose(g: &GameState, id: &str, hurry: bool, opts: &Options) -> Option<Act> {
+    let me = g.entities.iter().find(|e| e.id == id && e.is_alive())?;
+    let sees_it = opts.miss_warnings == 0 || !items::roll(opts.miss_warnings as f32, 0);
+    if sees_it && !(g.in_fight(id) && g.players_acted_this_turn.contains(id)) {
+        // Out of the way of what a monster warned of comes first, unless we can stun it out of it
+        if let Some(act) = stun_the_threat(g, me).filter(|_| !opts.no_skills).or_else(|| dodge(g, me)) {
+            return Some(act);
+        }
+    }
     if !opts.no_skills {
         if let Some(skill) = use_skill(g, id) {
             return Some(skill);
@@ -653,6 +691,46 @@ fn use_skill(g: &GameState, id: &str) -> Option<Act> {
     None
 }
 
+/// Whether the move this monster warned of will hit whoever stands at (x, y)
+fn will_hit(monster: &Entity, (x, y): (usize, usize)) -> bool {
+    monster.is_alive() && match &monster.warned {
+        Some(Warning::Charge { squares }) => squares.contains(&(x, y)),
+        None => false,
+    }
+}
+
+/// Slam into the monster that's about to hit us, if that stuns it: it forgets its move. Only if it's
+/// the only one that will: a slam ends right beside it.
+fn stun_the_threat(g: &GameState, me: &Entity) -> Option<Act> {
+    if me.skill != Some(Skill::Slam) || me.cooldowns.slam > 0 || !g.in_fight(&me.id) {
+        return None;
+    }
+    let mut threats = g.entities.iter().filter(|e| will_hit(e, (me.x, me.y)));
+    let (threat, None) = (threats.next()?, threats.next()) else { return None };
+    let idx = g.entities.iter().position(|e| e.id == me.id)?;
+    let gap = |e: &Entity| (e.x as i32 - me.x as i32, e.y as i32 - me.y as i32);
+    let along = |(gx, gy): (i32, i32), (dx, dy): (i32, i32)| gx * dy == gy * dx && gx * dx + gy * dy > 0;
+    DIRS.iter()
+        .find(|&&d| along(gap(threat), d) && g.slam_would_stun(idx, d)
+            // Nobody stands between us, or they'd take the slam instead
+            && !g.entities.iter().any(|e| e.is_alive() && e.id != threat.id && along(gap(e), d)
+                && gap(e).0.abs() + gap(e).1.abs() < gap(threat).0.abs() + gap(threat).1.abs()))
+        .map(|&(dx, dy)| Act::Slam(dx, dy))
+}
+
+/// Step off the row the Warchief is about to charge down, onto a square nothing will hit. None if
+/// nothing is coming or there's nowhere to go: then we may as well swing.
+fn dodge(g: &GameState, me: &Entity) -> Option<Act> {
+    let hit_at = |x: usize, y: usize| g.entities.iter().any(|e| will_hit(e, (x, y)));
+    if !hit_at(me.x, me.y) {
+        return None;
+    }
+    free_steps(g, me.x, me.y)
+        .filter(|&((x, y), _)| !hit_at(x, y))
+        .min_by_key(|&((x, y), _)| monsters_around(g, x, y).count())
+        .map(|(_, (dx, dy))| Act::Step(dx, dy))
+}
+
 /// Pray only at this share of max health or more: the shrine takes 40% of current health
 const PRAY_ABOVE_PERCENT: u32 = 75;
 /// Beat a wardrum only at this share of max health or more: it brings a whole group at once
@@ -662,7 +740,7 @@ const STACK_BONUS: f64 = 1.5;
 
 /// Living monsters within one square of (x, y), diagonals too: the ones that count as
 /// "around you" for back to the wall
-fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &crate::entity::Entity> {
+fn monsters_around(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = &Entity> {
     g.entities.iter().filter(move |e| e.controller == EntityController::AI && e.is_alive()
         && e.x.abs_diff(x) <= 1 && e.y.abs_diff(y) <= 1)
 }
@@ -684,7 +762,7 @@ fn free_steps(g: &GameState, x: usize, y: usize) -> impl Iterator<Item = ((usize
 /// burning yet, step away so it follows over the flames, unless it's faster than us (it
 /// would get free blows), it throws (it stays put and throws at our back), or we're hurt. Steps
 /// to a free square no monster is next to.
-fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
+fn kite(g: &GameState, me: &Entity, hurt: bool) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::FireTrail)?;
     if hurt {
         return None;
@@ -708,7 +786,7 @@ fn kite(g: &GameState, me: &crate::entity::Entity, hurt: bool) -> Option<Act> {
 
 /// With back to the wall, hunt monsters that have company within 3 squares first, so the
 /// fight starts with a crowd. Empty without the item.
-fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
+fn crowds(g: &GameState, me: &Entity, spots: &[(usize, usize)]) -> Vec<(usize, usize)> {
     if items::held(me, &g.object_registry, items::Effect::Surrounded).is_none() {
         return Vec::new();
     }
@@ -720,7 +798,7 @@ fn crowds(g: &GameState, me: &crate::entity::Entity, spots: &[(usize, usize)]) -
 /// Back to the wall pays only with 2 or more monsters around us. Fighting fewer than that in
 /// a corridor or a doorway while more are coming, step out to where there's more open floor
 /// around us, so they can gather.
-fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
+fn seek_crowd(g: &GameState, me: &Entity) -> Option<Act> {
     items::held(me, &g.object_registry, items::Effect::Surrounded)?;
     let around = monsters_around(g, me.x, me.y).count();
     let coming = g.entities.iter().filter(|e| e.controller == EntityController::AI && e.is_alive() && !e.asleep)
@@ -755,7 +833,7 @@ fn seek_crowd(g: &GameState, me: &crate::entity::Entity) -> Option<Act> {
 ///   `worth`), counting the stacks it may break
 /// - training dummy: learn its skill with none yet; alone, swap Toss for Slam, since a toss
 ///   needs a crowd next to you that a lone dwarf rarely has
-fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &crate::entity::Entity) -> Option<usize> {
+fn feature_slot(g: &GameState, f: &crate::feature::Feature, me: &Entity) -> Option<usize> {
     if f.spent {
         return None;
     }
@@ -1003,6 +1081,18 @@ fn report(runs: &[Run], opts: &Options, config: &GameConfig, secs: f64) -> Strin
         if opts.skip.is_empty() { String::new() } else {
             format!(" (skipping {})", opts.skip.iter().map(|k| k.object_type()).collect::<Vec<_>>().join(", "))
         });
+
+    let mut warned: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for (name, (made, landed)) in runs.iter().flat_map(|r| &r.warned) {
+        let all = warned.entry(name).or_default();
+        *all = (all.0 + made, all.1 + landed);
+    }
+    if !warned.is_empty() {
+        let _ = writeln!(out, "\nMoves monsters warned of and made (a run), and how many hit a dwarf");
+    }
+    for (name, (made, landed)) in warned {
+        let _ = writeln!(out, "  {name:16} {:5.2}  {:3.0}%", made as f64 / n.max(1) as f64, pct(landed as usize, made as usize));
+    }
 
     let mut killers: BTreeMap<String, usize> = BTreeMap::new();
     for r in runs.iter().filter(|r| !r.won && !r.timed_out) {

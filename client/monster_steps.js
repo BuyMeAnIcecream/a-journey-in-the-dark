@@ -18,14 +18,17 @@
 // plays after them. A stunned monster's lost action is a step too: it stands still for it,
 // and `skippedTurn()` tells skills.js when, so the stars over its head can come off then.
 //
-// Some monsters do more than hop and swing. The Warchief's charge is a low, fast run up to the
-// dwarf (then an attack step, as usual). A goblin slinger's throw is an attack step from afar:
+// Some monsters do more than hop and swing. The Warchief's charge is a low, fast run down the row
+// he marked a round before (then an attack step, as usual, if someone was in the way), and
+// `passesAt()` says when he gets to each square of it. The warning holds him still for a beat, so
+// you see it happen. `laid()` says what is still to play, for charge_marks.js to draw by. A goblin slinger's throw is an attack step from afar:
 // it leans into the throw like a lunge, and `flightMs` says how long the stone takes to get
 // there, so HitEffects can draw it flying and land the blow when it arrives.
 (function () {
     const BASE_HOP_MS = 240;     // a speed 1.0 monster's hop
     const BASE_PAUSE_MS = 140;   // between a speed 1.0 monster's two actions
     const ATTACK_MS = 240;       // as long as the HitEffects lunge
+    const WARN_MS = 520;         // a monster warning of what it does next round
     const STUNNED_MS = 900;      // a stunned monster's lost action: the stars spin, then fly off
     const BASE_LIFT_PX = 5;      // how high a speed 1.0 monster hops
     // A skill's moves: how long they take (a base plus so much a square) and how high they go
@@ -58,6 +61,7 @@
     function stepMs(kind, from, to, t) {
         if (kind === 'move') return t.hop;
         if (kind === 'charge') return CHARGE.baseMs + CHARGE.perSquareMs * squaresBetween(from, to);
+        if (kind === 'warn') return WARN_MS;
         if (kind === 'stunned') return STUNNED_MS;
         if (kind === 'shoot') return ATTACK_MS / 2 + flightMs(from, to);
         return ATTACK_MS;
@@ -90,6 +94,14 @@
     function ease(u, heavy) {
         if (heavy) return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
         return 1 - (1 - u) * (1 - u);
+    }
+
+    // When a run laid out as `s` gets to [x, y]: as it comes up against whoever stands there, half
+    // a square short of it. A square past the end of the run is reached as it stops.
+    function passesAt(s, [x, y]) {
+        const k = (squaresBetween(s.from, { x, y }) - 0.5) / squaresBetween(s.from, s.to);
+        // ease() backwards: a run is never heavy
+        return s.start + (s.end - s.start) * (k < 1 ? 1 - Math.sqrt(1 - k) : 1);
     }
 
     function trackFor(entityId) {
@@ -219,6 +231,12 @@
         return s ? { start: s.start, end: s.end } : null;
     }
 
+    // The steps laid out for this character that haven't been dropped yet, each { kind, from, start,
+    // end, step }
+    function laid(entityId) {
+        return tracks.get(entityId) || [];
+    }
+
     // True while any step is still to play (and drops the finished ones)
     function active(t = now()) {
         for (const [id, track] of tracks) {
@@ -247,5 +265,5 @@
         return until - t;
     }
 
-    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, timing, skippedTurn };
+    window.MonsterSteps = { play, lead, isSkillMove, clear, pose, active, busyFor, arrivesAt, passesAt, timing, skippedTurn, laid };
 })();
