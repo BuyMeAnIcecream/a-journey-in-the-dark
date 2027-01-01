@@ -966,3 +966,35 @@ None of these differ by more than chance. Solo, 19% of his charges hit a bot tha
 warning and 54% one that misses half. But he only charges about 0.04 times a run, roughly once in
 every four fights with him: he's soon next to a dwarf, and there he only swings. So the
 warning changes how the charge feels much more than how often anyone wins.
+
+### The garden's monsters keep you guessing too, January 2027
+
+The tree, the werewolf, the pack leader, the flower and the gardener made their big move exactly
+every fourth turn. Now each rolls for it (`skill_chance_percent`) every turn it could. The first
+numbers, a 50% chance from the third turn on, kept the wait at four turns on average but made
+the garden harder: a monster now often holds back its first move as well, so there were a third
+fewer warnings and more plain blows, and the bots can dodge only the first. Solo, 2,000 runs each (± 1.5):
+
+| First turn it can come again, chance | Depth 4 | Depth 5 | Depth 6 |
+|---|---|---|---|
+| 4th, always (before) | 13.4% | 11.4% | 12.2% |
+| 3rd (`_cooldown = 3`), 50% | 11.3% | 8.2% | 8.2% |
+| 3rd, 70% | 14.1% | 12.4% | 11.8% |
+| 2nd (`_cooldown = 2`), 40% | 10.5% | 7.7% | 8.6% |
+| **2nd, 50%** | 15.9% | 10.7% | 13.2% |
+
+(A cooldown counts the warning itself as the first turn, so with 2 the next warning can come right
+after the blow.) 70% from the third turn was as close, but seven waits in ten would have been the same. We took
+the last one, which varies the most.
+
+The flower then went back to 4, still at 50%: at 2 it could regrow brambles a dwarf had just cut, before
+they could step through. Measured again with that, 4,000 runs solo and 2,500 in pairs:
+
+| Get through | Solo before | Solo now | Two before | Two now |
+|---|---|---|---|---|
+| Depth 4 | 13.8% (± 1.1) | 15.3% (± 1.1) | 13.1% (± 1.3) | 14.6% (± 1.4) |
+| Depth 5 | 11.7% (± 1.0) | 10.3% (± 0.9) | 11.8% (± 1.3) | 10.6% (± 1.2) |
+| Depth 6 | 12.2% (± 1.0) | 12.4% (± 1.0) | 12.5% (± 1.3) | 13.7% (± 1.3) |
+
+That's about the 10 to 15% we aim for. Bots that miss half of the warnings
+get through 4.7%, 4.0% and 3.5% of the time solo. The dwarves in `sim/` are the ones saved before this.

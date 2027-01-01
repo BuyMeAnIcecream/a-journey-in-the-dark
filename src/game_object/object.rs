@@ -77,9 +77,10 @@ pub struct GameObject {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charge_power_percent: Option<u32>,
-    /// How likely a monster is to use its skill (a charge, a chop) each time it could, in percent,
-    /// so nobody can set their watch by it. A charge is rolled for on each action with a dwarf to
-    /// charge at; a chop on each round once its cooldown is over. Always when missing.
+    /// How likely a monster is to use its skill each time it could, in percent, so nobody can set
+    /// their watch by it. A charge, a sweep, a howl, brambles and a cut are rolled for on each action
+    /// with a dwarf to use them on; a chop on each round once its cooldown is over. Always when
+    /// missing.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_chance_percent: Option<u32>,

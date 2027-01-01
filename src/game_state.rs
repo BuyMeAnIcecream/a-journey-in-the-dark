@@ -4340,6 +4340,13 @@ mod tests {
         g.object_registry = GameObjectRegistry::load_from_config(&config);
     }
 
+    /// Every monster uses its skill each time it could
+    fn always_use_skills(g: &mut GameState) {
+        let mut config = crate::config::GameConfig::load("game_config.toml").unwrap();
+        config.game_objects.iter_mut().for_each(|o| o.skill_chance_percent = None);
+        g.object_registry = GameObjectRegistry::load_from_config(&config);
+    }
+
     /// Dwarf "a" on (5, 2) and the Warchief four squares away in a straight line, who always charges
     /// when he can. He has just lined up.
     fn warchief_lined_up() -> GameState {
@@ -4555,11 +4562,13 @@ mod tests {
 
     // --- The King's Garden's monsters (see ai/special.rs) ---
 
-    /// The hall with dwarf "a" at (5, 2) and a garden monster in it
+    /// The hall with dwarf "a" at (5, 2) and a garden monster in it. Every monster uses its special
+    /// move each time it could, so a test can count on it.
     fn garden_fight(object: &str, x: usize, y: usize) -> GameState {
         let mut g = game();
         g.add_player("a".into());
         hall(&mut g, &[("a", 5, 2)]);
+        always_use_skills(&mut g);
         foe(&mut g, "m", object, x, y, 6);
         g.entities.last_mut().unwrap().speed = Entity::from_object(
             g.object_registry.get_object(object).unwrap(), "x".into(), 0, 0, EntityController::AI).speed;
@@ -4628,13 +4637,16 @@ mod tests {
         let tree = g.entities.last_mut().unwrap();
         (tree.attack, tree.attack_spread_percent, tree.crit_chance_percent, tree.speed) = (20, 0, 0, 100);
         let mut lost = Vec::new();
-        for _ in 0..5 {
+        for turn in 0..3 {
+            if turn == 2 {
+                skill_chance(&mut g, "corrupt_tree", 0);
+            }
             let before = player(&g, "a").current_health;
             g.handle_command(&cmd("wait"), "a");
             lost.push(before - player(&g, "a").current_health);
         }
         let defense = player(&g, "a").defense as u32;
-        assert_eq!(lost, [0, 40 - defense, 20 - defense, 20 - defense, 0], "a warning, the sweep, two plain blows, a warning");
+        assert_eq!(lost, [0, 40 - defense, 20 - defense], "a warning, the sweep, a plain blow");
     }
 
     #[test]
@@ -4663,9 +4675,32 @@ mod tests {
         assert_eq!(round(&mut g, "wait"), [StepKind::Warn]);
         assert_eq!(entity(&g, "m").warned, Some(Warning::Rage));
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack; 3]);
-        assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "then it's an ordinary wolf again");
-        assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
-        assert_eq!(round(&mut g, "wait"), [StepKind::Warn], "until the fourth turn after the howl");
+        assert_eq!(round(&mut g, "wait"), [StepKind::Warn], "and it may howl again right after");
+    }
+
+    #[test]
+    fn nobody_can_count_the_turns_to_a_garden_monsters_next_special_move() {
+        for (object, x) in [("corrupt_tree", 6), ("werewolf", 6), ("pack_leader", 6), ("spiky_flower", 8), ("brass_gardener", 8)] {
+            let mut g = garden_fight(object, x, 2);
+            let chance = crate::config::GameConfig::load("game_config.toml").unwrap()
+                .game_objects.iter().find(|o| o.id == object).unwrap().skill_chance_percent;
+            skill_chance(&mut g, object, chance.expect("it holds back some of the time"));
+            set_health(&mut g, "a", 1_000_000);
+            // One action a round, so a round is one of its turns
+            g.entities.last_mut().unwrap().speed = 100;
+            let mut moves = Vec::new();
+            for turn in 0..300 {
+                // Back where they started, as a charge runs past the dwarf and a flower's row wilts
+                let m = g.entities.iter_mut().find(|e| e.id == "m").unwrap();
+                (m.x, m.y) = (x, 2);
+                g.dungeon.brambles.clear();
+                if round(&mut g, "wait").iter().any(|k| [StepKind::Warn, StepKind::Grow].contains(k)) {
+                    moves.push(turn);
+                }
+            }
+            let gaps: HashSet<usize> = moves.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(gaps.len() > 2, "{object}'s wait changes: {gaps:?}");
+        }
     }
 
     #[test]
@@ -4674,6 +4709,7 @@ mod tests {
         round(&mut g, "wait");
         assert_eq!(round(&mut g, "move_left"), [StepKind::Move], "it comes after them");
         assert!(!hurt(&g, "a"));
+        skill_chance(&mut g, "werewolf", 0);
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "and has calmed down");
     }
 
@@ -4707,6 +4743,8 @@ mod tests {
         assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack, StepKind::Warn], "never a howl and the rage in one round");
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack; 3]);
         assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack; 3]);
+        skill_chance(&mut g, "pack_leader", 0);
+        g.entities.iter_mut().find(|e| e.id == "wolf").unwrap().cooldowns.special = 9;
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack]);
         assert_eq!(steps_of(&g, "wolf"), [StepKind::Attack], "then they've both calmed down");
     }
@@ -4823,6 +4861,19 @@ mod tests {
         }
         assert!(g.dungeon.brambles.is_empty());
         assert!(g.dungeon.is_walkable(7, 2));
+    }
+
+    #[test]
+    fn brambles_you_cut_do_not_grow_back_before_they_would_have_wilted() {
+        let mut g = garden_fight("spiky_flower", 8, 2);
+        // One action a round, so a round is one of its turns
+        g.entities.last_mut().unwrap().speed = 100;
+        assert_eq!(round(&mut g, "wait"), [StepKind::Grow]);
+        g.dungeon.brambles.clear();
+        for turn in 1..=3 {
+            assert_eq!(round(&mut g, "wait"), [StepKind::Shoot], "turn {turn} after it grew them");
+        }
+        assert_eq!(round(&mut g, "wait"), [StepKind::Grow]);
     }
 
     #[test]
@@ -4959,6 +5010,7 @@ mod tests {
         assert!(entity(&g, "m").jammed);
         assert_eq!(round(&mut g, "wait"), [], "a free turn for the dwarf");
         assert!(!entity(&g, "m").jammed);
+        skill_chance(&mut g, "brass_gardener", 0);
         assert_eq!(round(&mut g, "wait"), [StepKind::Attack], "then it's back, slow as it is");
     }
 
@@ -4987,6 +5039,7 @@ mod tests {
         let config = crate::config::GameConfig::load("game_config.toml").expect("game_config.toml");
         let mut g = GameState::sandbox(&config, "garden");
         g.add_player("a".into());
+        always_use_skills(&mut g);
         let wolf = g.entities.iter().position(|e| e.object_id == "werewolf").expect("a werewolf on show");
         let (x, y) = (g.entities[wolf].x, g.entities[wolf].y);
         let a = g.living_player("a").unwrap();

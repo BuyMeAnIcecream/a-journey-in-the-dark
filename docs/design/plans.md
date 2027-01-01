@@ -58,17 +58,6 @@ Beating drums took the bot's solo wins from 10.8% to 9.8% for about 1 gold more 
 
 - Raise what its monsters drop, or have it pay something of its own.
 
-## 7. The King's Garden's monsters, less predictable
-
-`skill_chance_percent` came with the Warchief's warning, for him and the Orc butcher. The
-garden's monsters still use their skill the moment they can.
-
-- Once it has reached the `garden` branch, roll it in `special::begin` for the corrupt tree, the
-  werewolf, the pack leader, the spiky flower and the brass gardener.
-- The merge will meet itself: both branches have `Warning`, `warned`, `StepKind::Warn`,
-  `MonsterStep::squares`, `passesAt` and `laid`, under the same names on purpose. The Warchief's
-  charge should become one more kind of `Warning` in `special`.
-
 ## Looked at and left out
 
 - **Already in the game:** risk and reward, one resource with two uses, surprise rewards, hidden
