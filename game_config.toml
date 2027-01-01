@@ -1832,7 +1832,8 @@ gold_max = 10
 xp = 8
 potion_drop_percent = 15
 heavy = true
-sweep_cooldown = 4
+sweep_cooldown = 2
+skill_chance_percent = 50
 sweep_power_percent = 200
 [[game_objects.sprites]]
 x = 0
@@ -1867,7 +1868,8 @@ potion_drop_percent = 15
 ranged_reach = 4
 stands_ground = true
 shot_color = "#A8E04A"
-bramble_cooldown = 4
+bramble_cooldown = 2
+skill_chance_percent = 50
 bramble_rounds = 3
 [[game_objects.sprites]]
 x = 6
@@ -1899,7 +1901,8 @@ gold_min = 3
 gold_max = 6
 xp = 5
 potion_drop_percent = 15
-rage_cooldown = 4
+rage_cooldown = 2
+skill_chance_percent = 50
 rage_blows = 3
 [[game_objects.sprites]]
 x = 10
@@ -1931,7 +1934,8 @@ gold_min = 5
 gold_max = 9
 xp = 8
 potion_drop_percent = 15
-rage_cooldown = 4
+rage_cooldown = 2
+skill_chance_percent = 50
 rage_blows = 3
 howl_reach = 5
 [[game_objects.sprites]]
@@ -1965,7 +1969,8 @@ gold_max = 8
 xp = 7
 potion_drop_percent = 15
 heavy = true
-cut_cooldown = 4
+cut_cooldown = 2
+skill_chance_percent = 50
 cut_reach = 6
 cut_power_percent = 200
 [[game_objects.sprites]]
